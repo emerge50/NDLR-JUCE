@@ -1,5 +1,6 @@
 #include "PluginProcessor.h"
 #include "Engine/HarmonyData.h"
+#include "Engine/DronePattern.h"
 #include "Engine/PatternUtilities.h"
 #include "PluginEditor.h"
 #include "Engine/TimingUtilities.h"
@@ -17,6 +18,10 @@ constexpr auto padInversionModeProperty = "padInversionModeVersion";
 constexpr auto currentPadInversionModeVersion = 2;
 constexpr auto padVoicingProperty = "padVoicingVersion";
 constexpr auto currentPadVoicingVersion = 1;
+constexpr auto patternGateProperty = "patternGateVersion";
+constexpr auto currentPatternGateVersion = 1;
+constexpr auto dronePatternProperty = "dronePatternVersion";
+constexpr auto currentDronePatternVersion = 3;
 constexpr auto minimumLfoRateHz = 0.01f;
 constexpr auto maximumLfoRateHz = 20.0f;
 constexpr auto defaultLfoRateHz = 1.0f;
@@ -60,8 +65,14 @@ NdlrAudioProcessor::NdlrAudioProcessor()
                                   currentPadInversionModeVersion, nullptr);
     parameters.state.setProperty (padVoicingProperty,
                                   currentPadVoicingVersion, nullptr);
+    parameters.state.setProperty (patternGateProperty,
+                                  currentPatternGateVersion, nullptr);
+    parameters.state.setProperty (dronePatternProperty,
+                                  currentDronePatternVersion, nullptr);
     cacheParameterPointers();
-    startTimerHz (30);
+    // Les notes MIDI de Key/Degree sont reflétées rapidement dans l'APVTS.
+    // Ce timer ne fait que deux écritures éventuelles et reste hors du thread audio.
+    startTimerHz (120);
 }
 
 NdlrAudioProcessor::~NdlrAudioProcessor()
@@ -129,15 +140,23 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     juce::StringArray harmonyColourNames;
     juce::StringArray padVoicingNames;
     juce::StringArray padInversionNames;
+    juce::StringArray droneModifierNames;
     for (const auto* name : ndlr::harmony::scaleNames) harmonyScaleNames.add (name);
     for (const auto* name : ndlr::harmony::colourNames) harmonyColourNames.add (name);
     for (const auto* name : ndlr::harmony::padVoicingNames) padVoicingNames.add (name);
     for (const auto* name : ndlr::harmony::padInversionNames) padInversionNames.add (name);
+    for (auto modifier = 0; modifier < ndlr::drone::count; ++modifier)
+        droneModifierNames.add (ndlr::drone::modifierName (modifier));
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "transport.play", 1 }, "Internal Transport Play", false));
     layout.add (std::make_unique<juce::AudioParameterFloat> (
         juce::ParameterID { "transport.tempo", 1 }, "Internal Tempo",
         juce::NormalisableRange<float> { 20.0f, 300.0f, 0.1f }, 120.0f));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "transport.clockSource", 1 }, "MIDI Clock Source",
+        juce::StringArray { "INT", "EXT" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "transport.clockOut", 1 }, "MIDI Clock Output", false));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "harmony.root", 1 }, "Harmony Root",
         juce::StringArray { "C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F" }, 0));
@@ -183,10 +202,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterInt> (
         juce::ParameterID { "motif1.customPatternSource", 1 }, "Motif 1 Custom Pattern Source", 1, 20, 1));
     for (auto step = 0; step < 16; ++step)
+    {
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { "motif1.patternStep" + juce::String (step + 1), 1 },
             "Motif 1 Pattern Step " + juce::String (step + 1), 1, 60,
             NdlrEngine::motifPatternValue (0, step)));
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { "motif1.patternGate" + juce::String (step + 1), 1 },
+            "Motif 1 Pattern Gate " + juce::String (step + 1), 5, 127, 102));
+    }
     for (auto slot = 0; slot < 20; ++slot)
     {
         layout.add (std::make_unique<juce::AudioParameterBool> (
@@ -208,10 +232,16 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
             juce::ParameterID { prefix + "used", 1 },
             "Shared User " + juce::String (slot + 21) + " Used", false));
         for (auto step = 0; step < 16; ++step)
+        {
             layout.add (std::make_unique<juce::AudioParameterInt> (
                 juce::ParameterID { prefix + "step" + juce::String (step + 1), 1 },
                 "Shared User " + juce::String (slot + 21) + " Step " + juce::String (step + 1),
                 1, 60, NdlrEngine::motifPatternValue (0, step)));
+            layout.add (std::make_unique<juce::AudioParameterInt> (
+                juce::ParameterID { prefix + "gate" + juce::String (step + 1), 1 },
+                "Shared User " + juce::String (slot + 21) + " Gate " + juce::String (step + 1),
+                5, 127, 102));
+        }
     }
     layout.add (std::make_unique<juce::AudioParameterInt> (
         juce::ParameterID { "motif1.rhythmLength", 1 }, "Motif 1 Rhythm Length", 4, 32, 8));
@@ -299,10 +329,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         juce::ParameterID { "motif2.ratchetVelocityMode", 1 }, "Motif 2 Ratchet Velocity",
         juce::StringArray { "Equal", "Rising", "Falling" }, 0));
     for (auto step = 0; step < 16; ++step)
+    {
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { "motif2.patternStep" + juce::String (step + 1), 1 },
             "Motif 2 Pattern Step " + juce::String (step + 1), 1, 60,
             NdlrEngine::motifPatternValue (0, step)));
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { "motif2.patternGate" + juce::String (step + 1), 1 },
+            "Motif 2 Pattern Gate " + juce::String (step + 1), 5, 127, 102));
+    }
     for (auto slot = 0; slot < 20; ++slot)
     {
         layout.add (std::make_unique<juce::AudioParameterBool> (
@@ -347,6 +382,38 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "drone.type", 1 }, "Drone Type",
         juce::StringArray { "Root", "Root+Oct", "Root+5", "Root+5+Oct" }, 1));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.trigger", 1 }, "Drone Trigger", 1, 19, 9));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "drone.source", 1 }, "Drone Source",
+        juce::StringArray { "Key", "Chord" }, 1));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "drone.division", 1 }, "Drone Division",
+        juce::StringArray { "1nd","1n","1nt","2nd","2n","2nt","4nd","4n","4nt",
+                            "8nd","8n","8nt","16nd","16n","16nt","32nd","32n",
+                            "32nt","64nd","64n","128n" }, 7));
+    layout.add (std::make_unique<juce::AudioParameterInt> (
+        juce::ParameterID { "drone.patternLength", 1 }, "Drone Pattern Length", 1, 16, 16));
+    layout.add (std::make_unique<juce::AudioParameterInt> (
+        juce::ParameterID { "drone.patternSlot", 1 }, "Drone Pattern Slot", 1, 20, 1));
+    for (auto step = 0; step < 16; ++step)
+    {
+        const auto number = juce::String (step + 1);
+        layout.add (std::make_unique<juce::AudioParameterChoice> (
+            juce::ParameterID { "drone.patternState" + number, 1 },
+            "Drone Pattern State " + number,
+            juce::StringArray { "OFF", "ON", "LEGACY TIE" }, step == 0 ? 1 : 0));
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { "drone.patternVelocity" + number, 1 },
+            "Drone Pattern Velocity " + number, 1, 127, 90));
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { "drone.patternGate" + number, 1 },
+            "Drone Pattern Gate " + number, 5, 127, 127));
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { "drone.patternExtension" + number, 1 },
+            "Drone Pattern Extension " + number, 0, 15, step == 0 ? 15 : 0));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (
+            juce::ParameterID { "drone.patternModifier" + number, 1 },
+            "Drone Pattern Modifier " + number, droneModifierNames, ndlr::drone::none));
+    }
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.velocity", 1 }, "Drone Velocity", 1, 127, 90));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.channel", 1 }, "Drone MIDI Channel", 1, 16, 2));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "pad.on", 1 }, "Pad On", false));
@@ -422,11 +489,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         "None",
         "Key", "Scales", "Degree", "Colors",
         "Pad On", "Pad Register", "Pad Inversion", "Pad Voicing", "Pad Strum", "Pad Velocity",
-        "Drone On", "Drone Position", "Drone Type", "Drone Trigger", "Drone Velocity",
-        "M1 On", "M1 Register", "M1 Pattern", "M1 Active Pattern", "M1 Length", "M1 Variation",
-        "M1 Division", "M1 Velocity", "M1 Gate", "M1 Accent", "M1 Rhythm",
-        "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern", "M2 Length", "M2 Variation",
-        "M2 Division", "M2 Velocity", "M2 Gate", "M2 Accent", "M2 Rhythm",
+        "Drone On", "Drone Position", "Drone Type", "Drone Pattern Length", "Drone Velocity",
+        "M1 On", "M1 Register", "M1 Pattern", "M1 Active Pattern Pitch", "M1 Length", "M1 Variation",
+        "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
+        "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
+        "M2 Division", "M2 Velocity", "M2 Active Pattern Gate", "M2 Accent", "M2 Rhythm",
         "Perlin Zoom", "Perlin Spacing", "Perlin Roughness", "Perlin Persistence",
         "Perlin Seed", "Perlin Resolution", "Perlin Brightness",
         "MIDI CC"
@@ -457,6 +524,8 @@ void NdlrAudioProcessor::cacheParameterPointers()
 
     transportPlay = get ("transport.play");
     transportTempo = get ("transport.tempo");
+    transportClockSource = get ("transport.clockSource");
+    transportClockOut = get ("transport.clockOut");
     harmonyRoot = get ("harmony.root");
     harmonyScale = get ("harmony.scale");
     harmonyDegree = get ("harmony.degree");
@@ -489,8 +558,12 @@ void NdlrAudioProcessor::cacheParameterPointers()
         refs.customPattern = get (prefix + "customPattern");
         refs.customPatternSource = get (prefix + "customPatternSource");
         for (auto step = 0; step < 16; ++step)
+        {
             refs.patternSteps[static_cast<size_t> (step)] = get (
                 prefix + "patternStep" + juce::String (step + 1));
+            refs.patternGates[static_cast<size_t> (step)] = get (
+                prefix + "patternGate" + juce::String (step + 1));
+        }
         for (auto step = 0; step < 32; ++step)
         {
             const auto number = juce::String (step + 1);
@@ -502,8 +575,12 @@ void NdlrAudioProcessor::cacheParameterPointers()
 
     for (auto slot = 0; slot < 20; ++slot)
         for (auto step = 0; step < 16; ++step)
+        {
             sharedPatternSteps[static_cast<size_t> (slot)][static_cast<size_t> (step)] = get (
                 "pattern.user" + juce::String (slot + 1) + ".step" + juce::String (step + 1));
+            sharedPatternGates[static_cast<size_t> (slot)][static_cast<size_t> (step)] = get (
+                "pattern.user" + juce::String (slot + 1) + ".gate" + juce::String (step + 1));
+        }
 
     for (auto lfo = 0; lfo < 3; ++lfo)
     {
@@ -540,6 +617,18 @@ void NdlrAudioProcessor::cacheParameterPointers()
 
     droneOn = get ("drone.on"); dronePosition = get ("drone.position");
     droneType = get ("drone.type"); droneTrigger = get ("drone.trigger");
+    droneSource = get ("drone.source"); droneDivision = get ("drone.division");
+    dronePatternLength = get ("drone.patternLength");
+    dronePatternSlot = get ("drone.patternSlot");
+    for (auto step = 0; step < 16; ++step)
+    {
+        const auto number = juce::String (step + 1);
+        dronePatternStates[static_cast<size_t> (step)] = get ("drone.patternState" + number);
+        dronePatternVelocities[static_cast<size_t> (step)] = get ("drone.patternVelocity" + number);
+        dronePatternGates[static_cast<size_t> (step)] = get ("drone.patternGate" + number);
+        dronePatternExtensions[static_cast<size_t> (step)] = get ("drone.patternExtension" + number);
+        dronePatternModifiers[static_cast<size_t> (step)] = get ("drone.patternModifier" + number);
+    }
     droneVelocity = get ("drone.velocity"); droneChannel = get ("drone.channel");
     padOn = get ("pad.on"); padVoicing = get ("pad.voicing"); padRegister = get ("pad.register");
     padVelocity = get ("pad.velocity"); padChannel = get ("pad.channel");
@@ -576,6 +665,170 @@ void NdlrAudioProcessor::timerCallback()
 
 void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
 {
+    const auto savedDronePatternVersion = static_cast<int> (
+        state.getProperty (dronePatternProperty, 0));
+    if (savedDronePatternVersion < 1)
+    {
+        const auto trigger = juce::jlimit (1, 19, juce::roundToInt (
+            readStateParameter (state, "drone.trigger", 9.0f)));
+        const auto velocity = juce::jlimit (1.0f, 127.0f,
+            readStateParameter (state, "drone.velocity", 90.0f));
+        std::array<int, 16> pattern {};
+        auto length = 4;
+        const auto setNote = [&pattern] (int step) { pattern[static_cast<size_t> (step)] = 1; };
+
+        if (trigger == 1 || trigger == 9)
+        {
+            length = 16;
+            pattern.fill (2);
+            pattern[0] = 1;
+        }
+        else if (trigger == 7 || trigger == 15)
+        {
+            length = 3;
+            setNote (0);
+        }
+        else if (trigger == 8 || trigger == 16)
+        {
+            length = 5;
+            setNote (0);
+        }
+        else if (trigger >= 17)
+        {
+            length = 8;
+            const std::array<std::array<int, 4>, 3> special {{
+                {{ 0, 3, 5, 7 }}, {{ 3, 5, 6, -1 }}, {{ 0, 3, 4, 6 }}
+            }};
+            for (const auto step : special[static_cast<size_t> (trigger - 17)])
+                if (step >= 0)
+                    setNote (step);
+        }
+        else
+        {
+            const auto cadence = trigger <= 8 ? trigger - 1 : trigger - 9;
+            for (auto step = 0; step < 4; ++step)
+                if ((cadence == 1 && step == 0)
+                    || (cadence == 2 && (step == 0 || step == 1))
+                    || (cadence == 3 && (step == 0 || step == 2))
+                    || (cadence == 4 && (step == 1 || step == 3))
+                    || cadence == 5)
+                    setNote (step);
+        }
+
+        writeStateParameter (state, "drone.source", trigger >= 9 ? 1.0f : 0.0f);
+        writeStateParameter (state, "drone.patternLength", static_cast<float> (length));
+        writeStateParameter (state, "drone.patternSlot", 1.0f);
+        for (auto step = 0; step < 16; ++step)
+        {
+            const auto number = juce::String (step + 1);
+            writeStateParameter (state, "drone.patternState" + number,
+                                 static_cast<float> (pattern[static_cast<size_t> (step)]));
+            writeStateParameter (state, "drone.patternVelocity" + number, velocity);
+            writeStateParameter (state, "drone.patternGate" + number, 127.0f);
+        }
+        state.setProperty (dronePatternProperty, 1, nullptr);
+    }
+
+    if (savedDronePatternVersion < 2)
+    {
+        std::array<int, 16> states {};
+        for (auto step = 0; step < 16; ++step)
+            states[static_cast<size_t> (step)] = juce::roundToInt (readStateParameter (
+                state, "drone.patternState" + juce::String (step + 1), step == 0 ? 1.0f : 0.0f));
+
+        for (auto step = 0; step < 16; ++step)
+        {
+            auto extension = 0;
+            if (states[static_cast<size_t> (step)] == 1)
+                for (auto offset = 1; step + offset < 16
+                                      && states[static_cast<size_t> (step + offset)] == 2;
+                     ++offset)
+                    ++extension;
+
+            const auto number = juce::String (step + 1);
+            writeStateParameter (state, "drone.patternState" + number,
+                                 states[static_cast<size_t> (step)] == 1 ? 1.0f : 0.0f);
+            writeStateParameter (state, "drone.patternExtension" + number,
+                                 static_cast<float> (extension));
+            writeStateParameter (state, "drone.patternModifier" + number,
+                                 static_cast<float> (ndlr::drone::none));
+        }
+
+        auto memories = state.getChildWithName ("DronePatternMemories");
+        for (auto slot = 1; slot <= 20; ++slot)
+        {
+            auto memory = memories.getChildWithName ("User" + juce::String (slot));
+            if (! memory.isValid())
+                continue;
+            std::array<int, 16> memoryStates {};
+            for (auto step = 0; step < 16; ++step)
+                memoryStates[static_cast<size_t> (step)] = static_cast<int> (
+                    memory.getProperty ("state" + juce::String (step + 1), step == 0 ? 1 : 0));
+            for (auto step = 0; step < 16; ++step)
+            {
+                auto extension = 0;
+                if (memoryStates[static_cast<size_t> (step)] == 1)
+                    for (auto offset = 1; step + offset < 16
+                                          && memoryStates[static_cast<size_t> (step + offset)] == 2;
+                         ++offset)
+                        ++extension;
+                const auto number = juce::String (step + 1);
+                memory.setProperty ("state" + number,
+                                    memoryStates[static_cast<size_t> (step)] == 1 ? 1 : 0, nullptr);
+                memory.setProperty ("extension" + number, extension, nullptr);
+                memory.setProperty ("modifier" + number, ndlr::drone::none, nullptr);
+            }
+        }
+        state.setProperty (dronePatternProperty, currentDronePatternVersion, nullptr);
+    }
+
+    if (savedDronePatternVersion < 3)
+    {
+        for (auto step = 1; step <= 16; ++step)
+        {
+            const auto id = "drone.patternModifier" + juce::String (step);
+            const auto legacy = juce::roundToInt (readStateParameter (state, id, 0.0f));
+            writeStateParameter (state, id,
+                                 static_cast<float> (ndlr::drone::migrateLegacyModifier (legacy)));
+        }
+
+        auto memories = state.getChildWithName ("DronePatternMemories");
+        for (auto slot = 1; slot <= 20; ++slot)
+        {
+            auto memory = memories.getChildWithName ("User" + juce::String (slot));
+            if (! memory.isValid())
+                continue;
+            for (auto step = 1; step <= 16; ++step)
+            {
+                const auto property = "modifier" + juce::String (step);
+                const auto legacy = static_cast<int> (memory.getProperty (property, 0));
+                memory.setProperty (property, ndlr::drone::migrateLegacyModifier (legacy), nullptr);
+            }
+        }
+        state.setProperty (dronePatternProperty, currentDronePatternVersion, nullptr);
+    }
+
+    const auto savedPatternGateVersion = static_cast<int> (
+        state.getProperty (patternGateProperty, 0));
+    if (savedPatternGateVersion < currentPatternGateVersion)
+    {
+        for (auto motif = 1; motif <= 2; ++motif)
+        {
+            const auto prefix = "motif" + juce::String (motif) + ".";
+            const auto legacyGate = juce::jlimit (5.0f, 127.0f,
+                readStateParameter (state, prefix + "gate", 102.0f));
+            for (auto step = 1; step <= 16; ++step)
+                writeStateParameter (state, prefix + "patternGate" + juce::String (step),
+                                     legacyGate);
+        }
+        for (auto slot = 1; slot <= 20; ++slot)
+            for (auto step = 1; step <= 16; ++step)
+                writeStateParameter (state,
+                    "pattern.user" + juce::String (slot) + ".gate" + juce::String (step),
+                    102.0f);
+        state.setProperty (patternGateProperty, currentPatternGateVersion, nullptr);
+    }
+
     const auto savedPadInversionModeVersion = static_cast<int> (
         state.getProperty (padInversionModeProperty, 0));
     if (savedPadInversionModeVersion < currentPadInversionModeVersion)
@@ -726,6 +979,7 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
 void NdlrAudioProcessor::prepareToPlay (double sampleRate, int)
 {
     engine.prepare (sampleRate);
+    midiClockTransport.prepare (sampleRate);
     modulationPhase.fill (0.0);
     modulationRandom.fill (0.5f);
     modulationCycle.fill (0);
@@ -733,6 +987,7 @@ void NdlrAudioProcessor::prepareToPlay (double sampleRate, int)
     modulationInternalTransportWasPlaying = false;
     modulationLastProcessTimeMs = 0.0;
     modulationTransportRunning.store (false);
+    externalMidiClockDetected.store (false);
     for (auto& count : modulationRestartCount)
         count.store (0);
 }
@@ -740,6 +995,7 @@ void NdlrAudioProcessor::prepareToPlay (double sampleRate, int)
 void NdlrAudioProcessor::releaseResources()
 {
     engine.reset();
+    midiClockTransport.reset();
 }
 
 void NdlrAudioProcessor::refreshRhythmMemoryCache()
@@ -801,9 +1057,23 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
 
     const auto keyMidiChannel = juce::roundToInt (harmonyKeyMidiChannel->load());
     const auto degreeMidiChannel = juce::roundToInt (harmonyDegreeMidiChannel->load());
+    auto blockMidiKey = -1;
+    auto blockMidiDegree = -1;
+    const auto queuedMidiKey = pendingMidiKey.load();
+    const auto queuedMidiDegree = pendingMidiDegree.load();
+    auto effectiveMidiKey = queuedMidiKey >= 0
+        ? queuedMidiKey : juce::roundToInt (harmonyRoot->load());
+    auto effectiveMidiDegree = queuedMidiDegree >= 0
+        ? queuedMidiDegree : juce::roundToInt (harmonyDegree->load()) - 1;
+    auto harmonyChangedByMidi = false;
+    const auto useExternalMidiClock = transportClockSource->load() >= 0.5f;
+    juce::MidiBuffer realtimeInput;
     for (const auto metadata : midi)
     {
         const auto message = metadata.getMessage();
+        if (message.isMidiClock() || message.isMidiStart() || message.isMidiContinue()
+            || message.isMidiStop() || message.isSongPositionPointer())
+            realtimeInput.addEvent (message, metadata.samplePosition);
         const auto channelIndex = static_cast<size_t> (juce::jlimit (1, 16, message.getChannel()) - 1);
         if (message.isController())
             incomingCcValues[channelIndex][static_cast<size_t> (message.getControllerNumber())] =
@@ -825,8 +1095,11 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             static constexpr std::array<int, 12> keyIndexByPitchClass {
                 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5
             };
-            pendingMidiKey.store (keyIndexByPitchClass[static_cast<size_t> (pitchClass)]);
+            blockMidiKey = keyIndexByPitchClass[static_cast<size_t> (pitchClass)];
+            effectiveMidiKey = blockMidiKey;
+            pendingMidiKey.store (blockMidiKey);
             harmonyTriggerCounter.fetch_add (1);
+            harmonyChangedByMidi = true;
         }
         if (message.getChannel() == degreeMidiChannel)
         {
@@ -836,11 +1109,24 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             const auto degree = degreeByPitchClass[static_cast<size_t> (pitchClass)];
             if (degree >= 0)
             {
+                blockMidiDegree = degree;
+                effectiveMidiDegree = degree;
                 pendingMidiDegree.store (degree);
                 harmonyTriggerCounter.fetch_add (1);
+                harmonyChangedByMidi = true;
             }
         }
     }
+    if (harmonyChangedByMidi)
+    {
+        latestMidiHarmonyKey.store (effectiveMidiKey);
+        latestMidiHarmonyDegree.store (effectiveMidiDegree);
+        midiHarmonyGeneration.fetch_add (1);
+    }
+
+    const auto externalClock = midiClockTransport.processInput (
+        realtimeInput, audio.getNumSamples(), useExternalMidiClock);
+    externalMidiClockDetected.store (externalClock.detected);
 
     // NDLR est un générateur MIDI, pas un MIDI Thru. Conserver les messages
     // d'entrée dans le buffer de sortie crée une boucle immédiate lorsque le
@@ -860,10 +1146,20 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             hasHostPosition = true;
         }
 
-    const NdlrEngine::TransportSettings transportSettings {
+    auto transportSettings = NdlrEngine::TransportSettings {
         transportPlay->load() >= 0.5f,
         transportTempo->load()
     };
+    if (useExternalMidiClock)
+    {
+        position = {};
+        position.setPpqPosition (externalClock.ppq);
+        position.setBpm (externalClock.bpm);
+        position.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+        position.setIsPlaying (externalClock.running);
+        hasHostPosition = true;
+        transportSettings.internalPlaying = false;
+    }
 
     auto readMotifSettings = [this] (const MotifParameterRefs& refs)
     {
@@ -893,7 +1189,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         settings.rotation = juce::roundToInt (refs.rotation->load());
         settings.humanize = juce::roundToInt (refs.humanize->load());
         settings.accent = juce::roundToInt (refs.accent->load());
-        settings.gate = juce::roundToInt (refs.gate->load());
         settings.customPattern = refs.customPattern->load() >= 0.5f;
         settings.customPatternSource = juce::roundToInt (refs.customPatternSource->load()) - 1;
 
@@ -907,6 +1202,13 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
                 ? sharedPatternSteps[static_cast<size_t> (userSlot)][index]
                 : refs.patternSteps[index];
             settings.patternSteps[index] = juce::roundToInt (value->load());
+            // Les gates des patterns d'usine appartiennent au motif et ne
+            // dépendent pas du buffer mélodique customPattern. Ils restent
+            // donc stables lorsqu'on change de preset puis qu'on y revient.
+            const auto* gate = settings.pattern >= 20 && ! useEditBuffer
+                ? sharedPatternGates[static_cast<size_t> (userSlot)][index]
+                : refs.patternGates[index];
+            settings.patternGates[index] = juce::roundToInt (gate->load());
         }
         return settings;
     };
@@ -921,10 +1223,24 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     auto perlinSeedValue = juce::roundToInt (perlinSeed->load());
     auto perlinResolutionValue = juce::roundToInt (perlinResolution->load());
     auto perlinBrightnessValue = juce::roundToInt (perlinBrightness->load());
-    NdlrEngine::DroneSettings droneSettings {
-        droneOn->load() >= 0.5f, juce::roundToInt (dronePosition->load()),
-        juce::roundToInt (droneType->load()), juce::roundToInt (droneTrigger->load()),
-        juce::roundToInt (droneVelocity->load()), juce::roundToInt (droneChannel->load()) };
+    NdlrEngine::DroneSettings droneSettings;
+    droneSettings.enabled = droneOn->load() >= 0.5f;
+    droneSettings.position = juce::roundToInt (dronePosition->load());
+    droneSettings.type = juce::roundToInt (droneType->load());
+    droneSettings.source = juce::roundToInt (droneSource->load());
+    droneSettings.divisionIndex = juce::roundToInt (droneDivision->load());
+    droneSettings.patternLength = juce::roundToInt (dronePatternLength->load());
+    droneSettings.velocity = juce::roundToInt (droneVelocity->load());
+    droneSettings.midiChannel = juce::roundToInt (droneChannel->load());
+    for (auto step = 0; step < 16; ++step)
+    {
+        const auto index = static_cast<size_t> (step);
+        droneSettings.patternState[index] = juce::roundToInt (dronePatternStates[index]->load());
+        droneSettings.patternVelocity[index] = juce::roundToInt (dronePatternVelocities[index]->load());
+        droneSettings.patternGate[index] = juce::roundToInt (dronePatternGates[index]->load());
+        droneSettings.patternExtension[index] = juce::roundToInt (dronePatternExtensions[index]->load());
+        droneSettings.patternModifier[index] = juce::roundToInt (dronePatternModifiers[index]->load());
+    }
     NdlrEngine::PadSettings padSettings {
         padOn->load() >= 0.5f,
         juce::roundToInt (padVoicing->load()),
@@ -940,8 +1256,16 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         juce::roundToInt (harmonyDegree->load()) - 1, juce::roundToInt (harmonyType->load()),
         harmonyTriggerCounter.load()
     };
-    if (const auto midiKey = pendingMidiKey.load(); midiKey >= 0) harmonySettings.root = midiKey;
-    if (const auto midiDegree = pendingMidiDegree.load(); midiDegree >= 0) harmonySettings.degree = midiDegree;
+    // Les valeurs locales garantissent que le Note On agit dans ce bloc même
+    // si le timer UI a déjà consommé puis effacé la valeur pending.
+    if (blockMidiKey >= 0)
+        harmonySettings.root = blockMidiKey;
+    else if (const auto midiKey = pendingMidiKey.load(); midiKey >= 0)
+        harmonySettings.root = midiKey;
+    if (blockMidiDegree >= 0)
+        harmonySettings.degree = blockMidiDegree;
+    else if (const auto midiDegree = pendingMidiDegree.load(); midiDegree >= 0)
+        harmonySettings.degree = midiDegree;
 
     std::array<float,3> lfoValues {};
     std::array<bool,3> lfoIsBipolar {};
@@ -1302,7 +1626,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             case ndlr::modulation::droneType:
                 droneSettings.type = m (droneSettings.type, 0, 3); break;
             case ndlr::modulation::droneTrigger:
-                droneSettings.trigger = m (droneSettings.trigger, 1, 19); break;
+                droneSettings.patternLength = m (droneSettings.patternLength, 1, 16); break;
             case ndlr::modulation::droneVelocity:
                 droneSettings.velocity = m (droneSettings.velocity, 1, 127); break;
 
@@ -1323,7 +1647,9 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             case ndlr::modulation::motif1Velocity:
                 motif1Settings.velocity = m (motif1Settings.velocity, 1, 127); break;
             case ndlr::modulation::motif1Gate:
-                motif1Settings.gate = m (motif1Settings.gate, 5, 127); break;
+                for (auto& gate : motif1Settings.patternGates)
+                    gate = m (gate, 5, 127);
+                break;
             case ndlr::modulation::motif1Accent:
                 motif1Settings.accent = m (motif1Settings.accent, 1, 10); break;
             case ndlr::modulation::motif1Rhythm:
@@ -1347,7 +1673,9 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             case ndlr::modulation::motif2Velocity:
                 motif2Settings.velocity = m (motif2Settings.velocity, 1, 127); break;
             case ndlr::modulation::motif2Gate:
-                motif2Settings.gate = m (motif2Settings.gate, 5, 127); break;
+                for (auto& gate : motif2Settings.patternGates)
+                    gate = m (gate, 5, 127);
+                break;
             case ndlr::modulation::motif2Accent:
                 motif2Settings.accent = m (motif2Settings.accent, 1, 10); break;
             case ndlr::modulation::motif2Rhythm:
@@ -1371,6 +1699,20 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             default: break;
         }
     }
+
+    // Publie exactement les gates remis au moteur après l'ensemble des slots
+    // de modulation. L'UI peut ainsi suivre les 16 largeurs sans lire un état
+    // intermédiaire pendant le calcul audio.
+    for (auto step = 0; step < 16; ++step)
+    {
+        const auto index = static_cast<size_t> (step);
+        modulatedPatternGates[0][index].store (motif1Settings.patternGates[index]);
+        modulatedPatternGates[1][index].store (motif2Settings.patternGates[index]);
+    }
+    modulatedPatternGateActive[0].store (
+        modulationDestinationActive[static_cast<size_t> (ndlr::modulation::motif1Gate)].load());
+    modulatedPatternGateActive[1].store (
+        modulationDestinationActive[static_cast<size_t> (ndlr::modulation::motif2Gate)].load());
 
     if (perlinEnabled)
     {
@@ -1400,6 +1742,17 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
 
     engine.process (midi, audio.getNumSamples(), position, hasHostPosition,
                     transportSettings, harmonySettings, motif1Settings, motif2Settings, droneSettings, padSettings);
+
+    const auto outputPpq = position.getPpqPosition();
+    const auto outputBpm = position.getBpm();
+    const auto hasAbsoluteOutputPpq = hasHostPosition && static_cast<bool> (outputPpq);
+    const auto outputTransportPlaying = hasAbsoluteOutputPpq
+        ? position.getIsPlaying() : transportSettings.internalPlaying;
+    midiClockTransport.appendOutput (
+        midi, realtimeInput, audio.getNumSamples(),
+        ! useExternalMidiClock && transportClockOut->load() >= 0.5f,
+        useExternalMidiClock, outputTransportPlaying, outputPpq ? *outputPpq : 0.0,
+        outputBpm ? *outputBpm : transportSettings.internalTempo, hasAbsoluteOutputPpq);
 }
 
 juce::AudioProcessorEditor* NdlrAudioProcessor::createEditor()
@@ -1423,6 +1776,9 @@ void NdlrAudioProcessor::setStateInformation (const void* data, int size)
             parameters.replaceState (restoredState);
             pendingMidiKey.store (-1);
             pendingMidiDegree.store (-1);
+            latestMidiHarmonyKey.store (juce::roundToInt (harmonyRoot->load()));
+            latestMidiHarmonyDegree.store (juce::roundToInt (harmonyDegree->load()) - 1);
+            midiHarmonyGeneration.fetch_add (1);
             refreshRhythmMemoryCache();
         }
 }

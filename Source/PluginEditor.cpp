@@ -87,17 +87,28 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     addAndMakeVisible (title);
 
     status.setJustificationType (juce::Justification::centred);
+    status.setMinimumHorizontalScale (0.65f);
     status.setColour (juce::Label::textColourId, juce::Colours::white);
     addAndMakeVisible (status);
 
     transportPlay.setClickingTogglesState (true);
     addAndMakeVisible (transportPlay);
-    transportTempo.setSliderStyle (juce::Slider::LinearHorizontal);
-    transportTempo.setTextBoxStyle (juce::Slider::TextBoxRight, false, 64, 22);
+    transportTempo.setSliderStyle (juce::Slider::IncDecButtons);
+    transportTempo.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 76, 22);
     transportTempo.setTextValueSuffix (" BPM");
     addAndMakeVisible (transportTempo);
-    panicButton.setColour (juce::TextButton::buttonColourId, juce::Colour { 0xff8f1818 });
+    transportClockSource.addItemList ({ "INT", "EXT" }, 1);
+    transportClockSource.setTooltip ("MIDI clock source");
+    addAndMakeVisible (transportClockSource);
+    transportClockOut.setClickingTogglesState (true);
+    transportClockOut.setTooltip ("Send MIDI Clock, Start, Continue and Stop");
+    addAndMakeVisible (transportClockOut);
+    const auto panicRed = juce::Colour { 0xff8f1818 };
+    panicButton.getProperties().set ("layoutSolidActionButton", true);
+    panicButton.setColour (juce::TextButton::buttonColourId, panicRed);
+    panicButton.setColour (juce::TextButton::buttonOnColourId, panicRed);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    panicButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
     panicButton.onClick = [this] { owner.requestPanic(); };
     addAndMakeVisible (panicButton);
     layoutDebugButton.setClickingTogglesState (true);
@@ -146,6 +157,13 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif1.onPanelClicked = [this] { selectMotif (0); };
     motif2.onPanelClicked = [this] { selectMotif (1); };
     selectMotif (0);
+    layoutDebugOverlay.addTarget (title, "Header / Title");
+    layoutDebugOverlay.addTarget (transportPlay, "Header / Play");
+    layoutDebugOverlay.addTarget (transportTempo, "Header / Tempo");
+    layoutDebugOverlay.addTarget (panicButton, "Header / All Notes Off");
+    layoutDebugOverlay.addTarget (transportClockSource, "Header / Clock Source");
+    layoutDebugOverlay.addTarget (transportClockOut, "Header / Clock Out");
+    layoutDebugOverlay.addTarget (status, "Header / Status");
     layoutDebugOverlay.addTarget (harmony, "Harmony");
     layoutDebugOverlay.addTarget (motif1, "Motif 1");
     layoutDebugOverlay.addTarget (motif2, "Motif 2");
@@ -179,13 +197,18 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (droneOn, "Drone / On");
     layoutDebugOverlay.addTarget (dronePosition, "Drone / Position");
     layoutDebugOverlay.addTarget (droneType, "Drone / Type");
-    layoutDebugOverlay.addTarget (droneTrigger, "Drone / Trigger");
-    layoutDebugOverlay.addTarget (droneVelocity, "Drone / Velocity");
+    layoutDebugOverlay.addTarget (droneSourceButtons[0], "Drone / Source / Key");
+    layoutDebugOverlay.addTarget (droneSourceButtons[1], "Drone / Source / Chord");
+    layoutDebugOverlay.addTarget (droneDivision, "Drone / Division");
+    layoutDebugOverlay.addTarget (dronePatternSlot, "Drone / Pattern Slot");
+    layoutDebugOverlay.addTarget (dronePatternSave, "Drone / Pattern Save");
+    layoutDebugOverlay.addTarget (dronePatternLoad, "Drone / Pattern Load");
+    layoutDebugOverlay.addTarget (dronePatternGrid, "Drone / Pattern Grid");
     layoutDebugOverlay.addTarget (droneChannel, "Drone / MIDI Channel");
     layoutDebugOverlay.addTarget (dronePositionLabel, "Drone / Position Label");
     layoutDebugOverlay.addTarget (droneTypeLabel, "Drone / Type Label");
-    layoutDebugOverlay.addTarget (droneTriggerLabel, "Drone / Trigger Label");
-    layoutDebugOverlay.addTarget (droneVelocityLabel, "Drone / Velocity Label");
+    layoutDebugOverlay.addTarget (droneSourceLabel, "Drone / Source Label");
+    layoutDebugOverlay.addTarget (droneDivisionLabel, "Drone / Division Label");
     layoutDebugOverlay.addTarget (droneChannelLabel, "Drone / MIDI Label");
     layoutDebugOverlay.addTarget (rhythmEditor, "Rhythm Editor");
     layoutDebugOverlay.addTarget (harmonyWheel, "Harmony / Wheel");
@@ -208,7 +231,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (motif1RegisterButtons[4], "Motif 1 / Register / 2");
     layoutDebugOverlay.addTarget (motif1Humanize, "Motif 1 / Humanize");
     layoutDebugOverlay.addTarget (motif1Accent, "Motif 1 / Accent");
-    layoutDebugOverlay.addTarget (motif1Gate, "Motif 1 / Gate");
     layoutDebugOverlay.addTarget (motif1Length, "Pattern / Length", "Pattern / M1 Length");
     layoutDebugOverlay.addTarget (motif1Variation, "Motif 1 / Variation");
     layoutDebugOverlay.addTarget (motif1Velocity, "Motif 1 / Velocity");
@@ -218,7 +240,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
                                   "Motif 1 / Position Label");
     layoutDebugOverlay.addTarget (humanizeLabel, "Motif 1 / Humanize Label");
     layoutDebugOverlay.addTarget (accentLabel, "Motif 1 / Accent Label");
-    layoutDebugOverlay.addTarget (gateLabel, "Motif 1 / Gate Label");
     layoutDebugOverlay.addTarget (lengthLabel, "Pattern / Length Label",
                                   "Pattern / M1 Length Label");
     layoutDebugOverlay.addTarget (variationLabel, "Motif 1 / Variation Label");
@@ -237,7 +258,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (motif2RegisterButtons[4], "Motif 2 / Register / 2");
     layoutDebugOverlay.addTarget (motif2Humanize, "Motif 2 / Humanize");
     layoutDebugOverlay.addTarget (motif2Accent, "Motif 2 / Accent");
-    layoutDebugOverlay.addTarget (motif2Gate, "Motif 2 / Gate");
     layoutDebugOverlay.addTarget (motif2Variation, "Motif 2 / Variation");
     layoutDebugOverlay.addTarget (motif2Velocity, "Motif 2 / Velocity");
     layoutDebugOverlay.addTarget (motif2Channel, "Motif 2 / MIDI Channel");
@@ -246,7 +266,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
                                   "Motif 2 / Position Label");
     layoutDebugOverlay.addTarget (motif2HumanizeLabel, "Motif 2 / Humanize Label");
     layoutDebugOverlay.addTarget (motif2AccentLabel, "Motif 2 / Accent Label");
-    layoutDebugOverlay.addTarget (motif2GateLabel, "Motif 2 / Gate Label");
     layoutDebugOverlay.addTarget (motif2VariationLabel, "Motif 2 / Variation Label");
     layoutDebugOverlay.addTarget (motif2VelocityLabel, "Motif 2 / Velocity Label");
     layoutDebugOverlay.addTarget (motif2ChannelLabel, "Motif 2 / MIDI Label");
@@ -336,16 +355,38 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     droneOn.setClickingTogglesState (true);
     dronePosition.addItemList ({ "C1-B2", "C2-B3", "C3-B4", "C4-B5" }, 1);
     droneType.addItemList ({ "Root", "Root+Oct", "Root+5", "Root+5+Oct" }, 1);
-    droneTrigger.addItemList ({ "Key Sustain", "Key Beat 1", "Key 1+2", "Key 1+3", "Key 2+4", "Key Every Beat", "Key Every 3", "Key Every 5", "Chord Sustain", "Chord Beat 1", "Chord 1+2", "Chord 1+3", "Chord 2+4", "Chord Every Beat", "Chord Every 3", "Chord Every 5", "Chord Special 1", "Chord Special 2", "Chord Special 3" }, 1);
+    droneDivision.addItemList ({ "1nd","1n","1nt","2nd","2n","2nt","4nd","4n","4nt","8nd","8n","8nt","16nd","16n","16nt","32nd","32n","32nt","64nd","64n","128n" }, 1);
+    for (auto slot = 1; slot <= 20; ++slot)
+        dronePatternSlot.addItem ("[----] User " + juce::String (slot), slot);
     for (auto channel = 1; channel <= 16; ++channel) droneChannel.addItem (juce::String (channel), channel);
-    for (auto* menu : { &dronePosition, &droneType, &droneTrigger, &droneChannel })
+    for (auto* menu : { &dronePosition, &droneType, &droneDivision, &droneChannel, &dronePatternSlot })
     {
         menu->setColour (juce::ComboBox::textColourId, ndlr::ui::green);
         menu->setColour (juce::ComboBox::arrowColourId, ndlr::ui::green);
     }
     droneVelocity.setSliderStyle (juce::Slider::IncDecButtons);
     droneVelocity.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
-    for (auto* c : std::array<juce::Component*, 6> { &droneOn, &dronePosition, &droneType, &droneTrigger, &droneVelocity, &droneChannel }) drone.addAndMakeVisible (*c);
+    dronePatternLength.setSliderStyle (juce::Slider::IncDecButtons);
+    dronePatternLength.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 32, 22);
+    const std::array<juce::String, 2> droneSourceNames { "KEY", "CHORD" };
+    for (auto index = 0; index < 2; ++index)
+    {
+        auto& button = droneSourceButtons[static_cast<size_t> (index)];
+        button.setButtonText (droneSourceNames[static_cast<size_t> (index)]);
+        button.setClickingTogglesState (true);
+        button.setRadioGroupId (1301, juce::dontSendNotification);
+        colourSelectableButton (button, ndlr::ui::green);
+        drone.addAndMakeVisible (button);
+    }
+    droneSourceButtons[0].setConnectedEdges (juce::Button::ConnectedOnRight);
+    droneSourceButtons[1].setConnectedEdges (juce::Button::ConnectedOnLeft);
+    colourActionButton (dronePatternSave, ndlr::ui::green);
+    colourActionButton (dronePatternLoad, ndlr::ui::green);
+    for (auto* c : std::array<juce::Component*, 9> {
+             &droneOn, &dronePosition, &droneType, &droneDivision,
+             &droneChannel, &dronePatternSlot,
+             &dronePatternSave, &dronePatternLoad, &dronePatternGrid })
+        drone.addAndMakeVisible (*c);
     auto configureDroneLabel = [this] (juce::Label& label, const juce::String& textToUse)
     {
         label.setText (textToUse, juce::dontSendNotification);
@@ -356,8 +397,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     };
     configureDroneLabel (dronePositionLabel, "POSITION");
     configureDroneLabel (droneTypeLabel, "TYPE");
-    configureDroneLabel (droneTriggerLabel, "TRIGGER");
-    configureDroneLabel (droneVelocityLabel, "VELOCITY");
+    configureDroneLabel (droneSourceLabel, "SOURCE");
+    configureDroneLabel (droneDivisionLabel, "DIV");
     configureDroneLabel (droneChannelLabel, "MIDI CH");
     for (auto* toggle : { &padOn, &padStrum, &padGroup }) toggle->setClickingTogglesState (true);
     padVelocity.setSliderStyle (juce::Slider::IncDecButtons);
@@ -404,11 +445,11 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         "None",
         "Key", "Scales", "Degree", "Colors",
         "Pad On", "Pad Register", "Pad Inversion", "Pad Voicing", "Pad Strum", "Pad Velocity",
-        "Drone On", "Drone Position", "Drone Type", "Drone Trigger", "Drone Velocity",
-        "M1 On", "M1 Register", "M1 Pattern", "M1 Active Pattern", "M1 Length", "M1 Variation",
-        "M1 Division", "M1 Velocity", "M1 Gate", "M1 Accent", "M1 Rhythm",
-        "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern", "M2 Length", "M2 Variation",
-        "M2 Division", "M2 Velocity", "M2 Gate", "M2 Accent", "M2 Rhythm",
+        "Drone On", "Drone Position", "Drone Type", "Drone Pattern Length", "Drone Velocity",
+        "M1 On", "M1 Register", "M1 Pattern", "M1 Active Pattern Pitch", "M1 Length", "M1 Variation",
+        "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
+        "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
+        "M2 Division", "M2 Velocity", "M2 Active Pattern Gate", "M2 Accent", "M2 Rhythm",
         "Perlin Zoom", "Perlin Spacing", "Perlin Roughness", "Perlin Persistence",
         "Perlin Seed", "Perlin Resolution", "Perlin Brightness",
         "MIDI CC"
@@ -686,8 +727,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif1Accent.setTooltip ("Accent velocity: H = motif velocity, L = 55% of motif velocity");
     motif1Accent.setColour (juce::ComboBox::textColourId, ndlr::ui::cyan);
     motif1Accent.setColour (juce::ComboBox::arrowColourId, ndlr::ui::cyan);
-    motif1Gate.setSliderStyle (juce::Slider::IncDecButtons);
-    motif1Gate.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
     motif1RhythmLength.setSliderStyle (juce::Slider::IncDecButtons);
     motif1RhythmLength.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
     motif1EuclideanPulses.setSliderStyle (juce::Slider::IncDecButtons);
@@ -739,7 +778,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif1.addAndMakeVisible (motif1Channel);
     motif1.addAndMakeVisible (motif1Humanize);
     motif1.addAndMakeVisible (motif1Accent);
-    motif1.addAndMakeVisible (motif1Gate);
 
     auto configureLabel = [this] (juce::Label& label, const juce::String& textToUse)
     {
@@ -754,7 +792,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     configureLabel (channelLabel, "MIDI CH");
     configureLabel (humanizeLabel, "HUMANIZE");
     configureLabel (accentLabel, "ACCENT");
-    configureLabel (gateLabel, "GATE");
     configureLabel (patternTypeLabel, "SOURCE");
     configureLabel (positionLabel, "REGISTER");
 
@@ -773,16 +810,16 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif2Accent.setTooltip ("Accent velocity: H = motif velocity, L = 55% of motif velocity");
     motif2Accent.setColour (juce::ComboBox::textColourId, ndlr::ui::orange);
     motif2Accent.setColour (juce::ComboBox::arrowColourId, ndlr::ui::orange);
-    for (auto* slider : { &motif2Velocity, &motif2Humanize, &motif2Gate })
+    for (auto* slider : { &motif2Velocity, &motif2Humanize })
     {
         slider->setSliderStyle (juce::Slider::IncDecButtons);
         slider->setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
     }
     configureHumanizeDisplay (motif2Humanize);
-    for (auto* component : std::array<juce::Component*, 7> {
+    for (auto* component : std::array<juce::Component*, 6> {
              &motif2On, &motif2Variation,
              &motif2Velocity, &motif2Channel,
-             &motif2Humanize, &motif2Accent, &motif2Gate })
+             &motif2Humanize, &motif2Accent })
         motif2.addAndMakeVisible (*component);
     auto configureMotif2Label = [this] (juce::Label& label, const juce::String& textToUse)
     {
@@ -797,7 +834,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     configureMotif2Label (motif2ChannelLabel, "MIDI CH");
     configureMotif2Label (motif2HumanizeLabel, "HUMANIZE");
     configureMotif2Label (motif2AccentLabel, "ACCENT");
-    configureMotif2Label (motif2GateLabel, "GATE");
     configureMotif2Label (motif2PatternTypeLabel, "SOURCE");
     configureMotif2Label (motif2PositionLabel, "REGISTER");
 
@@ -908,12 +944,117 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         const juce::String motifPrefix = selectedMotif == 0 ? "motif1." : "motif2.";
         setParameter (motifPrefix + "pattern", static_cast<float> (selectedPattern));
         setParameter (selectedMotif == 0 ? "perlin.m1" : "perlin.m2", 0.0f);
-        timerCallback();
+        timerCallback (mainUiTimerId);
     };
     rhythmUserSlot.onChange = [this]
     {
         const auto selectedSlot = rhythmUserSlot.getSelectedId();
         rhythmSave.setEnabled (selectedSlot >= 1 && selectedSlot <= 40);
+    };
+    for (auto index = 0; index < 2; ++index)
+        droneSourceButtons[static_cast<size_t> (index)].onClick = [setParameter, index]
+        {
+            setParameter ("drone.source", static_cast<float> (index));
+        };
+    dronePatternGrid.onStateChanged = [setParameter] (int step, int state)
+    {
+        setParameter ("drone.patternState" + juce::String (step + 1),
+                      static_cast<float> (state));
+    };
+    dronePatternGrid.onVelocityChanged = [setParameter] (int step, int velocity)
+    {
+        setParameter ("drone.patternVelocity" + juce::String (step + 1),
+                      static_cast<float> (velocity));
+    };
+    dronePatternGrid.onGateChanged = [setParameter] (int step, int gate)
+    {
+        setParameter ("drone.patternGate" + juce::String (step + 1),
+                      static_cast<float> (gate));
+    };
+    dronePatternGrid.onExtensionChanged = [setParameter] (int step, int extension)
+    {
+        setParameter ("drone.patternExtension" + juce::String (step + 1),
+                      static_cast<float> (extension));
+    };
+    dronePatternGrid.onModifierChanged = [setParameter] (int step, int modifier)
+    {
+        setParameter ("drone.patternModifier" + juce::String (step + 1),
+                      static_cast<float> (modifier));
+    };
+    dronePatternGrid.onLengthChanged = [setParameter] (int length)
+    {
+        setParameter ("drone.patternLength", static_cast<float> (length));
+    };
+    dronePatternSave.onClick = [this, &parameters, setParameter]
+    {
+        const auto slot = dronePatternSlot.getSelectedId();
+        if (slot < 1 || slot > 20)
+            return;
+        auto memories = parameters.state.getOrCreateChildWithName (
+            "DronePatternMemories", nullptr);
+        auto memory = memories.getOrCreateChildWithName (
+            "User" + juce::String (slot), nullptr);
+        memory.setProperty ("used", true, nullptr);
+        for (const auto& name : { "source", "division", "patternLength" })
+            memory.setProperty (name, parameters.getRawParameterValue (
+                "drone." + juce::String (name))->load(), nullptr);
+        for (auto step = 0; step < 16; ++step)
+        {
+            const auto number = juce::String (step + 1);
+            memory.setProperty ("state" + number, parameters.getRawParameterValue (
+                "drone.patternState" + number)->load(), nullptr);
+            memory.setProperty ("velocity" + number, parameters.getRawParameterValue (
+                "drone.patternVelocity" + number)->load(), nullptr);
+            memory.setProperty ("gate" + number, parameters.getRawParameterValue (
+                "drone.patternGate" + number)->load(), nullptr);
+            memory.setProperty ("extension" + number, parameters.getRawParameterValue (
+                "drone.patternExtension" + number)->load(), nullptr);
+            memory.setProperty ("modifier" + number, parameters.getRawParameterValue (
+                "drone.patternModifier" + number)->load(), nullptr);
+        }
+        setParameter ("drone.patternSlot", static_cast<float> (slot));
+        displayedDronePatternSlotsValid = false;
+    };
+    dronePatternLoad.onClick = [this, &parameters, setParameter]
+    {
+        const auto slot = juce::jlimit (1, 20, dronePatternSlot.getSelectedId());
+        const auto memories = parameters.state.getChildWithName ("DronePatternMemories");
+        const auto memory = memories.getChildWithName ("User" + juce::String (slot));
+        setParameter ("drone.patternSlot", static_cast<float> (slot));
+        if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
+        {
+            setParameter ("drone.source", 1.0f);
+            setParameter ("drone.division", 7.0f);
+            setParameter ("drone.patternLength", 16.0f);
+            for (auto step = 0; step < 16; ++step)
+            {
+                const auto number = juce::String (step + 1);
+                setParameter ("drone.patternState" + number, step == 0 ? 1.0f : 0.0f);
+                setParameter ("drone.patternVelocity" + number, 90.0f);
+                setParameter ("drone.patternGate" + number, 127.0f);
+                setParameter ("drone.patternExtension" + number, step == 0 ? 15.0f : 0.0f);
+                setParameter ("drone.patternModifier" + number, 0.0f);
+            }
+            return;
+        }
+
+        for (const auto& name : { "source", "division", "patternLength" })
+            setParameter ("drone." + juce::String (name),
+                          static_cast<float> (memory.getProperty (name)));
+        for (auto step = 0; step < 16; ++step)
+        {
+            const auto number = juce::String (step + 1);
+            setParameter ("drone.patternState" + number,
+                          static_cast<float> (memory.getProperty ("state" + number, step == 0 ? 1 : 0)));
+            setParameter ("drone.patternVelocity" + number,
+                          static_cast<float> (memory.getProperty ("velocity" + number, 90)));
+            setParameter ("drone.patternGate" + number,
+                          static_cast<float> (memory.getProperty ("gate" + number, 127)));
+            setParameter ("drone.patternExtension" + number,
+                          static_cast<float> (memory.getProperty ("extension" + number, 0)));
+            setParameter ("drone.patternModifier" + number,
+                          static_cast<float> (memory.getProperty ("modifier" + number, 0)));
+        }
     };
     harmonyWheel.onKeyChanged = [setParameter] (int key) { setParameter ("harmony.root", static_cast<float> (key)); };
     harmonyWheel.onDegreeChanged = [setParameter] (int degree) { setParameter ("harmony.degree", static_cast<float> (degree + 1)); };
@@ -972,27 +1113,53 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     };
     rhythmModeButtons[0].onClick = [setRhythmMode] { setRhythmMode (0); };
     rhythmModeButtons[1].onClick = [setRhythmMode] { setRhythmMode (1); };
-    patternDisplay.onStepChanged = [this, &parameters, setParameter] (int step, int value)
+    const auto prepareBuiltInPatternEdit = [&parameters, setParameter]
+        (const juce::String& prefix, int selectedPattern)
+    {
+        const auto preset = juce::jlimit (0, 19, selectedPattern);
+        const auto source = juce::roundToInt (
+            parameters.getRawParameterValue (prefix + "customPatternSource")->load()) - 1;
+        const auto editing = parameters.getRawParameterValue (prefix + "customPattern")->load() >= 0.5f
+                          && source == preset;
+        if (! editing)
+        {
+            for (auto i = 0; i < 16; ++i)
+                setParameter (prefix + "patternStep" + juce::String (i + 1),
+                              static_cast<float> (NdlrEngine::motifPatternValue (preset, i)));
+        }
+        setParameter (prefix + "customPatternSource", static_cast<float> (preset + 1));
+        setParameter (prefix + "customPattern", 1.0f);
+    };
+    patternDisplay.onStepChanged = [this, &parameters, setParameter,
+                                    prepareBuiltInPatternEdit] (int step, int value)
     {
         const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
         const auto selectedPattern = juce::roundToInt (parameters.getRawParameterValue (prefix + "pattern")->load());
         if (selectedPattern < 20)
         {
-            const auto preset = juce::jlimit (0, 19, selectedPattern);
-            const auto source = juce::roundToInt (parameters.getRawParameterValue (prefix + "customPatternSource")->load()) - 1;
-            const auto editing = parameters.getRawParameterValue (prefix + "customPattern")->load() >= 0.5f && source == preset;
-            if (! editing)
-                for (auto i = 0; i < 16; ++i)
-                    setParameter (prefix + "patternStep" + juce::String (i + 1),
-                                  static_cast<float> (NdlrEngine::motifPatternValue (preset, i)));
-            setParameter (prefix + "customPatternSource", static_cast<float> (preset + 1));
-            setParameter (prefix + "customPattern", 1.0f);
+            prepareBuiltInPatternEdit (prefix, selectedPattern);
             setParameter (prefix + "patternStep" + juce::String (step + 1), static_cast<float> (value));
             return;
         }
         const auto userSlot = juce::jlimit (0, 19, selectedPattern - 20);
         setParameter ("pattern.user" + juce::String (userSlot + 1)
                       + ".step" + juce::String (step + 1), static_cast<float> (value));
+        setParameter ("pattern.user" + juce::String (userSlot + 1) + ".used", 1.0f);
+    };
+    patternDisplay.onGateChanged = [this, &parameters, setParameter] (int step, int gate)
+    {
+        const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
+        const auto selectedPattern = juce::roundToInt (
+            parameters.getRawParameterValue (prefix + "pattern")->load());
+        if (selectedPattern < 20)
+        {
+            setParameter (prefix + "patternGate" + juce::String (step + 1),
+                          static_cast<float> (gate));
+            return;
+        }
+        const auto userSlot = juce::jlimit (0, 19, selectedPattern - 20);
+        setParameter ("pattern.user" + juce::String (userSlot + 1)
+                      + ".gate" + juce::String (step + 1), static_cast<float> (gate));
         setParameter ("pattern.user" + juce::String (userSlot + 1) + ".used", 1.0f);
     };
     const auto savePatternToUserSlot = [this, &parameters, setParameter] (int motifIndex,
@@ -1014,6 +1181,15 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
                 prefix + "patternStep" + juce::String (step + 1))->load());
             setParameter ("pattern.user" + juce::String (destination + 1)
                           + ".step" + juce::String (step + 1), static_cast<float> (value));
+
+            auto gate = juce::roundToInt (parameters.getRawParameterValue (
+                prefix + "patternGate" + juce::String (step + 1))->load());
+            if (selected >= 20)
+                gate = juce::roundToInt (parameters.getRawParameterValue (
+                    "pattern.user" + juce::String (selected - 19)
+                    + ".gate" + juce::String (step + 1))->load());
+            setParameter ("pattern.user" + juce::String (destination + 1)
+                          + ".gate" + juce::String (step + 1), static_cast<float> (gate));
         }
         setParameter ("pattern.user" + juce::String (destination + 1) + ".used", 1.0f);
         setParameter (prefix + "customPattern", 0.0f);
@@ -1145,7 +1321,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         }
     };
 
-    for (auto* component : std::array<juce::Component*, 16> {
+    for (auto* component : std::array<juce::Component*, 15> {
              &motif1On, &motif1Length, &motif1Variation,
              &motif1Velocity, &motif1Channel,
              &motif1PatternTypeButtons[0], &motif1PatternTypeButtons[1],
@@ -1153,9 +1329,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
              &motif1RegisterButtons[0], &motif1RegisterButtons[1],
              &motif1RegisterButtons[2], &motif1RegisterButtons[3],
              &motif1RegisterButtons[4],
-             &motif1Humanize, &motif1Accent, &motif1Gate })
+             &motif1Humanize, &motif1Accent })
         colourEditable (*component, ndlr::ui::cyan);
-    for (auto* component : std::array<juce::Component*, 15> {
+    for (auto* component : std::array<juce::Component*, 14> {
              &motif2On, &motif2Variation,
              &motif2Velocity, &motif2Channel,
              &motif2PatternTypeButtons[0], &motif2PatternTypeButtons[1],
@@ -1163,16 +1339,20 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
              &motif2RegisterButtons[0], &motif2RegisterButtons[1],
              &motif2RegisterButtons[2], &motif2RegisterButtons[3],
              &motif2RegisterButtons[4],
-             &motif2Humanize, &motif2Accent, &motif2Gate })
+             &motif2Humanize, &motif2Accent })
         colourEditable (*component, ndlr::ui::orange);
-    for (auto* component : std::array<juce::Component*, 22> {
-             &transportPlay, &transportTempo, &layoutDebugButton, &harmonyScale, &harmonyType,
+    for (auto* component : std::array<juce::Component*, 23> {
+             &transportPlay, &transportTempo, &transportClockSource, &transportClockOut,
+             &layoutDebugButton, &harmonyScale, &harmonyType,
              &harmonyKeyMidiChannel, &harmonyDegreeMidiChannel,
              &padOn, &padStrum, &padGroup, &padVoicing, &padInversionMode, &padRegister,
              &padVelocity, &padStrumDivision, &padChannel, &padQuantize,
-             &droneOn, &dronePosition, &droneType, &droneTrigger, &droneVelocity })
+             &droneOn, &dronePosition, &droneType, &droneDivision })
         colourEditable (*component, ndlr::ui::green);
     colourEditable (droneChannel, ndlr::ui::green);
+    colourEditable (dronePatternSlot, ndlr::ui::green);
+    for (auto& button : droneSourceButtons)
+        colourEditable (button, ndlr::ui::green);
     for (auto i = 0; i < 3; ++i)
         for (auto* component : std::array<juce::Component*, 11> {
                  &modLfoShape[static_cast<size_t>(i)], &modLfoDivision[static_cast<size_t>(i)],
@@ -1202,6 +1382,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     // contrôles graphiques et les paramètres sauvegardés/automatisables.
     transportPlayAttachment = std::make_unique<ButtonAttachment> (parameters, "transport.play", transportPlay);
     transportTempoAttachment = std::make_unique<SliderAttachment> (parameters, "transport.tempo", transportTempo);
+    transportClockSourceAttachment = std::make_unique<ComboAttachment> (
+        parameters, "transport.clockSource", transportClockSource);
+    transportClockOutAttachment = std::make_unique<ButtonAttachment> (
+        parameters, "transport.clockOut", transportClockOut);
     harmonyScaleAttachment = std::make_unique<ComboAttachment> (parameters, "harmony.scale", harmonyScale);
     harmonyTypeAttachment = std::make_unique<ComboAttachment> (parameters, "harmony.type", harmonyType);
     harmonyKeyMidiChannelAttachment = std::make_unique<ComboAttachment> (
@@ -1219,7 +1403,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     updatingPatternSelector = false;
     motif1HumanizeAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.humanize", motif1Humanize);
     motif1AccentAttachment = std::make_unique<ComboAttachment> (parameters, "motif1.accent", motif1Accent);
-    motif1GateAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.gate", motif1Gate);
     motif1RhythmLengthAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.rhythmLength", motif1RhythmLength);
     motif1EuclideanPulsesAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.euclideanPulses", motif1EuclideanPulses);
     motif1RotationAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.rotation", motif1Rotation);
@@ -1229,11 +1412,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif2ChannelAttachment = std::make_unique<ComboAttachment> (parameters, "motif2.channel", motif2Channel);
     motif2HumanizeAttachment = std::make_unique<SliderAttachment> (parameters, "motif2.humanize", motif2Humanize);
     motif2AccentAttachment = std::make_unique<ComboAttachment> (parameters, "motif2.accent", motif2Accent);
-    motif2GateAttachment = std::make_unique<SliderAttachment> (parameters, "motif2.gate", motif2Gate);
     droneOnAttachment = std::make_unique<ButtonAttachment> (parameters, "drone.on", droneOn);
     dronePositionAttachment = std::make_unique<ComboAttachment> (parameters, "drone.position", dronePosition);
     droneTypeAttachment = std::make_unique<ComboAttachment> (parameters, "drone.type", droneType);
-    droneTriggerAttachment = std::make_unique<ComboAttachment> (parameters, "drone.trigger", droneTrigger);
+    droneDivisionAttachment = std::make_unique<ComboAttachment> (parameters, "drone.division", droneDivision);
+    dronePatternSlotAttachment = std::make_unique<ComboAttachment> (parameters, "drone.patternSlot", dronePatternSlot);
+    dronePatternLengthAttachment = std::make_unique<SliderAttachment> (parameters, "drone.patternLength", dronePatternLength);
     droneVelocityAttachment = std::make_unique<SliderAttachment> (parameters, "drone.velocity", droneVelocity);
     droneChannelAttachment = std::make_unique<ComboAttachment> (parameters, "drone.channel", droneChannel);
     padOnAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.on",padOn); padStrumAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.strum",padStrum); padGroupAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.group",padGroup);
@@ -1267,9 +1451,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     mirrorMotif1LayoutFromMotif2IfNeeded();
     migrateMotifLengthsToPatternEditorIfNeeded();
     migrateHarmonyMidiChannelsToHeaderIfNeeded();
+    migrateMidiClockControlsToHeaderIfNeeded();
+    migrateAllNotesOffColourIfNeeded();
     migrateMotifSourceButtonsIfNeeded();
     migrateMotifRegisterButtonsIfNeeded();
     migrateRhythmModeButtonsIfNeeded();
+    migrateDronePatternGridIfNeeded();
     migratePadToCompactLayoutIfNeeded();
     migratePatternEditorIntoGeneratorsIfNeeded();
     ensureGeneratorContainersAreVisible();
@@ -1298,11 +1485,16 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     owner.refreshRhythmMemoryCache();
     generatorTabs.toBack();
     drone.toFront (false);
-    startTimerHz (12);
+    startTimer (mainUiTimerId, 1000 / 12);
+    startTimer (midiHarmonyTimerId, 5);
+    startTimer (patternGateFeedbackTimerId, 1000 / 60);
 }
 
 NdlrAudioProcessorEditor::~NdlrAudioProcessorEditor()
 {
+    stopTimer (patternGateFeedbackTimerId);
+    stopTimer (midiHarmonyTimerId);
+    stopTimer (mainUiTimerId);
     generatorTabs.getTabbedButtonBar().removeChangeListener (this);
     setLookAndFeel (nullptr);
 }
@@ -1328,7 +1520,7 @@ void NdlrAudioProcessorEditor::paint (juce::Graphics& g)
 void NdlrAudioProcessorEditor::layoutHeader()
 {
     auto header = getLocalBounds().reduced (22).removeFromTop (54);
-    const auto statusWidth = juce::jlimit (140, 220, header.getWidth() - 796);
+    const auto statusWidth = juce::jlimit (120, 180, header.getWidth() - 1001);
 
     title.setBounds (header.removeFromLeft (160));
     status.setBounds (header.removeFromRight (statusWidth));
@@ -1349,6 +1541,8 @@ void NdlrAudioProcessorEditor::layoutHeader()
     layoutMidiChannel (midiArea.removeFromLeft (midiArea.getWidth() / 2),
                        harmonyKeyMidiChannelLabel, harmonyKeyMidiChannel);
     layoutMidiChannel (midiArea, harmonyDegreeMidiChannelLabel, harmonyDegreeMidiChannel);
+    transportClockSource.setBounds (header.removeFromLeft (68).reduced (3, 11));
+    transportClockOut.setBounds (header.removeFromLeft (92).reduced (3, 11));
 }
 
 void NdlrAudioProcessorEditor::layoutGeneratorTabs()
@@ -1420,11 +1614,11 @@ void NdlrAudioProcessorEditor::layoutMotifControls (int motifIndex)
                       juce::ToggleButton& on,
                       std::array<juce::TextButton, 3>& sourceButtons,
                       std::array<juce::TextButton, 5>& registerButtons,
-                      juce::Slider& humanize, juce::ComboBox& accent, juce::Slider& gate,
+                      juce::Slider& humanize, juce::ComboBox& accent,
                       juce::ComboBox& variation, juce::Slider& velocity,
                       juce::ComboBox& channel,
                       juce::Label& sourceL, juce::Label& registerL,
-                      juce::Label& humanizeL, juce::Label& accentL, juce::Label& gateL,
+                      juce::Label& humanizeL, juce::Label& accentL,
                       juce::Label& variationL, juce::Label& velocityL, juce::Label& channelL)
     {
         auto controls = panel.getLocalBounds().reduced (18);
@@ -1452,16 +1646,13 @@ void NdlrAudioProcessorEditor::layoutMotifControls (int motifIndex)
 
         controls.removeFromTop (5);
         auto expressionRow = controls.removeFromTop (34);
-        const auto expressionCellWidth = expressionRow.getWidth() / 3;
+        const auto expressionCellWidth = expressionRow.getWidth() / 2;
         auto humanizeArea = expressionRow.removeFromLeft (expressionCellWidth);
-        auto accentArea = expressionRow.removeFromLeft (expressionCellWidth);
-        auto gateArea = expressionRow;
+        auto accentArea = expressionRow;
         humanizeL.setBounds (humanizeArea.removeFromLeft (juce::jmin (76, humanizeArea.getWidth() / 2)));
         humanize.setBounds (humanizeArea.reduced (4, 3));
         accentL.setBounds (accentArea.removeFromLeft (juce::jmin (60, accentArea.getWidth() / 2)));
         accent.setBounds (accentArea.reduced (4, 3));
-        gateL.setBounds (gateArea.removeFromLeft (juce::jmin (48, gateArea.getWidth() / 2)));
-        gate.setBounds (gateArea.reduced (4, 3));
 
         controls.removeFromTop (5);
         const auto cellWidth = controls.getWidth() / 3;
@@ -1478,17 +1669,17 @@ void NdlrAudioProcessorEditor::layoutMotifControls (int motifIndex)
 
     if (motifIndex == 0)
         layout (motif1, motif1On, motif1PatternTypeButtons,
-                motif1RegisterButtons, motif1Humanize, motif1Accent, motif1Gate,
+                motif1RegisterButtons, motif1Humanize, motif1Accent,
                 motif1Variation, motif1Velocity, motif1Channel,
                 patternTypeLabel, positionLabel,
-                humanizeLabel, accentLabel, gateLabel,
+                humanizeLabel, accentLabel,
                 variationLabel, velocityLabel, channelLabel);
     else
         layout (motif2, motif2On, motif2PatternTypeButtons,
-                motif2RegisterButtons, motif2Humanize, motif2Accent, motif2Gate,
+                motif2RegisterButtons, motif2Humanize, motif2Accent,
                 motif2Variation, motif2Velocity, motif2Channel,
                 motif2PatternTypeLabel, motif2PositionLabel,
-                motif2HumanizeLabel, motif2AccentLabel, motif2GateLabel,
+                motif2HumanizeLabel, motif2AccentLabel,
                 motif2VariationLabel, motif2VelocityLabel, motif2ChannelLabel);
 }
 
@@ -1508,23 +1699,27 @@ void NdlrAudioProcessorEditor::layoutPatternEditorControls()
 
 void NdlrAudioProcessorEditor::layoutDroneControls()
 {
-    auto area = drone.getLocalBounds().reduced (18);
-    if (area.getHeight() > 72)
-        area = area.withSizeKeepingCentre (area.getWidth(), 72);
+    const auto width = drone.getWidth();
+    const auto right = width - 8;
+    droneOn.setBounds (8, 8, 72, 24);
+    dronePatternSlot.setBounds (80, 8, 176, 24);
+    dronePatternSave.setBounds (256, 8, 64, 24);
+    dronePatternLoad.setBounds (320, 8, 64, 24);
+    droneChannelLabel.setBounds (right - 120, 8, 64, 24);
+    droneChannel.setBounds (right - 56, 8, 56, 24);
 
-    droneOn.setBounds (area.removeFromLeft (62).reduced (3, 21));
-    auto layoutCell = [] (juce::Rectangle<int> cell, juce::Label& label,
-                          juce::Component& control)
-    {
-        label.setBounds (cell.removeFromTop (19));
-        control.setBounds (cell.removeFromTop (32).reduced (3, 2));
-    };
-    const auto remainingWidth = area.getWidth();
-    layoutCell (area.removeFromLeft (remainingWidth * 17 / 100), dronePositionLabel, dronePosition);
-    layoutCell (area.removeFromLeft (remainingWidth * 19 / 100), droneTypeLabel, droneType);
-    layoutCell (area.removeFromLeft (remainingWidth * 27 / 100), droneTriggerLabel, droneTrigger);
-    layoutCell (area.removeFromLeft (remainingWidth * 18 / 100), droneVelocityLabel, droneVelocity);
-    layoutCell (area, droneChannelLabel, droneChannel);
+    dronePositionLabel.setBounds (8, 48, 72, 24);
+    dronePosition.setBounds (80, 48, 104, 24);
+    droneTypeLabel.setBounds (184, 48, 64, 24);
+    droneType.setBounds (248, 48, 112, 24);
+
+    droneSourceLabel.setBounds (8, 80, 72, 24);
+    droneSourceButtons[0].setBounds (80, 80, 72, 24);
+    droneSourceButtons[1].setBounds (152, 80, 72, 24);
+    droneDivisionLabel.setBounds (232, 80, 40, 24);
+    droneDivision.setBounds (272, 80, 80, 24);
+    dronePatternGrid.setBounds (8, 112, juce::jmax (64, width - 16),
+                                juce::jmax (80, drone.getHeight() - 120));
 }
 
 void NdlrAudioProcessorEditor::layoutPadControls()
@@ -1594,7 +1789,7 @@ void NdlrAudioProcessorEditor::resized()
     auto area = getLocalBounds().reduced (22);
     area.removeFromTop (54);
     layoutHeader();
-    layoutDebugOverlay.setBounds (0, 80, getWidth(), juce::jmax (0, getHeight() - 80));
+    layoutDebugOverlay.setBounds (getLocalBounds());
     const auto scaleX = static_cast<float> (getWidth()) / 1200.0f;
     const auto scaleY = static_cast<float> (getHeight()) / 850.0f;
     generatorTabs.setBounds (juce::roundToInt (640.0f * scaleX),
@@ -1872,6 +2067,7 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("motif1MirroredFromMotif2Version", 1, nullptr);
     state.setProperty ("motifLengthsInPatternEditorVersion", 2, nullptr);
     state.setProperty ("harmonyMidiChannelsInHeaderVersion", 1, nullptr);
+    state.setProperty ("midiClockControlsInHeaderVersion", 1, nullptr);
     state.setProperty ("motifSourceButtonsVersion", 1, nullptr);
     state.setProperty ("motifRegisterButtonsVersion", 1, nullptr);
     state.setProperty ("rhythmModeButtonsVersion", 1, nullptr);
@@ -1888,7 +2084,7 @@ void NdlrAudioProcessorEditor::migrateTabsOutOfParentPanelsIfNeeded()
     // parents : reprendre le rectangle global de ces panneaux conserve
     // exactement les deux zones tout en supprimant leur cadre superflu.
     constexpr auto migrationProperty = "topLevelTabsLayoutVersion";
-    constexpr auto currentVersion = 2;
+    constexpr auto currentVersion = 4;
     auto& state = owner.getParameters().state;
     const auto previousVersion = static_cast<int> (
         state.getProperty (migrationProperty, 0));
@@ -2056,7 +2252,6 @@ void NdlrAudioProcessorEditor::mirrorMotif1LayoutFromMotif2IfNeeded()
 
     copy (motif2Humanize, motif1Humanize);
     copy (motif2Accent, motif1Accent);
-    copy (motif2Gate, motif1Gate);
     copy (motif2Variation, motif1Variation);
     copy (motif2Velocity, motif1Velocity);
     copy (motif2Channel, motif1Channel);
@@ -2065,7 +2260,6 @@ void NdlrAudioProcessorEditor::mirrorMotif1LayoutFromMotif2IfNeeded()
     copy (motif2PositionLabel, positionLabel);
     copy (motif2HumanizeLabel, humanizeLabel);
     copy (motif2AccentLabel, accentLabel);
-    copy (motif2GateLabel, gateLabel);
     copy (motif2VariationLabel, variationLabel);
     copy (motif2VelocityLabel, velocityLabel);
     copy (motif2ChannelLabel, channelLabel);
@@ -2108,6 +2302,39 @@ void NdlrAudioProcessorEditor::migrateHarmonyMidiChannelsToHeaderIfNeeded()
     layoutHeader();
     state.setProperty (migrationProperty, 1, nullptr);
     layoutDebugOverlay.saveLayout (state);
+}
+
+void NdlrAudioProcessorEditor::migrateMidiClockControlsToHeaderIfNeeded()
+{
+    constexpr auto migrationProperty = "midiClockControlsInHeaderVersion";
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
+        return;
+
+    const auto controlsRight = juce::jmax (harmonyKeyMidiChannel.getRight(),
+                                            harmonyDegreeMidiChannel.getRight());
+    const auto sourceBounds = juce::Rectangle<int> { controlsRight + 6, 33, 62, 32 };
+    transportClockSource.setBounds (sourceBounds);
+    transportClockOut.setBounds (sourceBounds.getRight() + 6, 33, 86, 32);
+    state.setProperty (migrationProperty, 1, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
+void NdlrAudioProcessorEditor::migrateAllNotesOffColourIfNeeded()
+{
+    constexpr auto migrationProperty = "allNotesOffRedVersion";
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
+        return;
+
+    const auto panicRed = juce::Colour { 0xff8f1818 };
+    panicButton.setColour (juce::TextButton::buttonColourId, panicRed);
+    panicButton.setColour (juce::TextButton::buttonOnColourId, panicRed);
+    panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+    panicButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    state.setProperty (migrationProperty, 1, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+    exportLayoutForNextBuild (state);
 }
 
 void NdlrAudioProcessorEditor::migrateMotifSourceButtonsIfNeeded()
@@ -2191,6 +2418,35 @@ void NdlrAudioProcessorEditor::migrateRhythmModeButtonsIfNeeded()
 
     state.setProperty (migrationProperty, 1, nullptr);
     layoutDebugOverlay.saveLayout (state);
+}
+
+void NdlrAudioProcessorEditor::migrateDronePatternGridIfNeeded()
+{
+    constexpr auto migrationProperty = "dronePatternGridLayoutVersion";
+    constexpr auto currentVersion = 2;
+    auto& state = owner.getParameters().state;
+    const auto isInsideDrone = [this] (const juce::Component& component)
+    {
+        if (component.getParentComponent() != &drone || component.getBounds().isEmpty())
+            return false;
+        const auto intersection = component.getBounds().getIntersection (drone.getLocalBounds());
+        return intersection.getWidth() >= component.getWidth() / 2
+            && intersection.getHeight() >= component.getHeight() / 2;
+    };
+    const auto geometryIsValid = isInsideDrone (dronePatternGrid)
+        && isInsideDrone (dronePatternSlot)
+        && isInsideDrone (droneSourceButtons[0]);
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion
+        && geometryIsValid)
+        return;
+
+    if (drone.getHeight() < 232)
+        drone.setSize (drone.getWidth(), 232);
+    layoutDroneControls();
+
+    state.setProperty (migrationProperty, currentVersion, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+    exportLayoutForNextBuild (state);
 }
 
 void NdlrAudioProcessorEditor::migratePadToCompactLayoutIfNeeded()
@@ -2352,8 +2608,48 @@ void NdlrAudioProcessorEditor::selectMotif (int motifIndex)
     }
 }
 
-void NdlrAudioProcessorEditor::timerCallback()
+void NdlrAudioProcessorEditor::timerCallback (int timerID)
 {
+    if (timerID == patternGateFeedbackTimerId)
+    {
+        if (! patternDisplay.isShowing())
+            return;
+
+        if (owner.isPatternGateModulated (selectedMotif))
+        {
+            std::array<int, 16> gates {};
+            for (auto step = 0; step < 16; ++step)
+                gates[static_cast<size_t> (step)] = owner.getModulatedPatternGate (
+                    selectedMotif, step);
+            patternDisplay.setGates (gates);
+            showingModulatedPatternGates = true;
+        }
+        else if (showingModulatedPatternGates)
+        {
+            showingModulatedPatternGates = false;
+            timerCallback (mainUiTimerId);
+        }
+        return;
+    }
+
+    if (timerID == midiHarmonyTimerId)
+    {
+        const auto generation = owner.getMidiHarmonyGeneration();
+        if (generation == displayedMidiHarmonyGeneration)
+            return;
+
+        displayedMidiHarmonyGeneration = generation;
+        const auto key = owner.isDestinationModulated (ndlr::modulation::harmonyKey)
+            ? owner.getModulatedDestinationValue (ndlr::modulation::harmonyKey)
+            : owner.getLatestMidiHarmonyKey();
+        const auto degree = owner.isDestinationModulated (ndlr::modulation::harmonyDegree)
+            ? owner.getModulatedDestinationValue (ndlr::modulation::harmonyDegree)
+            : owner.getLatestMidiHarmonyDegree();
+        harmonyWheel.setSelection (juce::jlimit (0, 11, key),
+                                   juce::jlimit (0, 6, degree));
+        return;
+    }
+
     // The tab bar sends asynchronous change notifications. Deriving the motif
     // from the visible tab here prevents a delayed/missed notification from
     // ever leaving the shared editors attached to the other motif.
@@ -2373,6 +2669,10 @@ void NdlrAudioProcessorEditor::timerCallback()
     };
     const auto rawInt = [&parameters] (const juce::String& id)
     { return juce::roundToInt (parameters.getRawParameterValue (id)->load()); };
+    const auto externalClockSelected = rawInt ("transport.clockSource") == 1;
+    transportPlay.setEnabled (! externalClockSelected);
+    transportTempo.setEnabled (! externalClockSelected);
+    transportClockOut.setEnabled (! externalClockSelected);
     const auto showSlider = [&] (juce::Slider& slider, int destination, const juce::String& id)
     { if (! slider.isMouseButtonDown()) slider.setValue (modValue (destination, rawInt (id)), juce::dontSendNotification); };
     const auto showCombo = [&] (juce::ComboBox& combo, int destination, const juce::String& id, int modOffset = 0, int baseOffset = 0)
@@ -2410,8 +2710,46 @@ void NdlrAudioProcessorEditor::timerCallback()
     showToggle (droneOn, ndlr::modulation::droneOn, "drone.on");
     showCombo (dronePosition, ndlr::modulation::dronePosition, "drone.position");
     showCombo (droneType, ndlr::modulation::droneType, "drone.type");
-    showCombo (droneTrigger, ndlr::modulation::droneTrigger, "drone.trigger", -1);
+    const auto droneSource = juce::jlimit (0, 1, rawInt ("drone.source"));
+    for (auto index = 0; index < 2; ++index)
+        droneSourceButtons[static_cast<size_t> (index)].setToggleState (
+            index == droneSource, juce::dontSendNotification);
     showSlider (droneVelocity, ndlr::modulation::droneVelocity, "drone.velocity");
+    showSlider (dronePatternLength, ndlr::modulation::droneTrigger, "drone.patternLength");
+    std::array<int, 16> droneStates {}, droneVelocities {}, droneGates {};
+    std::array<int, 16> droneExtensions {}, droneModifiers {};
+    for (auto step = 0; step < 16; ++step)
+    {
+        const auto number = juce::String (step + 1);
+        droneStates[static_cast<size_t> (step)] = rawInt ("drone.patternState" + number);
+        droneVelocities[static_cast<size_t> (step)] = rawInt ("drone.patternVelocity" + number);
+        droneGates[static_cast<size_t> (step)] = rawInt ("drone.patternGate" + number);
+        droneExtensions[static_cast<size_t> (step)] = rawInt ("drone.patternExtension" + number);
+        droneModifiers[static_cast<size_t> (step)] = rawInt ("drone.patternModifier" + number);
+    }
+    dronePatternGrid.setPattern (droneStates, droneVelocities, droneGates,
+                                 droneExtensions, droneModifiers,
+                                 juce::roundToInt (dronePatternLength.getValue()));
+    dronePatternGrid.setPlayhead (engine.getDronePatternStep());
+
+    const auto droneMemories = parameters.state.getChildWithName ("DronePatternMemories");
+    std::array<bool, 20> droneUsedSlots {};
+    for (auto slot = 0; slot < 20; ++slot)
+        droneUsedSlots[static_cast<size_t> (slot)] = static_cast<bool> (
+            droneMemories.getChildWithName ("User" + juce::String (slot + 1))
+                .getProperty ("used", false));
+    if (! displayedDronePatternSlotsValid || droneUsedSlots != displayedDronePatternUsedSlots)
+    {
+        const auto selectedSlot = juce::jmax (1, dronePatternSlot.getSelectedId());
+        dronePatternSlot.clear (juce::dontSendNotification);
+        for (auto slot = 1; slot <= 20; ++slot)
+            dronePatternSlot.addItem ((droneUsedSlots[static_cast<size_t> (slot - 1)]
+                                           ? "[USED] User " : "[----] User ")
+                                      + juce::String (slot), slot);
+        dronePatternSlot.setSelectedId (selectedSlot, juce::dontSendNotification);
+        displayedDronePatternUsedSlots = droneUsedSlots;
+        displayedDronePatternSlotsValid = true;
+    }
     showToggle (motif1On, ndlr::modulation::motif1On, "motif1.on");
     showRegisterButtons (motif1RegisterButtons, ndlr::modulation::motif1Position,
                          "motif1.position");
@@ -2425,14 +2763,12 @@ void NdlrAudioProcessorEditor::timerCallback()
                 editorPrefix + "length");
     showCombo (motif1Variation, ndlr::modulation::motif1Variation, "motif1.variation");
     showSlider (motif1Velocity, ndlr::modulation::motif1Velocity, "motif1.velocity");
-    showSlider (motif1Gate, ndlr::modulation::motif1Gate, "motif1.gate");
     showCombo (motif1Accent, ndlr::modulation::motif1Accent, "motif1.accent", -1);
     showToggle (motif2On, ndlr::modulation::motif2On, "motif2.on");
     showRegisterButtons (motif2RegisterButtons, ndlr::modulation::motif2Position,
                          "motif2.position");
     showCombo (motif2Variation, ndlr::modulation::motif2Variation, "motif2.variation");
     showSlider (motif2Velocity, ndlr::modulation::motif2Velocity, "motif2.velocity");
-    showSlider (motif2Gate, ndlr::modulation::motif2Gate, "motif2.gate");
     showCombo (motif2Accent, ndlr::modulation::motif2Accent, "motif2.accent", -1);
     showSlider (perlinControls[0], ndlr::modulation::perlinZoom, "perlin.zoom");
     showSlider (perlinControls[1], ndlr::modulation::perlinSpacing, "perlin.spacing");
@@ -2690,6 +3026,7 @@ void NdlrAudioProcessorEditor::timerCallback()
                                       juce::dontSendNotification);
 
     std::array<int, 16> patternValues {};
+    std::array<int, 16> patternGates {};
     const auto patternIndex = modValue (selectedMotif == 0 ? ndlr::modulation::motif1Pattern
                                                            : ndlr::modulation::motif2Pattern,
                                         rawInt (editorPrefix + "pattern"));
@@ -2706,6 +3043,7 @@ void NdlrAudioProcessorEditor::timerCallback()
     const auto selectedUserSlot = juce::jlimit (0, 19, patternIndex - 20);
     const auto selectedPerlinIsActive = selectedMotif == 0 ? perlinUsesM1 : perlinUsesM2;
     for (auto step = 0; step < 16; ++step)
+    {
         patternValues[static_cast<size_t> (step)] = selectedPerlinIsActive
             ? perlinDisplay.getPatternValue (selectedMotif, step)
             : editBuffer
@@ -2716,6 +3054,18 @@ void NdlrAudioProcessorEditor::timerCallback()
                         "pattern.user" + juce::String (selectedUserSlot + 1)
                         + ".step" + juce::String (step + 1))->load())
                     : NdlrEngine::motifPatternValue (juce::jlimit (0, 19, patternIndex), step);
+        patternGates[static_cast<size_t> (step)] = customPattern
+                ? juce::roundToInt (parameters.getRawParameterValue (
+                    "pattern.user" + juce::String (selectedUserSlot + 1)
+                    + ".gate" + juce::String (step + 1))->load())
+                : juce::roundToInt (parameters.getRawParameterValue (
+                    editorPrefix + "patternGate" + juce::String (step + 1))->load());
+    }
+    if (owner.isPatternGateModulated (selectedMotif))
+        for (auto step = 0; step < 16; ++step)
+            patternGates[static_cast<size_t> (step)] = owner.getModulatedPatternGate (
+                selectedMotif, step);
+
     const auto patternAmplitude = modValue (
         selectedMotif == 0 ? ndlr::modulation::motif1ActivePattern
                            : ndlr::modulation::motif2ActivePattern,
@@ -2723,7 +3073,7 @@ void NdlrAudioProcessorEditor::timerCallback()
     const auto patternMaximum = patternType == 0 ? 20 : patternType == 1 ? 40 : 60;
     for (auto& value : patternValues)
         value = NdlrEngine::applyPatternAmplitude (value, patternAmplitude, patternMaximum);
-    patternDisplay.setPattern (patternValues, patternLength,
+    patternDisplay.setPattern (patternValues, patternGates, patternLength,
                                patternMaximum,
                                selectedMotif == 0 ? engine.getMotif1Step()
                                                   : engine.getMotif2Step());
@@ -2766,8 +3116,14 @@ void NdlrAudioProcessorEditor::timerCallback()
     compactControls.quantize = padQuantize.getText();
     padVoicingMiniView.setData (preview, harmonyName, std::move (compactControls));
 
-    // Construction de la ligne BPM / transport / position courante de Motif 1.
-    auto statusText = juce::String (engine.getTempo(), 1) + " BPM  |  "
+    // Compteur musical au format NDLR-Max / Ableton : mesure . temps . double-croche.
+    auto statusText = juce::String (engine.getTransportBar()) + " . "
+                    + juce::String (engine.getTransportBeat()) + " . "
+                    + juce::String (engine.getTransportSixteenth()) + "  |  ";
+    if (externalClockSelected && ! owner.isExternalMidiClockDetected())
+        statusText += "EXT WAIT";
+    else
+        statusText += juce::String (externalClockSelected ? "EXT " : "INT ")
                     + (engine.isTransportRunning() ? "PLAY" : "STOP");
 
     if (const auto step = engine.getMotif1Step(); step >= 0)

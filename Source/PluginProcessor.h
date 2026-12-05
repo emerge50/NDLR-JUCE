@@ -3,6 +3,7 @@
 #include <JuceHeader.h>
 #include <atomic>
 #include <mutex>
+#include "Engine/MidiClockTransport.h"
 #include "Engine/NdlrEngine.h"
 #include "Engine/PerlinNoise.h"
 
@@ -61,6 +62,14 @@ public:
     { return modulationVisualization[static_cast<size_t> (juce::jlimit (0, 7, slot))].load(); }
     [[nodiscard]] bool isModulationTransportRunning() const noexcept
     { return modulationTransportRunning.load(); }
+    [[nodiscard]] bool isExternalMidiClockDetected() const noexcept
+    { return externalMidiClockDetected.load(); }
+    [[nodiscard]] uint64_t getMidiHarmonyGeneration() const noexcept
+    { return midiHarmonyGeneration.load(); }
+    [[nodiscard]] int getLatestMidiHarmonyKey() const noexcept
+    { return latestMidiHarmonyKey.load(); }
+    [[nodiscard]] int getLatestMidiHarmonyDegree() const noexcept
+    { return latestMidiHarmonyDegree.load(); }
     [[nodiscard]] uint64_t getLfoRestartCount (int lfo) const noexcept
     { return modulationRestartCount[static_cast<size_t> (juce::jlimit (0, 2, lfo))].load(); }
     [[nodiscard]] bool getModulationPatternValues (
@@ -71,6 +80,13 @@ public:
     [[nodiscard]] int getModulatedDestinationValue (int destination) const noexcept
     { return modulationDestinationValues[static_cast<size_t> (
         juce::jlimit (0, ndlr::modulation::midiCc - 1, destination))].load(); }
+    [[nodiscard]] bool isPatternGateModulated (int motif) const noexcept
+    { return modulatedPatternGateActive[static_cast<size_t> (juce::jlimit (0, 1, motif))].load(); }
+    [[nodiscard]] int getModulatedPatternGate (int motif, int step) const noexcept
+    {
+        return modulatedPatternGates[static_cast<size_t> (juce::jlimit (0, 1, motif))]
+                                    [static_cast<size_t> (juce::jlimit (0, 15, step))].load();
+    }
     void requestPanic() noexcept { panicRequested.store (true); }
     struct RhythmMemory
     {
@@ -110,6 +126,7 @@ private:
         std::atomic<float>* customPattern = nullptr;
         std::atomic<float>* customPatternSource = nullptr;
         std::array<std::atomic<float>*, 16> patternSteps {};
+        std::array<std::atomic<float>*, 16> patternGates {};
         std::array<std::atomic<float>*, 32> rhythmStates {};
         std::array<std::atomic<float>*, 32> rhythmVelocities {};
         std::array<std::atomic<float>*, 32> rhythmRatchets {};
@@ -145,10 +162,13 @@ private:
     };
 
     NdlrEngine engine;
+    ndlr::MidiClockTransport midiClockTransport;
     ndlr::PerlinNoise perlinNoise;
     juce::AudioProcessorValueTreeState parameters;
     std::atomic<float>* transportPlay = nullptr;
     std::atomic<float>* transportTempo = nullptr;
+    std::atomic<float>* transportClockSource = nullptr;
+    std::atomic<float>* transportClockOut = nullptr;
     std::atomic<float>* harmonyRoot = nullptr;
     std::atomic<float>* harmonyScale = nullptr;
     std::atomic<float>* harmonyDegree = nullptr;
@@ -157,12 +177,22 @@ private:
     std::atomic<float>* harmonyDegreeMidiChannel = nullptr;
     std::array<MotifParameterRefs, 2> motifParameters {};
     std::array<std::array<std::atomic<float>*, 16>, 20> sharedPatternSteps {};
+    std::array<std::array<std::atomic<float>*, 16>, 20> sharedPatternGates {};
     std::array<LfoParameterRefs, 3> lfoParameters {};
     std::array<ModSlotParameterRefs, 8> modSlotParameters {};
     std::atomic<float>* droneOn = nullptr;
     std::atomic<float>* dronePosition = nullptr;
     std::atomic<float>* droneType = nullptr;
     std::atomic<float>* droneTrigger = nullptr;
+    std::atomic<float>* droneSource = nullptr;
+    std::atomic<float>* droneDivision = nullptr;
+    std::atomic<float>* dronePatternLength = nullptr;
+    std::atomic<float>* dronePatternSlot = nullptr;
+    std::array<std::atomic<float>*, 16> dronePatternStates {};
+    std::array<std::atomic<float>*, 16> dronePatternVelocities {};
+    std::array<std::atomic<float>*, 16> dronePatternGates {};
+    std::array<std::atomic<float>*, 16> dronePatternExtensions {};
+    std::array<std::atomic<float>*, 16> dronePatternModifiers {};
     std::atomic<float>* droneVelocity = nullptr;
     std::atomic<float>* droneChannel = nullptr;
     std::atomic<float>* padOn = nullptr;
@@ -190,6 +220,8 @@ private:
     std::atomic<bool> panicRequested { false };
     std::atomic<int> pendingMidiKey { -1 }, pendingMidiDegree { -1 };
     std::atomic<int> harmonyTriggerCounter { 0 };
+    std::atomic<int> latestMidiHarmonyKey { 0 }, latestMidiHarmonyDegree { 0 };
+    std::atomic<uint64_t> midiHarmonyGeneration { 0 };
     std::array<std::array<int, 128>, 16> incomingCcValues {};
     std::array<int, 16> incomingPitchBendValues {};
     std::array<int, 16> incomingAftertouchValues {};
@@ -201,10 +233,13 @@ private:
     bool modulationInternalTransportWasPlaying = false;
     double modulationLastProcessTimeMs = 0.0;
     std::atomic<bool> modulationTransportRunning { false };
+    std::atomic<bool> externalMidiClockDetected { false };
     std::array<std::atomic<uint64_t>, 3> modulationRestartCount {};
     std::array<std::atomic<float>, 8> modulationVisualization {};
     std::array<std::atomic<int>, ndlr::modulation::midiCc> modulationDestinationValues {};
     std::array<std::atomic<bool>, ndlr::modulation::midiCc> modulationDestinationActive {};
+    std::array<std::array<std::atomic<int>, 16>, 2> modulatedPatternGates {};
+    std::array<std::atomic<bool>, 2> modulatedPatternGateActive {};
     std::array<int, 8> lastMidiCcValue { -1, -1, -1, -1, -1, -1, -1, -1 };
     std::array<int, 8> lastMidiCcNumber { -1, -1, -1, -1, -1, -1, -1, -1 };
     std::array<int, 8> lastMidiCcChannel { -1, -1, -1, -1, -1, -1, -1, -1 };

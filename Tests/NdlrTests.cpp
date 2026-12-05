@@ -1,6 +1,8 @@
 #include <JuceHeader.h>
 
 #include "Engine/HarmonyData.h"
+#include "Engine/DronePattern.h"
+#include "Engine/MidiClockTransport.h"
 #include "Engine/NdlrEngine.h"
 #include "Engine/PatternUtilities.h"
 #include "Engine/PerlinNoise.h"
@@ -8,6 +10,8 @@
 
 #include <cmath>
 #include <iostream>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -100,6 +104,51 @@ void testNegativeHostPreroll()
                 "preroll MIDI events must stay inside the current block");
 }
 
+void testStoppedExternalPositionIsAuthoritative()
+{
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    juce::AudioPlayHead::PositionInfo stoppedPosition;
+    stoppedPosition.setPpqPosition (8.0);
+    stoppedPosition.setBpm (96.0);
+    stoppedPosition.setIsPlaying (false);
+    juce::MidiBuffer midi;
+    auto motif1 = enabledMotif();
+    NdlrEngine::TransportSettings internalTransport { true, 120.0 };
+    engine.process (midi, 512, stoppedPosition, true, internalTransport,
+                    {}, motif1, {}, {}, {});
+
+    expect (! engine.isTransportRunning() && midi.isEmpty(),
+            "a stopped host or external MIDI position must not fall through to internal Play");
+    expect (std::abs (engine.getTempo() - 96.0) < 1.0e-9,
+            "a stopped host or external MIDI position must retain its reference tempo");
+}
+
+void testTransportCounterMatchesNdlrMax()
+{
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto position = hostPosition (5.75, 120.0);
+    position.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+    juce::MidiBuffer midi;
+    engine.process (midi, 256, position, true, {}, {}, {}, {}, {}, {});
+    expect (engine.getTransportBar() == 2
+                && engine.getTransportBeat() == 2
+                && engine.getTransportSixteenth() == 4,
+            "the transport counter must display bar, beat and sixteenth like NDLR-Max");
+
+    position.setPpqPosition (3.0);
+    position.setTimeSignature (juce::AudioPlayHead::TimeSignature { 3, 4 });
+    position.setBarCount (1);
+    position.setPpqPositionOfLastBarStart (3.0);
+    midi.clear();
+    engine.process (midi, 256, position, true, {}, {}, {}, {}, {}, {});
+    expect (engine.getTransportBar() == 2
+                && engine.getTransportBeat() == 1
+                && engine.getTransportSixteenth() == 1,
+            "the transport counter must follow host bar and time-signature information");
+}
+
 void testMotifLengthsResynchroniseDuringPlayback()
 {
     NdlrEngine engine;
@@ -138,6 +187,35 @@ void testMotifLengthsResynchroniseDuringPlayback()
             "resynchronising must not copy one motif length into the other");
 }
 
+void testPatternStepGatesControlNoteLengths()
+{
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto motif1 = enabledMotif();
+    motif1.length = 2;
+    motif1.patternGates[0] = 32;
+    motif1.patternGates[1] = 96;
+    NdlrEngine::MotifSettings motif2;
+    motif2.enabled = false;
+
+    juce::MidiBuffer midi;
+    engine.process (midi, 48000, hostPosition (0.0), true,
+                    {}, {}, motif1, motif2, {}, {});
+
+    std::array<int, 2> noteOffSamples { -1, -1 };
+    auto noteOffCount = 0;
+    for (const auto metadata : midi)
+        if (metadata.getMessage().isNoteOff() && noteOffCount < 2)
+            noteOffSamples[static_cast<size_t> (noteOffCount++)] = metadata.samplePosition;
+
+    expect (noteOffCount == 2,
+            "two pattern steps must each schedule their own gate note-off");
+    expect (noteOffSamples[0] >= 6000 && noteOffSamples[0] <= 6100,
+            "the first pattern bar width must control the first note length");
+    expect (noteOffSamples[1] >= 42100 && noteOffSamples[1] <= 42200,
+            "the second pattern bar width must control the second note length");
+}
+
 void testDronePositionMatchesDisplayedRegister()
 {
     for (auto position = 0; position < 4; ++position)
@@ -148,7 +226,6 @@ void testDronePositionMatchesDisplayedRegister()
         drone.enabled = true;
         drone.position = position;
         drone.type = 1; // Root + octave spans the complete displayed register.
-        drone.trigger = 1;
 
         juce::MidiBuffer midi;
         engine.process (midi, 512, hostPosition (0.0), true,
@@ -166,6 +243,388 @@ void testDronePositionMatchesDisplayedRegister()
                     && noteOns[0] == expectedRoot
                     && noteOns[1] == expectedRoot + 12,
                 "drone positions must match the displayed C1-B2 through C4-B5 registers");
+    }
+}
+
+void testDroneTriggersAreSampleAccurate()
+{
+    const auto firstNoteOn = [] (const juce::MidiBuffer& midi)
+    {
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                return metadata.samplePosition;
+        return -1;
+    };
+
+    NdlrEngine::MotifSettings motif1, motif2;
+    motif1.enabled = motif2.enabled = false;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = true;
+    drone.type = 0;
+    drone.velocity = 127;
+    drone.patternState.fill (0);
+    drone.patternVelocity.fill (100);
+    drone.patternGate.fill (127);
+    drone.patternLength = 4;
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState[0] = 1;
+        drone.patternState[1] = 1;
+
+        juce::MidiBuffer initialStep;
+        engine.process (initialStep, 512, hostPosition (0.25), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (initialStep) == 0,
+                "an active Drone pattern step must start immediately inside its gate");
+
+        juce::MidiBuffer crossingStepTwo;
+        engine.process (crossingStepTwo, 512, hostPosition (0.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto offset = firstNoteOn (crossingStepTwo);
+        expect (offset >= 200 && offset <= 280,
+                "Drone pattern steps must fire sample-accurately inside an audio block");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[1] = 1;
+
+        juce::MidiBuffer restStep;
+        engine.process (restStep, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (restStep) < 0,
+                "a Drone REST step must remain silent");
+
+        juce::MidiBuffer crossingNote;
+        engine.process (crossingNote, 512, hostPosition (0.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (crossingNote) >= 200,
+                "a NOTE following a REST must trigger on its boundary");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+        drone.patternGate[0] = 64;
+
+        juce::MidiBuffer gatedStep;
+        engine.process (gatedStep, 13000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        auto noteOff = -1;
+        for (const auto metadata : gatedStep)
+            if (metadata.getMessage().isNoteOff())
+                noteOff = metadata.samplePosition;
+        expect (noteOff >= 12050 && noteOff <= 12150,
+                "each Drone bar width must control its MIDI gate duration");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+        drone.patternExtension[0] = 1;
+        drone.patternGate[0] = 64;
+
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+
+        juce::MidiBuffer tieEnd;
+        engine.process (tieEnd, 512, hostPosition (1.49), true,
+                        {}, {}, motif1, motif2, drone, {});
+        auto noteOff = -1;
+        for (const auto metadata : tieEnd)
+            if (metadata.getMessage().isNoteOff())
+                noteOff = metadata.samplePosition;
+        expect (firstNoteOn (tieEnd) < 0 && noteOff >= 300 && noteOff <= 380,
+                "a Drone gate extension must cross an OFF step without retriggering");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+
+        NdlrEngine::HarmonySettings harmony;
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.0), true,
+                        {}, harmony, motif1, motif2, drone, {});
+
+        harmony.root = 1;
+        ++harmony.triggerCounter;
+        juce::MidiBuffer harmonyChange;
+        engine.process (harmonyChange, 512, hostPosition (0.25), true,
+                        {}, harmony, motif1, motif2, drone, {});
+        expect (firstNoteOn (harmonyChange) == 0,
+                "a harmony change must immediately update a sounding Drone pattern note");
+    }
+}
+
+void testDroneStepModifiers()
+{
+    expect (ndlr::drone::count == 127,
+            "the Drone modifier catalogue must match Omnisphere's 127 choices");
+    expect (ndlr::drone::transposeModifierFor (-24) == ndlr::drone::transposeMinus24
+                && ndlr::drone::transposeModifierFor (24) == ndlr::drone::transposePlus24
+                && ndlr::drone::slideModifierFor (-24) == ndlr::drone::slideMinus24
+                && ndlr::drone::slideModifierFor (24) == ndlr::drone::slidePlus24,
+            "Transpose and Slide modifier ranges must cover +/-24 semitones");
+
+    const auto noteOns = [] (const juce::MidiBuffer& midi)
+    {
+        std::vector<std::pair<int, int>> events;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                events.emplace_back (metadata.getMessage().getNoteNumber(),
+                                     metadata.samplePosition);
+        return events;
+    };
+
+    NdlrEngine::MotifSettings motif1, motif2;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = true;
+    drone.position = 1;
+    drone.type = 0;
+    drone.velocity = 127;
+    drone.patternState.fill (0);
+    drone.patternState[0] = 1;
+    drone.patternGate.fill (127);
+    drone.patternExtension.fill (0);
+    drone.patternLength = 4;
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::transposePlus2;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 1 && events[0].first == 38,
+                "a Drone transpose modifier must offset the complete step voicing");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chord;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 36
+                    && events[1].first == 40 && events[2].first == 43,
+                "the Chord modifier must emit the current harmony chord");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chordInversionPlus1;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 40
+                    && events[1].first == 43 && events[2].first == 48,
+                "the first-inversion modifier must rotate the current chord");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chordVoicing1;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 2 && events[0].first == 36 && events[1].first == 43,
+                "Chord Voicing 1 must retain the odd-numbered held chord notes");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chordInversionMinus1;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 31
+                    && events[1].first == 36 && events[2].first == 40,
+                "negative chord inversions must rotate chord notes downward");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::divider3;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3,
+                "a Divide x3 modifier must emit three attacks inside the step");
+        expect (events.size() == 3 && events[0].second == 0
+                    && events[1].second >= 7990 && events[1].second <= 8010
+                    && events[2].second >= 15990 && events[2].second <= 16010,
+                "Drone ratchets must remain sample-accurate inside the audio block");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::divider3Rise;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        std::vector<int> velocities;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                velocities.push_back (metadata.getMessage().getVelocity());
+        expect (velocities.size() == 3 && velocities[0] < velocities[1]
+                    && velocities[1] < velocities[2],
+                "Rise Step Dividers must increase velocity on each repetition");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::slideModifierFor (12);
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        auto pitchWheelCount = 0;
+        auto finalPitchWheel = 8192;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isPitchWheel())
+            {
+                ++pitchWheelCount;
+                finalPitchWheel = metadata.getMessage().getPitchWheelValue();
+            }
+        expect (pitchWheelCount == 17 && finalPitchWheel > 12000,
+                "Slide modifiers must emit a smooth pitch-bend ramp");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::downFull;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 36
+                    && events[1].first == 40 && events[2].first == 43
+                    && events[0].second < events[1].second
+                    && events[1].second < events[2].second,
+                "Down Full must strum the complete chord from low to high");
+        expect (events.size() == 3 && events[1].second >= 7990
+                    && events[1].second <= 8010,
+                "a full-gate three-note strum must divide the gate into thirds");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::downFull;
+        drone.patternGate[0] = 64;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[1].second >= 4020
+                    && events[1].second <= 4050
+                    && events[2].second >= 8040 && events[2].second <= 8080,
+                "shortening the gate must proportionally accelerate the Drone strum");
+    }
+}
+
+void testDroneTempoDivision()
+{
+    const auto firstNoteOn = [] (const juce::MidiBuffer& midi)
+    {
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                return metadata.samplePosition;
+        return -1;
+    };
+
+    NdlrEngine::MotifSettings motif1, motif2;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = true;
+    drone.type = 0;
+    drone.patternState.fill (1);
+    drone.patternGate.fill (127);
+    drone.patternLength = 2;
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.divisionIndex = 10; // 8n: half a quarter note.
+
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.25), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (initial) == 0,
+                "Drone division must start on the active eligible step");
+
+        juce::MidiBuffer crossingEighth;
+        engine.process (crossingEighth, 512, hostPosition (0.49), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto offset = firstNoteOn (crossingEighth);
+        expect (offset >= 200 && offset <= 280,
+                "8n Drone division must retrigger on each eighth-note boundary");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.divisionIndex = 4; // 2n: two quarter notes.
+
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.25), true,
+                        {}, {}, motif1, motif2, drone, {});
+
+        juce::MidiBuffer crossingQuarter;
+        engine.process (crossingQuarter, 512, hostPosition (0.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (crossingQuarter) < 0,
+                "2n Drone division must not retrigger at a quarter-note boundary");
+
+        juce::MidiBuffer crossingHalf;
+        engine.process (crossingHalf, 512, hostPosition (1.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (crossingHalf) >= 200,
+                "2n Drone division must retrigger at its own boundary");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+        drone.patternLength = 3;
+        drone.divisionIndex = 7;
+
+        juce::MidiBuffer firstStep;
+        engine.process (firstStep, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+
+        juce::MidiBuffer crossingLoop;
+        engine.process (crossingLoop, 512, hostPosition (2.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto offset = firstNoteOn (crossingLoop);
+        expect (offset >= 200 && offset <= 280,
+                "Drone pattern length must wrap without deleting hidden steps");
     }
 }
 
@@ -706,14 +1165,162 @@ void testActivePatternAmplitude()
             && NdlrEngine::applyPatternAmplitude (20, 0, 20) == 1,
             "zero active-pattern amplitude must push every step to the minimum");
 }
+
+void testExternalMidiClockTransport()
+{
+    ndlr::MidiClockTransport transport;
+    transport.prepare (48000.0);
+
+    juce::MidiBuffer firstClock;
+    firstClock.addEvent (juce::MidiMessage::midiClock(), 0);
+    const auto first = transport.processInput (firstClock, 1000, true);
+    expect (first.detected && first.running && first.startedThisBlock,
+            "the first external MIDI clock must auto-start the transport");
+    expect (std::abs (first.ppq) < 1.0e-9,
+            "the first external MIDI clock must start at PPQ zero");
+
+    juce::MidiBuffer secondClock;
+    secondClock.addEvent (juce::MidiMessage::midiClock(), 0);
+    const auto second = transport.processInput (secondClock, 1000, true);
+    expect (std::abs (second.bpm - 120.0) < 0.01,
+            "external MIDI clock must derive tempo from its 24-PPQN interval");
+    expect (std::abs (second.ppq - 1.0 / 24.0) < 1.0e-9,
+            "external MIDI clock must advance by one twenty-fourth of a quarter note");
+
+    juce::MidiBuffer stop;
+    stop.addEvent (juce::MidiMessage::midiStop(), 0);
+    const auto stopped = transport.processInput (stop, 64, true);
+    expect (! stopped.running && stopped.stoppedThisBlock,
+            "MIDI Stop must stop the external transport");
+
+    juce::MidiBuffer clockAfterStop;
+    clockAfterStop.addEvent (juce::MidiMessage::midiClock(), 0);
+    const auto stillStopped = transport.processInput (clockAfterStop, 64, true);
+    expect (! stillStopped.running,
+            "clock pulses after MIDI Stop must not auto-start again without Start or Continue");
+
+    juce::MidiBuffer continueAtPosition;
+    continueAtPosition.addEvent (juce::MidiMessage::songPositionPointer (16), 0);
+    continueAtPosition.addEvent (juce::MidiMessage::midiContinue(), 1);
+    continueAtPosition.addEvent (juce::MidiMessage::midiClock(), 2);
+    const auto continued = transport.processInput (continueAtPosition, 64, true);
+    expect (continued.running && continued.startedThisBlock,
+            "MIDI Continue must resume a stopped external transport");
+    expect (std::abs (continued.ppq - 4.0) < 0.001,
+            "Song Position Pointer must restore its position before MIDI Continue");
+
+    juce::MidiBuffer restart;
+    restart.addEvent (juce::MidiMessage::midiStart(), 0);
+    const auto restarted = transport.processInput (restart, 64, true);
+    expect (restarted.running && std::abs (restarted.ppq) < 1.0e-9,
+            "MIDI Start must reset external transport position to zero");
+}
+
+void testMidiClockOutput()
+{
+    ndlr::MidiClockTransport transport;
+    transport.prepare (48000.0);
+    juce::MidiBuffer output;
+    juce::MidiBuffer noInput;
+    transport.appendOutput (output, noInput, 2000, true, false,
+                            true, 0.0, 120.0, false);
+
+    auto starts = 0;
+    auto clocks = 0;
+    for (const auto metadata : output)
+    {
+        starts += metadata.getMessage().isMidiStart() ? 1 : 0;
+        clocks += metadata.getMessage().isMidiClock() ? 1 : 0;
+    }
+    expect (starts == 1 && clocks == 2,
+            "internal Clock Out must emit Start and 24-PPQN MIDI clock pulses");
+
+    juce::MidiBuffer stoppedOutput;
+    transport.appendOutput (stoppedOutput, noInput, 64, true, false,
+                            false, 0.0, 120.0, false);
+    auto stops = 0;
+    for (const auto metadata : stoppedOutput)
+        stops += metadata.getMessage().isMidiStop() ? 1 : 0;
+    expect (stops == 1, "Clock Out must emit MIDI Stop on the transport stop edge");
+
+    juce::MidiBuffer externalInput;
+    externalInput.addEvent (juce::MidiMessage::midiContinue(), 3);
+    externalInput.addEvent (juce::MidiMessage::midiClock(), 7);
+    juce::MidiBuffer forwarded;
+    transport.appendOutput (forwarded, externalInput, 64, true, true,
+                            true, 2.0, 120.0, true);
+    auto forwardedMessages = 0;
+    for (const auto metadata : forwarded)
+        forwardedMessages += metadata.getMessage().isMidiContinue()
+                          || metadata.getMessage().isMidiClock() ? 1 : 0;
+    expect (forwardedMessages == 2,
+            "external Clock Out must forward incoming realtime transport messages");
+
+    juce::MidiBuffer sourceChange;
+    transport.appendOutput (sourceChange, noInput, 64, true, false,
+                            false, 0.0, 120.0, false);
+    stops = 0;
+    for (const auto metadata : sourceChange)
+        stops += metadata.getMessage().isMidiStop() ? 1 : 0;
+    expect (stops == 1,
+            "changing Clock Out source must stop the previously driven transport");
+}
+
+void testMidiClockOutputPreservesBoundaryPulse()
+{
+    constexpr auto sampleRate = 44100.0;
+    constexpr auto bpm = 120.0;
+    constexpr auto blockSize = 512;
+    constexpr auto blockCount = 2000;
+    constexpr auto clocksPerQuarter = 24.0;
+
+    ndlr::MidiClockTransport transport;
+    transport.prepare (sampleRate);
+    juce::MidiBuffer noInput;
+    auto clockCount = 0;
+    auto lastClockSample = int64_t { -1 };
+
+    for (auto block = 0; block < blockCount; ++block)
+    {
+        juce::MidiBuffer output;
+        transport.appendOutput (output, noInput, blockSize, true, false,
+                                true, 0.0, bpm, false);
+        for (const auto metadata : output)
+        {
+            if (! metadata.getMessage().isMidiClock())
+                continue;
+            ++clockCount;
+            lastClockSample = static_cast<int64_t> (block) * blockSize
+                            + metadata.samplePosition;
+        }
+    }
+
+    const auto totalSamples = static_cast<int64_t> (blockCount) * blockSize;
+    const auto samplesPerClock = sampleRate * 60.0 / (bpm * clocksPerQuarter);
+    const auto expectedClocks = static_cast<int> (
+        std::ceil (static_cast<double> (totalSamples) / samplesPerClock));
+    const auto expectedLastClockSample = juce::roundToInt (
+        static_cast<double> (expectedClocks - 1) * samplesPerClock);
+
+    expect (clockCount == expectedClocks,
+            "Clock Out must not lose a 24-PPQN pulse rounded across a block boundary");
+    expect (lastClockSample == expectedLastClockSample,
+            "a boundary-rounded MIDI clock must be deferred to sample zero of the next block");
+}
 }
 
 int main()
 {
     testTimingUtilities();
     testNegativeHostPreroll();
+    testStoppedExternalPositionIsAuthoritative();
+    testTransportCounterMatchesNdlrMax();
     testMotifLengthsResynchroniseDuringPlayback();
+    testPatternStepGatesControlNoteLengths();
     testDronePositionMatchesDisplayedRegister();
+    testDroneTriggersAreSampleAccurate();
+    testDroneTempoDivision();
+    testDroneStepModifiers();
     testMotifAccentsMatchNdlrMax();
     testPadQuantize();
     testPadVoicingInversionAndRegister();
@@ -725,6 +1332,9 @@ int main()
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
     testActivePatternAmplitude();
+    testExternalMidiClockTransport();
+    testMidiClockOutput();
+    testMidiClockOutputPreservesBoundaryPulse();
     if (failures == 0)
         std::cout << "All NDLR regression tests passed\n";
     return failures == 0 ? 0 : 1;

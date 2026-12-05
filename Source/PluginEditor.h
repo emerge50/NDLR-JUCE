@@ -6,13 +6,14 @@
 #include "UI/HarmonyWheel.h"
 #include "UI/RhythmWheel.h"
 #include "UI/PatternDisplay.h"
+#include "UI/DronePatternGrid.h"
 #include "UI/PadVoicingPreview.h"
 #include "UI/LayoutDebugOverlay.h"
 #include "UI/ModulationScope.h"
 #include "UI/PerlinDisplay.h"
 
 class NdlrAudioProcessorEditor final : public juce::AudioProcessorEditor,
-                                       private juce::Timer,
+                                       private juce::MultiTimer,
                                        private juce::ChangeListener
 {
 public:
@@ -23,7 +24,7 @@ public:
     void resized() override;
 
 private:
-    void timerCallback() override;
+    void timerCallback (int timerID) override;
     void changeListenerCallback (juce::ChangeBroadcaster* source) override;
     void layoutHeader();
     void layoutGeneratorTabs();
@@ -41,9 +42,12 @@ private:
     void mirrorMotif1LayoutFromMotif2IfNeeded();
     void migrateMotifLengthsToPatternEditorIfNeeded();
     void migrateHarmonyMidiChannelsToHeaderIfNeeded();
+    void migrateMidiClockControlsToHeaderIfNeeded();
+    void migrateAllNotesOffColourIfNeeded();
     void migrateMotifSourceButtonsIfNeeded();
     void migrateMotifRegisterButtonsIfNeeded();
     void migrateRhythmModeButtonsIfNeeded();
+    void migrateDronePatternGridIfNeeded();
     void migratePadToCompactLayoutIfNeeded();
     void migratePatternEditorIntoGeneratorsIfNeeded();
 
@@ -53,6 +57,8 @@ private:
     juce::Label status;
     juce::ToggleButton transportPlay { "PLAY" };
     juce::Slider transportTempo;
+    juce::ComboBox transportClockSource;
+    juce::ToggleButton transportClockOut { "CLOCK OUT" };
     juce::TextButton panicButton { "ALL NOTES OFF" };
     juce::ToggleButton layoutDebugButton { "LAYOUT" };
     ndlr::ui::LayoutDebugOverlay layoutDebugOverlay;
@@ -60,10 +66,13 @@ private:
     ndlr::ui::HarmonyWheel harmonyWheel;
     juce::Label placeholderText;
     juce::ToggleButton droneOn { "ON" };
-    juce::ComboBox dronePosition, droneType, droneTrigger, droneChannel;
-    juce::Slider droneVelocity;
-    juce::Label dronePositionLabel, droneTypeLabel, droneTriggerLabel;
-    juce::Label droneVelocityLabel, droneChannelLabel;
+    juce::ComboBox dronePosition, droneType, droneDivision, droneChannel, dronePatternSlot;
+    juce::Slider droneVelocity, dronePatternLength;
+    std::array<juce::TextButton, 2> droneSourceButtons;
+    juce::TextButton dronePatternSave { "SAVE" }, dronePatternLoad { "LOAD" };
+    juce::Label dronePositionLabel, droneTypeLabel, droneSourceLabel, droneDivisionLabel;
+    juce::Label droneVelocityLabel, droneChannelLabel, dronePatternLengthLabel;
+    ndlr::ui::DronePatternGrid dronePatternGrid;
     juce::ToggleButton padOn { "ON" }, padStrum { "STRUM" }, padGroup { "GROUP" };
     juce::Slider padVelocity;
     juce::ComboBox padVoicing, padInversionMode, padRegister;
@@ -141,10 +150,8 @@ private:
     juce::TextButton rhythmLoad { "LOAD" };
     juce::Slider motif1Humanize;
     juce::ComboBox motif1Accent;
-    juce::Slider motif1Gate;
     juce::Label humanizeLabel;
     juce::Label accentLabel;
-    juce::Label gateLabel;
     juce::Label patternTypeLabel;
     juce::Label positionLabel;
 
@@ -156,11 +163,10 @@ private:
     std::array<juce::TextButton, 5> motif2RegisterButtons;
     juce::Slider motif2Humanize;
     juce::ComboBox motif2Accent;
-    juce::Slider motif2Gate;
     juce::Label motif2VariationLabel;
     juce::Label motif2VelocityLabel, motif2ChannelLabel;
     juce::Label motif2PatternTypeLabel, motif2PositionLabel;
-    juce::Label motif2HumanizeLabel, motif2AccentLabel, motif2GateLabel;
+    juce::Label motif2HumanizeLabel, motif2AccentLabel;
 
     using ButtonAttachment = juce::AudioProcessorValueTreeState::ButtonAttachment;
     using ComboAttachment = juce::AudioProcessorValueTreeState::ComboBoxAttachment;
@@ -168,6 +174,8 @@ private:
     std::unique_ptr<ButtonAttachment> motif1OnAttachment;
     std::unique_ptr<ButtonAttachment> transportPlayAttachment;
     std::unique_ptr<SliderAttachment> transportTempoAttachment;
+    std::unique_ptr<ComboAttachment> transportClockSourceAttachment;
+    std::unique_ptr<ButtonAttachment> transportClockOutAttachment;
     std::unique_ptr<ComboAttachment> harmonyScaleAttachment;
     std::unique_ptr<ComboAttachment> harmonyTypeAttachment;
     std::unique_ptr<ComboAttachment> harmonyKeyMidiChannelAttachment, harmonyDegreeMidiChannelAttachment;
@@ -185,18 +193,22 @@ private:
     std::unique_ptr<ComboAttachment> motif2ChannelAttachment;
     std::unique_ptr<SliderAttachment> motif2HumanizeAttachment;
     std::unique_ptr<ComboAttachment> motif2AccentAttachment;
-    std::unique_ptr<SliderAttachment> motif2GateAttachment;
 
     int selectedMotif = 0;
+    static constexpr int mainUiTimerId = 1;
+    static constexpr int midiHarmonyTimerId = 2;
+    static constexpr int patternGateFeedbackTimerId = 3;
+    uint64_t displayedMidiHarmonyGeneration = 0;
+    bool showingModulatedPatternGates = false;
     bool updatingPatternSelector = false;
     void selectMotif (int motifIndex);
     std::unique_ptr<SliderAttachment> motif1HumanizeAttachment;
     std::unique_ptr<ComboAttachment> motif1AccentAttachment;
-    std::unique_ptr<SliderAttachment> motif1GateAttachment;
     std::unique_ptr<ButtonAttachment> droneOnAttachment;
     std::unique_ptr<ComboAttachment> dronePositionAttachment, droneTypeAttachment;
-    std::unique_ptr<ComboAttachment> droneTriggerAttachment, droneChannelAttachment;
-    std::unique_ptr<SliderAttachment> droneVelocityAttachment;
+    std::unique_ptr<ComboAttachment> droneDivisionAttachment, droneChannelAttachment;
+    std::unique_ptr<ComboAttachment> dronePatternSlotAttachment;
+    std::unique_ptr<SliderAttachment> droneVelocityAttachment, dronePatternLengthAttachment;
     std::unique_ptr<ButtonAttachment> padOnAttachment, padStrumAttachment, padGroupAttachment;
     std::unique_ptr<SliderAttachment> padVelocityAttachment;
     std::unique_ptr<ComboAttachment> padVoicingAttachment, padRegisterAttachment;
@@ -219,6 +231,8 @@ private:
     int displayedUsedMotif = -1;
     std::array<bool, 40> displayedRhythmUsedSlots {};
     bool displayedRhythmSlotsValid = false;
+    std::array<bool, 20> displayedDronePatternUsedSlots {};
+    bool displayedDronePatternSlotsValid = false;
     std::array<int, 2> previousRhythmMode { 0, 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NdlrAudioProcessorEditor)

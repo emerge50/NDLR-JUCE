@@ -323,7 +323,9 @@ public:
     {
         if (! panelPositioned)
         {
-            attributePanel.setBounds (juce::jmax (8, getWidth() - 346), 8, 338, 452);
+            // L'overlay couvre aussi l'en-tete. Conserver le panneau sous sa
+            // separation laisse toutes les cibles de l'en-tete accessibles.
+            attributePanel.setBounds (juce::jmax (8, getWidth() - 346), 88, 338, 452);
             panelPositioned = true;
         }
         else
@@ -734,10 +736,15 @@ private:
         }
         if (auto* button = dynamic_cast<juce::TextButton*> (&component))
         {
-            button->setColour (juce::TextButton::buttonColourId, colour.withAlpha (0.30f));
+            const auto solidAction = static_cast<bool> (button->getProperties().getWithDefault (
+                "layoutSolidActionButton", false));
+            button->setColour (juce::TextButton::buttonColourId,
+                               solidAction ? colour : colour.withAlpha (0.30f));
             button->setColour (juce::TextButton::buttonOnColourId, colour);
-            button->setColour (juce::TextButton::textColourOffId, colour.withAlpha (0.30f));
-            button->setColour (juce::TextButton::textColourOnId, background);
+            button->setColour (juce::TextButton::textColourOffId,
+                               solidAction ? juce::Colours::white : colour.withAlpha (0.30f));
+            button->setColour (juce::TextButton::textColourOnId,
+                               solidAction ? juce::Colours::white : background);
         }
         if (auto* toggle = dynamic_cast<juce::ToggleButton*> (&component))
         {
