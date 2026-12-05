@@ -744,112 +744,140 @@ void testPadQuantize()
 
 void testPadVoicingInversionAndRegister()
 {
-    expect (ndlr::harmony::padVoicingNames.size() == 12
-                && juce::String (ndlr::harmony::padVoicingNames.front()) == "None"
-                && juce::String (ndlr::harmony::padVoicingNames.back()) == "Voicing Lock",
-            "Pad must expose the 12 NDLR-Max voicing profiles in order");
-    expect (ndlr::harmony::padInversionNames.size() == 7
-                && juce::String (ndlr::harmony::padInversionNames.front()) == "No Inversion"
-                && juce::String (ndlr::harmony::padInversionNames.back())
-                    == "Octaves & Inverted 3rds",
-            "Pad must expose the 7 NDLR-Max inversion profiles in order");
+    using namespace ndlr::harmony;
+    expect (padVoicingNames.size() == 11
+                && juce::String (padVoicingNames.front()) == "Close"
+                && juce::String (padVoicingNames.back()) == "Guitar",
+            "Pad must expose the 11 voicing profiles in order");
+    expect (padInversionNames.size() == 4
+                && juce::String (padInversionNames.front()) == "Root Position"
+                && juce::String (padInversionNames.back()) == "3rd Inversion",
+            "Pad must expose Root/1st/2nd/3rd inversions");
+
+    const auto expectNotes = [] (const NdlrEngine::PadVoicing& result,
+                                 std::initializer_list<int> expected,
+                                 const char* message)
+    {
+        auto matches = result.noteCount == static_cast<int> (expected.size());
+        auto index = 0;
+        for (const auto note : expected)
+            matches = matches && result.notes[static_cast<size_t> (index++)] == note;
+        expect (matches, message);
+    };
+    const auto voice = [] (int chordType, int voicing, int inversion = 0, int degree = 0)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.chordType = chordType;
+        harmony.degree = degree;
+        NdlrEngine::PadSettings pad;
+        pad.voicing = voicing;
+        pad.inversion = inversion;
+        return NdlrEngine::calculatePadVoicing (harmony, pad);
+    };
+
+    // C majeur, degré I. Notation : 48 = C2.
+    expectNotes (voice (0, padClose), { 48, 52, 55 }, "Close triad: C2 E2 G2");
+    expectNotes (voice (2, padClose), { 48, 52, 55, 59, 62 },
+                 "Close 9ths must stack the 9th above the base chord: C2 E2 G2 B2 D3");
+    expectNotes (voice (3, padClose), { 48, 52, 55, 59, 62, 65 },
+                 "Close 11ths: C2 E2 G2 B2 D3 F3");
+    expectNotes (voice (4, padClose), { 48, 52, 55, 59, 62, 65, 69 },
+                 "Close 13ths: C2 E2 G2 B2 D3 F3 A3");
+    expectNotes (voice (4, padClose, 1), { 52, 55, 59, 60, 62, 65, 69 },
+                 "1st inversion must invert the base chord only");
+    expectNotes (voice (0, padClose, 2), { 55, 60, 64 }, "2nd inversion triad: G2 C3 E3");
+    expectNotes (voice (1, padClose, 3), { 59, 60, 64, 67 }, "3rd inversion Cmaj7: B2 C3 E3 G3");
+    expectNotes (voice (0, padClose, 3), { 48, 52, 55 },
+                 "3rd inversion of a triad wraps to root position");
+
+    expectNotes (voice (1, padSpread), { 36, 55, 60, 64, 71 }, "Spread Cmaj7: C1 G2 C3 E3 B3");
+    expectNotes (voice (2, padSpread), { 36, 55, 60, 64, 71, 74 },
+                 "Spread Cmaj9: C1 G2 C3 E3 B3 D4");
+    expectNotes (voice (1, padOpen), { 48, 55, 64, 71 }, "Open Cmaj7: C2 G2 E3 B3");
+    expectNotes (voice (1, padDrop2), { 55, 60, 64, 71 }, "Drop 2 Cmaj7: G2 C3 E3 B3");
+    expectNotes (voice (1, padDrop3), { 52, 60, 67, 71 }, "Drop 3 Cmaj7: E2 C3 G3 B3");
+    expectNotes (voice (1, padDrop2And3), { 52, 55, 60, 71 }, "Drop 2 & 3 Cmaj7: E2 G2 C3 B3");
+    expectNotes (voice (4, padDrop2), { 55, 60, 64, 71, 74, 77, 81 },
+                 "Drop 2 must keep 13th extensions above the dropped chord");
+    expectNotes (voice (0, padDrop2), { 52, 60, 67 }, "Drop 2 triad: E2 C3 G3");
+    expectNotes (voice (1, padShell), { 48, 59, 64 }, "Shell Cmaj7: C2 B2 E3");
+    expectNotes (voice (2, padRootlessA), { 52, 55, 59, 62 }, "Rootless A Cmaj9: E2 G2 B2 D3");
+    expectNotes (voice (2, padRootlessB), { 47, 50, 52, 55 }, "Rootless B Cmaj9: B1 D2 E2 G2");
+    expectNotes (voice (1, padRootlessA), { 52, 55, 59 }, "Rootless A Cmaj7 without 9th: E2 G2 B2");
+    expectNotes (voice (1, padRootlessB), { 47, 52, 55 }, "Rootless B Cmaj7 without 9th: B1 E2 G2");
+    expectNotes (voice (2, padRootlessB, 0, 4), { 53, 57, 59, 62 }, "Rootless B G9: F2 A2 B2 D3");
+    expectNotes (voice (1, padQuartal), { 48, 53, 59, 64 }, "Quartal C: C2 F2 B2 E3");
+    expectNotes (voice (1, padGuitar, 0, 4), { 43, 47, 53, 55, 62, 67 },
+                 "Guitar G7: G B F G D G (320033)");
+
+    // Voice Leading : I - VI - II - V en 7ths, chaque voix bouge au plus d'un ton.
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.chordType = 1;
+        NdlrEngine::PadSettings pad;
+        pad.voiceLeading = true;
+        auto previous = NdlrEngine::calculatePadVoicing (harmony, pad);
+        static constexpr std::array<int, 4> degrees { 5, 1, 4, 0 };
+        static constexpr std::array<std::array<int, 4>, 4> expected {{
+            {{ 55, 57, 60, 64 }},   // Am7 : G2 A2 C3 E3
+            {{ 53, 57, 60, 62 }},   // Dm7 : F2 A2 C3 D3
+            {{ 53, 55, 59, 62 }},   // G7  : F2 G2 B2 D3
+            {{ 52, 55, 59, 60 }}    // Cmaj7 : E2 G2 B2 C3
+        }};
+        for (size_t i = 0; i < degrees.size(); ++i)
+        {
+            harmony.degree = degrees[i];
+            const auto led = NdlrEngine::calculateVoiceLedPadVoicing (
+                harmony, pad, previous.notes, previous.noteCount);
+            auto matches = led.noteCount == 4;
+            for (size_t v = 0; v < 4 && matches; ++v)
+                matches = led.notes[v] == expected[i][v];
+            expect (matches, "Voice Leading must move each voice to the nearest chord tone");
+            previous = led;
+        }
+
+        // Les extensions restent au-dessus de l'accord de base.
+        harmony.chordType = 4;
+        harmony.degree = 0;
+        previous = NdlrEngine::calculatePadVoicing (harmony, pad);
+        harmony.degree = 3;
+        const auto led = NdlrEngine::calculateVoiceLedPadVoicing (
+            harmony, pad, previous.notes, previous.noteCount);
+        expect (led.noteCount == 7 && led.notes[4] % 12 == 7 /* G, 9e de F */,
+                "Voice Leading must keep 9th/11th/13th above the base chord");
+
+        // Accord identique : aucune note ne bouge.
+        const auto same = NdlrEngine::calculateVoiceLedPadVoicing (
+            harmony, pad, led.notes, led.noteCount);
+        auto unchanged = same.noteCount == led.noteCount;
+        for (auto v = 0; v < same.noteCount && unchanged; ++v)
+            unchanged = same.notes[static_cast<size_t> (v)] == led.notes[static_cast<size_t> (v)];
+        expect (unchanged, "Voice Leading must keep a repeated chord unchanged");
+    }
+
+    for (auto scaleIndex = 0; scaleIndex < static_cast<int> (scales.size()); ++scaleIndex)
+        for (auto chordType = 0; chordType < static_cast<int> (colourNames.size()); ++chordType)
+            for (auto degree = 0; degree < 7; ++degree)
+            {
+                NdlrEngine::HarmonySettings harmony;
+                harmony.scale = scaleIndex;
+                harmony.chordType = chordType;
+                harmony.degree = degree;
+                NdlrEngine::PadSettings pad;
+                pad.voicing = padGuitar;
+                const auto guitar = NdlrEngine::calculatePadVoicing (harmony, pad);
+                expect (guitar.noteCount >= 2 && guitar.noteCount <= 6,
+                        "Guitar voicing must use between 2 and 6 strings");
+                pad.voicing = padQuartal;
+                const auto quartal = NdlrEngine::calculatePadVoicing (harmony, pad);
+                expect (quartal.noteCount >= 3,
+                        "Quartal voicing must stack at least three voices in every scale");
+            }
 
     NdlrEngine::HarmonySettings harmony;
     NdlrEngine::PadSettings pad;
-    const auto root = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (root.noteCount == 3 && root.notes[0] == 48
-                && root.notes[1] == 52 && root.notes[2] == 55,
-            "None voicing must match the compact NDLR-Max root voicing");
-
-    harmony.chordType = 1; // Cmaj7.
-    pad.voicing = 1;
-    const auto dynamicMaj7 = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (dynamicMaj7.noteCount == 5
-                && dynamicMaj7.notes[0] == 36
-                && dynamicMaj7.notes[1] == 55
-                && dynamicMaj7.notes[2] == 60
-                && dynamicMaj7.notes[3] == 64
-                && dynamicMaj7.notes[4] == 71,
-            "Cmaj7 Dynamic must voice C1 G2 C3 E3 B3 like NDLR-Max");
-
-    harmony.chordType = 2; // Cmaj9.
-    const auto dynamicMaj9 = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (dynamicMaj9.noteCount == 6
-                && dynamicMaj9.notes[0] == 36
-                && dynamicMaj9.notes[1] == 55
-                && dynamicMaj9.notes[2] == 60
-                && dynamicMaj9.notes[3] == 64
-                && dynamicMaj9.notes[4] == 71
-                && dynamicMaj9.notes[5] == 74,
-            "Cmaj9 Dynamic must voice C1 G2 C3 E3 B3 D4 like NDLR-Max");
-
-    harmony.chordType = 4; // Cmaj13.
-    const auto dynamicMaj13 = NdlrEngine::calculatePadVoicing (harmony, pad);
-    static constexpr std::array<int, 8> expectedMaj13 {
-        36, 55, 60, 64, 69, 71, 74, 77
-    };
-    expect (dynamicMaj13.noteCount == static_cast<int> (expectedMaj13.size()),
-            "Cmaj13 Dynamic must retain all chord tones");
-    for (auto i = 0; i < dynamicMaj13.noteCount; ++i)
-        expect (dynamicMaj13.notes[static_cast<size_t> (i)]
-                    == expectedMaj13[static_cast<size_t> (i)],
-                "Cmaj13 Dynamic must place the 13th on A3");
-
-    harmony.chordType = 0;
-    pad.voicing = 3;
-    const auto open1 = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (open1.noteCount == 3 && open1.notes[0] == 48
-                && open1.notes[1] == 55 && open1.notes[2] == 64,
-            "Open 1 Voicing must raise alternating inner voices");
-
-    pad.voicing = 0;
     pad.inversion = 1;
     const auto firstInversion = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (firstInversion.noteCount == 3 && firstInversion.notes[0] == 52
-                && firstInversion.notes[1] == 55 && firstInversion.notes[2] == 60,
-            "1st Inversion must be applied before voice grouping");
-
-    pad.inversion = 2;
-    const auto secondInversion = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (secondInversion.noteCount == 3 && secondInversion.notes[0] == 55
-                && secondInversion.notes[1] == 60 && secondInversion.notes[2] == 64,
-            "2nd Inversion must voice G2 C3 E3");
-
-    pad.inversion = 3;
-    const auto drop2 = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (drop2.noteCount == 3 && drop2.notes[0] == 52
-                && drop2.notes[1] == 60 && drop2.notes[2] == 67,
-            "Drop 2 inversion must voice E2 C3 G3");
-
-    pad.inversion = 4;
-    const auto drop2And3 = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (drop2And3.noteCount == 3 && drop2And3.notes[0] == 48
-                && drop2And3.notes[1] == 52 && drop2And3.notes[2] == 67,
-            "Drop 2 & 3 inversion must voice C2 E2 G3");
-
-    harmony.chordType = 1;
-    pad.inversion = 5;
-    const auto seventhsInverted = NdlrEngine::calculatePadVoicing (harmony, pad);
-    static constexpr std::array<int, 5> expectedSeventhsInverted { 36, 48, 55, 59, 64 };
-    expect (seventhsInverted.noteCount
-                == static_cast<int> (expectedSeventhsInverted.size()),
-            "7ths Inverted must retain its five defining voices");
-    for (auto i = 0; i < seventhsInverted.noteCount; ++i)
-        expect (seventhsInverted.notes[static_cast<size_t> (i)]
-                    == expectedSeventhsInverted[static_cast<size_t> (i)],
-                "7ths Inverted must voice C1 C2 G2 B2 E3");
-
-    harmony.chordType = 0;
-    pad.inversion = 6;
-    const auto octavesAndThirds = NdlrEngine::calculatePadVoicing (harmony, pad);
-    expect (octavesAndThirds.noteCount == 4
-                && octavesAndThirds.notes[0] == 36
-                && octavesAndThirds.notes[1] == 48
-                && octavesAndThirds.notes[2] == 64
-                && octavesAndThirds.notes[3] == 72,
-            "Octaves & Inverted 3rds must voice C1 C2 E3 C4");
-
-    pad.inversion = 1;
     pad.registerOctaves = 1;
     const auto raised = NdlrEngine::calculatePadVoicing (harmony, pad);
     expect (raised.noteCount == firstInversion.noteCount
@@ -857,8 +885,8 @@ void testPadVoicingInversionAndRegister()
                 && raised.notes[2] == firstInversion.notes[2] + 12,
             "Register must transpose the complete final voicing by octaves");
 
-    for (auto voicing = 0; voicing < 12; ++voicing)
-        for (auto inversion = 0; inversion < 7; ++inversion)
+    for (auto voicing = 0; voicing < static_cast<int> (padVoicingNames.size()); ++voicing)
+        for (auto inversion = 0; inversion < 4; ++inversion)
             for (auto registerOctaves = -2; registerOctaves <= 2; ++registerOctaves)
             {
                 pad.voicing = voicing;

@@ -15,9 +15,9 @@ constexpr auto currentModDestinationOrderVersion = 2;
 constexpr auto lfoRateUnitProperty = "lfoRateUnitVersion";
 constexpr auto currentLfoRateUnitVersion = 1;
 constexpr auto padInversionModeProperty = "padInversionModeVersion";
-constexpr auto currentPadInversionModeVersion = 2;
+constexpr auto currentPadInversionModeVersion = 3;
 constexpr auto padVoicingProperty = "padVoicingVersion";
-constexpr auto currentPadVoicingVersion = 1;
+constexpr auto currentPadVoicingVersion = 3;
 constexpr auto patternGateProperty = "patternGateVersion";
 constexpr auto currentPatternGateVersion = 1;
 constexpr auto dronePatternProperty = "dronePatternVersion";
@@ -25,6 +25,28 @@ constexpr auto currentDronePatternVersion = 3;
 constexpr auto minimumLfoRateHz = 0.01f;
 constexpr auto maximumLfoRateHz = 20.0f;
 constexpr auto defaultLfoRateHz = 1.0f;
+
+// Convertit un voicing Pad de la version 1 (None, Dynamic, Grouping, Open 1,
+// Open 2, Open 3, Guitar, Drop 2, Drop 3, Drop 4, Drop 2 & 3, Voicing Lock)
+// vers la liste version 2, en tenant compte de l'ancienne inversion.
+// La valeur 11 (Voice Leading en version 2) est convertie ensuite en option.
+int migrateLegacyPadVoicing (int legacyVoicing, int legacyInversion)
+{
+    using namespace ndlr::harmony;
+    constexpr auto voiceLeadingV2 = 11;
+    static constexpr std::array<int, 12> legacyToVoicing {
+        padClose, padSpread, padClose, padOpen, padSpread, padSpread,
+        padGuitar, padDrop2, padDrop3, padOpen, padDrop2And3, voiceLeadingV2
+    };
+    if (legacyVoicing == 0)
+    {
+        if (legacyInversion == 3) return padDrop2;
+        if (legacyInversion == 4) return padDrop2And3;
+        if (legacyInversion == 5) return padShell;
+        if (legacyInversion == 6) return padSpread;
+    }
+    return legacyToVoicing[static_cast<size_t> (juce::jlimit (0, 11, legacyVoicing))];
+}
 
 juce::ValueTree findParameterNode (const juce::ValueTree& state, const juce::String& id)
 {
@@ -428,6 +450,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "pad.strumDivision", 1 }, "Pad Strum Division",
         juce::StringArray { "1nd","1n","1nt","2nd","2n","2nt","4nd","4n","4nt","8nd","8n","8nt","16nd","16n","16nt","32nd","32n","32nt","64nd","64n","128n" }, 16));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "pad.group", 1 }, "Pad Strum Group", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "pad.voiceLeading", 1 }, "Pad Voice Leading", false));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "pad.inversionMode", 1 }, "Pad Chord Inversion Mode",
         padInversionNames, 0));
@@ -634,6 +657,7 @@ void NdlrAudioProcessor::cacheParameterPointers()
     padVelocity = get ("pad.velocity"); padChannel = get ("pad.channel");
     padStrum = get ("pad.strum"); padStrumDivision = get ("pad.strumDivision");
     padGroup = get ("pad.group"); padInversionMode = get ("pad.inversionMode");
+    padVoiceLeading = get ("pad.voiceLeading");
     padQuantize = get ("pad.quantize");
     perlinOn = get ("perlin.on"); perlinM1 = get ("perlin.m1"); perlinM2 = get ("perlin.m2");
     perlinSeed = get ("perlin.seed"); perlinX = get ("perlin.x"); perlinY = get ("perlin.y");
@@ -831,7 +855,7 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
 
     const auto savedPadInversionModeVersion = static_cast<int> (
         state.getProperty (padInversionModeProperty, 0));
-    if (savedPadInversionModeVersion < currentPadInversionModeVersion)
+    if (savedPadInversionModeVersion < 2)
     {
         auto inversion = juce::roundToInt (
             readStateParameter (state, "pad.inversionMode", 0.0f));
@@ -843,13 +867,11 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
             inversion = 0;
         writeStateParameter (state, "pad.inversionMode",
                              static_cast<float> (juce::jlimit (0, 6, inversion)));
-        state.setProperty (padInversionModeProperty,
-                           currentPadInversionModeVersion, nullptr);
     }
 
-    const auto savedPadVoicingVersion = static_cast<int> (
+    auto savedPadVoicingVersion = static_cast<int> (
         state.getProperty (padVoicingProperty, 0));
-    if (savedPadVoicingVersion < currentPadVoicingVersion)
+    if (savedPadVoicingVersion < 1)
     {
         static constexpr std::array<int, 6> legacySpreadToVoicing { 0, 3, 2, 1, 3, 2 };
         const auto spread = juce::jlimit (1, 6, juce::roundToInt (
@@ -857,6 +879,42 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
         writeStateParameter (state, "pad.voicing",
             static_cast<float> (legacySpreadToVoicing[static_cast<size_t> (spread - 1)]));
         writeStateParameter (state, "pad.register", 2.0f);
+        savedPadVoicingVersion = 1;
+    }
+
+    // Version 2 : nouvelle liste de voicings (Close, Spread, Open, Drop 2,
+    // Drop 3, Drop 2 & 3, Shell, Rootless A/B, Quartal, Guitar, Voice Leading)
+    // et inversions réduites à Root/1st/2nd/3rd. Les anciennes inversions
+    // spéciales (Drop 2, Drop 2 & 3, 7ths Inverted, Octaves & Inverted 3rds)
+    // deviennent des voicings lorsque l'ancien voicing était None.
+    if (savedPadVoicingVersion < 2 || savedPadInversionModeVersion < 3)
+    {
+        const auto padVoicingFromVersion = savedPadVoicingVersion;
+        auto voicing = juce::jlimit (0, 11, juce::roundToInt (
+            readStateParameter (state, "pad.voicing", 0.0f)));
+        auto inversion = juce::jlimit (0, 6, juce::roundToInt (
+            readStateParameter (state, "pad.inversionMode", 0.0f)));
+        if (padVoicingFromVersion < 2)
+            voicing = migrateLegacyPadVoicing (voicing, inversion);
+        if (savedPadInversionModeVersion < 3)
+            inversion = inversion <= 2 ? inversion : 0;
+        writeStateParameter (state, "pad.voicing", static_cast<float> (voicing));
+        writeStateParameter (state, "pad.inversionMode", static_cast<float> (inversion));
+        savedPadVoicingVersion = juce::jmax (savedPadVoicingVersion, 2);
+        state.setProperty (padInversionModeProperty,
+                           currentPadInversionModeVersion, nullptr);
+    }
+
+    // Version 3 : Voice Leading quitte la liste des voicings (index 11) et
+    // devient l'option pad.voiceLeading, appliquée au voicing Close.
+    if (savedPadVoicingVersion < 3)
+    {
+        if (juce::roundToInt (readStateParameter (state, "pad.voicing", 0.0f)) >= 11)
+        {
+            writeStateParameter (state, "pad.voicing",
+                                 static_cast<float> (ndlr::harmony::padClose));
+            writeStateParameter (state, "pad.voiceLeading", 1.0f);
+        }
         state.setProperty (padVoicingProperty, currentPadVoicingVersion, nullptr);
     }
 
@@ -1244,12 +1302,14 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     NdlrEngine::PadSettings padSettings {
         padOn->load() >= 0.5f,
         juce::roundToInt (padVoicing->load()),
-        juce::jlimit (0, 6, juce::roundToInt (padInversionMode->load())),
+        juce::jlimit (0, static_cast<int> (ndlr::harmony::padInversionNames.size()) - 1,
+                      juce::roundToInt (padInversionMode->load())),
         juce::roundToInt (padRegister->load()) - 2,
         juce::roundToInt (padVelocity->load()), juce::roundToInt (padChannel->load()),
         padStrum->load() >= 0.5f, juce::roundToInt (padStrumDivision->load()),
         padGroup->load() >= 0.5f,
-        juce::roundToInt (padQuantize->load()) };
+        juce::roundToInt (padQuantize->load()),
+        padVoiceLeading->load() >= 0.5f };
 
     NdlrEngine::HarmonySettings harmonySettings {
         juce::roundToInt (harmonyRoot->load()), juce::roundToInt (harmonyScale->load()),
@@ -1611,9 +1671,11 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             case ndlr::modulation::padRegister:
                 padSettings.registerOctaves = m (padSettings.registerOctaves, -2, 2); break;
             case ndlr::modulation::padInversion:
-                padSettings.inversion = m (padSettings.inversion, 0, 6); break;
+                padSettings.inversion = m (padSettings.inversion, 0,
+                    static_cast<int> (ndlr::harmony::padInversionNames.size()) - 1); break;
             case ndlr::modulation::padVoicing:
-                padSettings.voicing = m (padSettings.voicing, 0, 11); break;
+                padSettings.voicing = m (padSettings.voicing, 0,
+                    static_cast<int> (ndlr::harmony::padVoicingNames.size()) - 1); break;
             case ndlr::modulation::padStrum:
                 padSettings.strumDivision = m (padSettings.strumDivision, 0, 20); break;
             case ndlr::modulation::padVelocity:

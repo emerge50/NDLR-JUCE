@@ -49,6 +49,8 @@ private:
     void migrateRhythmModeButtonsIfNeeded();
     void migrateDronePatternGridIfNeeded();
     void migratePadToCompactLayoutIfNeeded();
+    void migratePadVoiceLeadingButtonIfNeeded();
+    void placePadVoiceLeadingNextToOn();
     void migratePatternEditorIntoGeneratorsIfNeeded();
 
     NdlrAudioProcessor& owner;
@@ -74,6 +76,9 @@ private:
     juce::Label droneVelocityLabel, droneChannelLabel, dronePatternLengthLabel;
     ndlr::ui::DronePatternGrid dronePatternGrid;
     juce::ToggleButton padOn { "ON" }, padStrum { "STRUM" }, padGroup { "GROUP" };
+    juce::ToggleButton padVoiceLeading { "VOICE LEADING" };
+    std::array<int, 22> padPreviewNotes {};
+    int padPreviewNoteCount = 0;
     juce::Slider padVelocity;
     juce::ComboBox padVoicing, padInversionMode, padRegister;
     juce::ComboBox padStrumDivision, padChannel, padQuantize;
@@ -209,7 +214,8 @@ private:
     std::unique_ptr<ComboAttachment> droneDivisionAttachment, droneChannelAttachment;
     std::unique_ptr<ComboAttachment> dronePatternSlotAttachment;
     std::unique_ptr<SliderAttachment> droneVelocityAttachment, dronePatternLengthAttachment;
-    std::unique_ptr<ButtonAttachment> padOnAttachment, padStrumAttachment, padGroupAttachment;
+    std::unique_ptr<ButtonAttachment> padOnAttachment, padStrumAttachment, padGroupAttachment,
+        padVoiceLeadingAttachment;
     std::unique_ptr<SliderAttachment> padVelocityAttachment;
     std::unique_ptr<ComboAttachment> padVoicingAttachment, padRegisterAttachment;
     std::unique_ptr<ComboAttachment> padDivisionAttachment, padChannelAttachment;

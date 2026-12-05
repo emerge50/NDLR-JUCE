@@ -218,12 +218,12 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
         stopPad();
     else
     {
-        const auto voicing = calculatePadVoicing (harmonySettings, padSettings);
+        const auto voicing = padSettings.voiceLeading && padNoteCount > 0
+            ? calculateVoiceLedPadVoicing (harmonySettings, padSettings,
+                                           padNotes, padNoteCount)
+            : calculatePadVoicing (harmonySettings, padSettings);
         auto wanted = voicing.notes;
         auto wantedCount = voicing.noteCount;
-        if (padSettings.voicing == 11 && padNoteCount > 0)
-            wanted = minimisePadVoiceMovement (
-                wanted, wantedCount, padNotes, padNoteCount);
 
         auto changed = wantedCount != padNoteCount;
         for (auto i = 0; i < wantedCount && ! changed; ++i)
@@ -1199,6 +1199,8 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
 NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
     const HarmonySettings& harmony, const PadSettings& pad) noexcept
 {
+    using namespace ndlr::harmony;
+
     MotifSettings lookup;
     lookup.patternType = 0;
     lookup.position = 2;
@@ -1207,24 +1209,20 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
         chordClasses[static_cast<size_t> (getMidiNote (harmony, lookup, voice) % 12)] = true;
 
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
-    const auto& scale = ndlr::harmony::scales[static_cast<size_t> (
-        juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
-                      harmony.scale))];
+    const auto& scale = scales[static_cast<size_t> (
+        juce::jlimit (0, static_cast<int> (scales.size()) - 1, harmony.scale))];
+    const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
     const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
-    const auto rootClass = (keyMidi[static_cast<size_t> (
-        juce::jlimit (0, 11, harmony.root))]
-        + scale.intervals[static_cast<size_t> (degree)]) % 12;
-    std::array<bool, 12> upperExtensionClasses {};
+    const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
     const auto colour = juce::jlimit (
-        0, static_cast<int> (ndlr::harmony::colourNames.size()) - 1,
-        harmony.chordType);
+        0, static_cast<int> (colourNames.size()) - 1, harmony.chordType);
+
+    std::array<bool, 12> upperExtensionClasses {};
     const auto markScaleExtension = [&] (int degreeOffset)
     {
         const auto scaleIndex = (degree + degreeOffset) % scale.length;
-        const auto noteClass = (keyMidi[static_cast<size_t> (
-            juce::jlimit (0, 11, harmony.root))]
-            + scale.intervals[static_cast<size_t> (scaleIndex)]) % 12;
-        upperExtensionClasses[static_cast<size_t> (noteClass)] = true;
+        upperExtensionClasses[static_cast<size_t> (
+            (keyClass + scale.intervals[static_cast<size_t> (scaleIndex)]) % 12)] = true;
     };
     if (colour >= 2 && colour <= 4)
     {
@@ -1235,12 +1233,256 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
     else if (colour == 7)
         upperExtensionClasses[static_cast<size_t> ((rootClass + 2) % 12)] = true;
 
-    std::array<int, 22> compact {};
-    auto compactCount = 0;
-    const auto root = 60 + rootClass;
+    // Accord de base (fondamentale, tierce, quinte, septième) en position
+    // fondamentale dans le registre central (C2 pour C), et extensions
+    // (9e, 11e, 13e) une octave au-dessus de leur classe.
+    const auto root = 48 + rootClass;
+    std::array<int, 12> base {};
+    auto baseCount = 0;
+    std::array<int, 12> extensions {};
+    auto extensionCount = 0;
     for (auto interval = 0; interval < 12; ++interval)
-        if (chordClasses[static_cast<size_t> ((rootClass + interval) % 12)])
-            compact[static_cast<size_t> (compactCount++)] = root + interval;
+    {
+        const auto noteClass = (rootClass + interval) % 12;
+        if (! chordClasses[static_cast<size_t> (noteClass)])
+            continue;
+        if (interval != 0 && upperExtensionClasses[static_cast<size_t> (noteClass)])
+            extensions[static_cast<size_t> (extensionCount++)] = root + interval + 12;
+        else
+            base[static_cast<size_t> (baseCount++)] = root + interval;
+    }
+    if (baseCount == 0)
+        base[static_cast<size_t> (baseCount++)] = root;
+
+    // L'inversion ne fait tourner que l'accord de base.
+    const auto inversion = juce::jlimit (
+        0, static_cast<int> (padInversionNames.size()) - 1, pad.inversion);
+    std::array<int, 12> inv {};
+    for (auto voice = 0; voice < baseCount; ++voice)
+    {
+        auto note = base[static_cast<size_t> ((voice + inversion) % baseCount)];
+        if (voice > 0)
+            while (note <= inv[static_cast<size_t> (voice - 1)])
+                note += 12;
+        inv[static_cast<size_t> (voice)] = note;
+    }
+    const auto at = [&inv] (int index) { return inv[static_cast<size_t> (index)]; };
+
+    std::array<int, 22> voiced {};
+    auto voicedCount = 0;
+    const auto add = [&] (int note)
+    {
+        if (voicedCount < static_cast<int> (voiced.size()))
+            voiced[static_cast<size_t> (voicedCount++)] = note;
+    };
+    const auto highest = [&]
+    {
+        auto top = std::numeric_limits<int>::min();
+        for (auto i = 0; i < voicedCount; ++i)
+            top = juce::jmax (top, voiced[static_cast<size_t> (i)]);
+        return top;
+    };
+    // Les extensions s'empilent toujours au-dessus de la voix la plus haute.
+    const auto stackExtensions = [&] (int first)
+    {
+        for (auto i = first; i < extensionCount; ++i)
+        {
+            auto note = extensions[static_cast<size_t> (i)];
+            const auto top = highest();
+            while (note <= top)
+                note += 12;
+            add (note);
+        }
+    };
+    const auto addAboveClass = [] (int noteClass, int floor)
+    {
+        return floor + ((noteClass - floor) % 12 + 12) % 12;
+    };
+
+    const auto voicing = juce::jlimit (
+        0, static_cast<int> (padVoicingNames.size()) - 1, pad.voicing);
+    switch (voicing)
+    {
+        case padSpread:
+            // Basse une octave sous l'accord, quinte au milieu, puis le reste
+            // de l'accord dans l'octave supérieure.
+            add (at (0) - 12);
+            if (baseCount >= 3) add (at (2));
+            add (at (0) + 12);
+            if (baseCount >= 2) add (at (1) + 12);
+            for (auto i = 3; i < baseCount; ++i) add (at (i) + 12);
+            stackExtensions (0);
+            break;
+
+        case padOpen:
+            add (at (0));
+            if (baseCount >= 3) add (at (2));
+            if (baseCount >= 2) add (at (1) + 12);
+            for (auto i = 3; i < baseCount; ++i) add (at (i) + 12);
+            stackExtensions (0);
+            break;
+
+        case padDrop2:
+        case padDrop3:
+        case padDrop2And3:
+        {
+            // Accord serré une octave plus haut, puis la 2e et/ou la 3e voix
+            // en partant du haut descend d'une octave.
+            for (auto i = 0; i < baseCount; ++i)
+            {
+                auto note = at (i) + 12;
+                const auto fromTop = baseCount - i;
+                if ((fromTop == 2 && voicing != padDrop3)
+                    || (fromTop == 3 && voicing != padDrop2))
+                    note -= 12;
+                add (note);
+            }
+            stackExtensions (0);
+            break;
+        }
+
+        case padShell:
+            // Fondamentale, septième, puis tierce à l'octave : la quinte est omise.
+            add (at (0));
+            if (baseCount >= 3)
+            {
+                add (at (baseCount - 1));
+                add (at (1) + 12);
+            }
+            else
+                for (auto i = 1; i < baseCount; ++i) add (at (i));
+            stackExtensions (0);
+            break;
+
+        case padRootlessA:
+        case padRootlessB:
+        {
+            if (baseCount < 2)
+            {
+                add (at (0));
+                stackExtensions (0);
+                break;
+            }
+            // Voicing sans fondamentale : tierce, quinte, septième, plus la 9e
+            // si l'accord en a une. Une triade garde sa fondamentale à l'octave
+            // (sinon il ne resterait que deux notes). L'inversion est ignorée :
+            // ces voicings définissent leur propre basse.
+            std::array<int, 12> tones {};
+            auto toneCount = 0;
+            for (auto i = 1; i < baseCount; ++i)
+                tones[static_cast<size_t> (toneCount++)] = base[static_cast<size_t> (i)];
+            const auto hasNinth = extensionCount > 0
+                && extensions[0] - root - 12 < 4;
+            if (hasNinth)
+                tones[static_cast<size_t> (toneCount++)] = extensions[0];
+            else if (baseCount <= 3)
+                tones[static_cast<size_t> (toneCount++)] = root + 12;
+
+            // Rootless B commence sur la septième (7-9-3-5, ou 7-3-5 sans 9e) ;
+            // pour une triade, sur la quinte.
+            const auto seventhIndex = (hasNinth || baseCount <= 3) ? toneCount - 2
+                                                                   : toneCount - 1;
+            const auto rotation = voicing == padRootlessB ? seventhIndex : 0;
+            auto first = tones[static_cast<size_t> (rotation)];
+            while (first > tones[0]) first -= 12;
+            if (voicing == padRootlessB && first == tones[0]) first -= 12;
+            add (first);
+            for (auto i = 1; i < toneCount; ++i)
+                add (addAboveClass (tones[static_cast<size_t> ((i + rotation) % toneCount)] % 12,
+                                    voiced[static_cast<size_t> (voicedCount - 1)] + 1));
+            stackExtensions (hasNinth ? 1 : 0);
+            break;
+        }
+
+        case padQuartal:
+        {
+            // Quartes diatoniques empilées depuis la fondamentale : chaque voix
+            // est la note de gamme la plus proche à une quarte ou plus au-dessus.
+            std::array<bool, 12> scaleClasses {};
+            for (auto i = 0; i < scale.length; ++i)
+                scaleClasses[static_cast<size_t> (
+                    (keyClass + scale.intervals[static_cast<size_t> (i)]) % 12)] = true;
+            const auto count = juce::jlimit (3, 5, baseCount + extensionCount);
+            add (root);
+            for (auto i = 1; i < count; ++i)
+            {
+                const auto previous = voiced[static_cast<size_t> (voicedCount - 1)];
+                auto note = previous + 5;
+                while (! scaleClasses[static_cast<size_t> (note % 12)] && note < previous + 11)
+                    ++note;
+                if (! scaleClasses[static_cast<size_t> (note % 12)])
+                    note = previous + 5;
+                add (note);
+            }
+            break;
+        }
+
+        case padGuitar:
+        {
+            // Accord de guitare jouable en accordage standard : la basse
+            // (fondamentale ou note d'inversion) est sur la corde de Mi grave
+            // ou de La, puis chaque corde aiguë prend une note de l'accord dans
+            // une fenêtre de quatre cases, en couvrant d'abord tierce et septième.
+            static constexpr std::array<int, 6> tuning { 40, 45, 50, 55, 59, 64 };
+            const auto bassClass = at (0) % 12;
+            auto bassString = 0;
+            auto bassFret = ((bassClass - tuning[0]) % 12 + 12) % 12;
+            if (bassFret > 5)
+            {
+                bassString = 1;
+                bassFret = ((bassClass - tuning[1]) % 12 + 12) % 12;
+            }
+            add (tuning[static_cast<size_t> (bassString)] + bassFret);
+
+            std::array<bool, 12> used {};
+            used[static_cast<size_t> (bassClass)] = true;
+            // Note encore absente : tierce/septième d'abord, puis extensions,
+            // quinte, fondamentale. Note déjà jouée : on double de préférence
+            // la fondamentale, puis la quinte, jamais d'abord la tierce.
+            const auto rank = [&] (int noteClass, bool alreadyUsed)
+            {
+                const auto interval = (noteClass - rootClass + 12) % 12;
+                const auto isExtension = upperExtensionClasses[static_cast<size_t> (noteClass)];
+                if (! alreadyUsed)
+                    return interval == 0 ? 4 : interval == 7 ? 3 : isExtension ? 2 : 1;
+                return 50 + (interval == 0 ? 1 : interval == 7 ? 2 : isExtension ? 3 : 4);
+            };
+            for (auto string = bassString + 1; string < 6; ++string)
+            {
+                auto bestNote = -1;
+                auto bestScore = std::numeric_limits<int>::max();
+                for (auto fret = 0; fret <= bassFret + 2; ++fret)
+                {
+                    if (fret != 0 && fret < bassFret - 2)
+                        continue;
+                    const auto note = tuning[static_cast<size_t> (string)] + fret;
+                    const auto noteClass = note % 12;
+                    if (! chordClasses[static_cast<size_t> (noteClass)]
+                        || note <= voiced[static_cast<size_t> (voicedCount - 1)])
+                        continue;
+                    const auto score = rank (noteClass, used[static_cast<size_t> (noteClass)]) * 10
+                                     + (fret == 0 ? 0 : std::abs (fret - bassFret));
+                    if (score < bestScore)
+                    {
+                        bestScore = score;
+                        bestNote = note;
+                    }
+                }
+                if (bestNote >= 0)
+                {
+                    add (bestNote);
+                    used[static_cast<size_t> (bestNote % 12)] = true;
+                }
+            }
+            break;
+        }
+
+        case padClose:
+        default:
+            for (auto i = 0; i < baseCount; ++i) add (at (i));
+            stackExtensions (0);
+            break;
+    }
 
     const auto sortUnique = [] (std::array<int, 22> notes, int& count)
     {
@@ -1256,159 +1498,7 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
         count = write;
         return notes;
     };
-    const auto dropVoices = [&sortUnique] (std::array<int, 22> notes, int& count,
-                                            std::initializer_list<int> drops)
-    {
-        for (const auto drop : drops)
-        {
-            const auto index = count - drop;
-            if (index >= 0)
-                notes[static_cast<size_t> (index)] -= 12;
-        }
-        return sortUnique (notes, count);
-    };
 
-    const auto inversion = juce::jlimit (0, 6, pad.inversion);
-    auto inverted = compact;
-    auto invertedCount = compactCount;
-    if ((inversion == 1 || inversion == 2) && invertedCount > 1)
-    {
-        std::array<int, 22> rotated {};
-        for (auto voice = 0; voice < invertedCount; ++voice)
-        {
-            auto note = compact[static_cast<size_t> (
-                (voice + inversion) % invertedCount)];
-            if (voice > 0)
-                while (note <= rotated[static_cast<size_t> (voice - 1)])
-                    note += 12;
-            rotated[static_cast<size_t> (voice)] = note;
-        }
-        inverted = rotated;
-    }
-    else if (inversion == 3)
-        inverted = dropVoices (inverted, invertedCount, { 2 });
-    else if (inversion == 4)
-        inverted = dropVoices (inverted, invertedCount, { 2, 3 });
-    else if (inversion == 5 && invertedCount > 0)
-    {
-        std::array<int, 22> specialised {};
-        const auto third = inverted[static_cast<size_t> (juce::jmin (1, invertedCount - 1))];
-        const auto fifth = inverted[static_cast<size_t> (juce::jmin (2, invertedCount - 1))];
-        const auto seventh = inverted[static_cast<size_t> (invertedCount - 1)];
-        specialised[0] = root - 24;
-        specialised[1] = root - 12;
-        specialised[2] = fifth - 12;
-        specialised[3] = seventh - 12;
-        specialised[4] = third;
-        invertedCount = 5;
-        inverted = sortUnique (specialised, invertedCount);
-    }
-    else if (inversion == 6 && invertedCount > 0)
-    {
-        const auto third = inverted[static_cast<size_t> (juce::jmin (1, invertedCount - 1))];
-        inverted = {{ root - 24, root - 12, third, root + 12 }};
-        invertedCount = 4;
-    }
-
-    auto voiced = inverted;
-    auto voicedCount = invertedCount;
-    const auto voicing = juce::jlimit (
-        0, static_cast<int> (ndlr::harmony::padVoicingNames.size()) - 1,
-        pad.voicing);
-    if (voicing == 0)
-    {
-        // Les inversions Scaler spécialisées construisent déjà leur registre
-        // final. Seules les positions fondamentale, 1st et 2nd passent par
-        // l'abaissement d'octave du profil None.
-        if (inversion < 3)
-            for (auto i = 0; i < voicedCount; ++i)
-                voiced[static_cast<size_t> (i)] -= 12;
-    }
-    else if (voicing == 1)
-    {
-        auto bassInterval = 0;
-        if (inversion == 1 && compactCount > 1)
-            bassInterval = compact[1] - root;
-        else if (inversion == 2)
-            for (auto i = 1; i < compactCount; ++i)
-                if (compact[static_cast<size_t> (i)] - root == 7)
-                    bassInterval = 7;
-
-        voicedCount = 0;
-        voiced[static_cast<size_t> (voicedCount++)] = root - 24 + bassInterval;
-
-        // NDLR-Max Dynamic anchors the fifth below the central tonic, then
-        // keeps the root and defining chord tones in the central octave.
-        if (chordClasses[static_cast<size_t> ((rootClass + 7) % 12)])
-            voiced[static_cast<size_t> (voicedCount++)] = root - 5;
-        voiced[static_cast<size_t> (voicedCount++)] = root;
-        for (auto i = 1; i < compactCount; ++i)
-        {
-            const auto interval = compact[static_cast<size_t> (i)] - root;
-            if (interval != 7)
-            {
-                auto note = root + interval;
-                if (upperExtensionClasses[static_cast<size_t> (note % 12)])
-                {
-                    note += 12;
-                    if (note - root > 19)
-                        note -= 12;
-                }
-                voiced[static_cast<size_t> (voicedCount++)] = note;
-            }
-        }
-    }
-    else if (voicing == 2)
-    {
-        voicedCount = 0;
-        for (auto interval = 0; interval < 12; ++interval)
-            if (chordClasses[static_cast<size_t> (interval)])
-            {
-                auto note = 48 + interval;
-                if (note > 59) note -= 12;
-                voiced[static_cast<size_t> (voicedCount++)] = note;
-            }
-    }
-    else if (voicing >= 3 && voicing <= 5)
-    {
-        voiced = inverted;
-        for (auto i = 1; i < voicedCount; i += 2)
-            voiced[static_cast<size_t> (i)] += 12;
-        voiced = sortUnique (voiced, voicedCount);
-        if (voicing >= 4 && voicedCount > 0)
-            voiced[0] -= 12;
-        if (voicing >= 5 && voicedCount > 0)
-            voiced[static_cast<size_t> (voicedCount - 1)] += 12;
-        for (auto i = 0; i < voicedCount; ++i)
-            voiced[static_cast<size_t> (i)] -= 12;
-    }
-    else if (voicing == 6)
-    {
-        static constexpr std::array<int, 6> tuning { 40, 45, 50, 55, 59, 64 };
-        voicedCount = 0;
-        for (const auto openString : tuning)
-        {
-            auto selected = -1;
-            for (auto fret = 0; fret <= 12; ++fret)
-                if (chordClasses[static_cast<size_t> ((openString + fret) % 12)])
-                {
-                    selected = openString + fret;
-                    break;
-                }
-            if (selected >= 0)
-                voiced[static_cast<size_t> (voicedCount++)] = selected;
-        }
-    }
-    else if (voicing == 7)
-        voiced = dropVoices (inverted, voicedCount, { 2 });
-    else if (voicing == 8)
-        voiced = dropVoices (inverted, voicedCount, { 3 });
-    else if (voicing == 9)
-        voiced = dropVoices (inverted, voicedCount, { 4 });
-    else if (voicing == 10)
-        voiced = dropVoices (inverted, voicedCount, { 2, 3 });
-
-    voiced = sortUnique (voiced, voicedCount);
     const auto registerShift = juce::jlimit (-2, 2, pad.registerOctaves) * 12;
     for (auto i = 0; i < voicedCount; ++i)
         voiced[static_cast<size_t> (i)] += registerShift;
@@ -1419,10 +1509,81 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
     result.noteCount = voicedCount;
     result.candidates = voiced;
     result.candidateCount = voicedCount;
-    result.targetNote = juce::jlimit (0, 127, root - 12 + registerShift);
+    result.targetNote = juce::jlimit (0, 127, root + registerShift);
     result.centreNote = voicedCount > 0
         ? voiced[static_cast<size_t> (voicedCount / 2)] : result.targetNote;
     return result;
+}
+
+NdlrEngine::PadVoicing NdlrEngine::calculateVoiceLedPadVoicing (
+    const HarmonySettings& harmony, const PadSettings& pad,
+    const std::array<int, 22>& previousNotes, int previousNoteCount) noexcept
+{
+    // Voice Leading essaie chaque inversion de l'accord de base (les
+    // extensions restent au-dessus), place chacune dans l'octave la plus
+    // proche du registre demandé, puis garde celle qui déplace le moins les
+    // voix par rapport à l'accord précédent.
+    const auto reference = calculatePadVoicing (harmony, pad);
+    previousNoteCount = juce::jlimit (
+        0, static_cast<int> (previousNotes.size()), previousNoteCount);
+    if (previousNoteCount < 1 || reference.noteCount < 1)
+        return reference;
+
+    const auto mean = [] (const std::array<int, 22>& notes, int count)
+    {
+        auto sum = 0.0;
+        for (auto i = 0; i < count; ++i)
+            sum += notes[static_cast<size_t> (i)];
+        return sum / static_cast<double> (juce::jmax (1, count));
+    };
+    const auto referenceMean = mean (reference.notes, reference.noteCount);
+
+    auto best = reference;
+    auto bestScore = std::numeric_limits<double>::max();
+    for (auto inversion = 0;
+         inversion < static_cast<int> (ndlr::harmony::padInversionNames.size()); ++inversion)
+    {
+        auto candidatePad = pad;
+        candidatePad.inversion = inversion;
+        auto candidate = calculatePadVoicing (harmony, candidatePad);
+        if (candidate.noteCount < 1)
+            continue;
+
+        const auto shift = 12 * juce::roundToInt (
+            (referenceMean - mean (candidate.notes, candidate.noteCount)) / 12.0);
+        auto valid = true;
+        for (auto i = 0; i < candidate.noteCount; ++i)
+        {
+            auto& note = candidate.notes[static_cast<size_t> (i)];
+            note += shift;
+            valid = valid && note >= 0 && note <= 127;
+        }
+        if (! valid)
+            continue;
+
+        // Mouvement voix par voix, de la plus grave à la plus aiguë. Si le
+        // nombre de voix change, chaque voix est comparée à la voix précédente
+        // de même rang relatif. À mouvement égal, on garde l'inversion choisie.
+        auto score = inversion == pad.inversion ? 0.0 : 0.001;
+        for (auto i = 0; i < candidate.noteCount; ++i)
+        {
+            const auto previousIndex = candidate.noteCount == 1 ? 0
+                : juce::roundToInt (static_cast<double> (i * (previousNoteCount - 1))
+                                    / static_cast<double> (candidate.noteCount - 1));
+            score += std::abs (candidate.notes[static_cast<size_t> (i)]
+                               - previousNotes[static_cast<size_t> (previousIndex)]);
+        }
+        if (score < bestScore)
+        {
+            bestScore = score;
+            best = candidate;
+        }
+    }
+
+    best.candidates = best.notes;
+    best.candidateCount = best.noteCount;
+    best.centreNote = best.notes[static_cast<size_t> (best.noteCount / 2)];
+    return best;
 }
 
 std::array<int, 22> NdlrEngine::minimisePadVoiceMovement (

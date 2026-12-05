@@ -99,6 +99,9 @@ public:
         int strumDivision = 16;
         bool group = false;
         int quantize = 0;
+        // Option de jeu : à chaque changement d'accord, choisit l'inversion
+        // et l'octave qui font le moins bouger les voix.
+        bool voiceLeading = false;
     };
     struct PadVoicing
     {
@@ -112,6 +115,9 @@ public:
 
     [[nodiscard]] static PadVoicing calculatePadVoicing (
         const HarmonySettings&, const PadSettings&) noexcept;
+    [[nodiscard]] static PadVoicing calculateVoiceLedPadVoicing (
+        const HarmonySettings&, const PadSettings&,
+        const std::array<int, 22>& previousNotes, int previousNoteCount) noexcept;
     [[nodiscard]] static std::array<int, 22> minimisePadVoiceMovement (
         const std::array<int, 22>& notes, int noteCount,
         const std::array<int, 22>& previousNotes, int previousNoteCount) noexcept;

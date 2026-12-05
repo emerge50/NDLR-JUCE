@@ -421,7 +421,7 @@ public:
     {
         if (embedded)
         {
-            drawKeyboard (g, getLocalBounds().toFloat(), true);
+            drawKeyboard (g, getLocalBounds().toFloat());
             return;
         }
 
@@ -445,7 +445,7 @@ public:
                           header.toNearestInt(), juce::Justification::centredRight, 1);
 
         area.removeFromTop (2.0f);
-        drawKeyboard (g, area.removeFromTop (70.0f), true);
+        drawKeyboard (g, area.removeFromTop (70.0f));
         area.removeFromTop (3.0f);
 
         auto row1 = area.removeFromTop (27.0f);
@@ -619,8 +619,7 @@ private:
         g.drawText (value, textBounds, juce::Justification::centredRight);
     }
 
-    void drawKeyboard (juce::Graphics& g, juce::Rectangle<float> bounds,
-                       bool showReadoutValues)
+    void drawKeyboard (juce::Graphics& g, juce::Rectangle<float> bounds)
     {
         bounds = bounds.reduced (2.0f, 0.0f);
         g.setColour (background.withAlpha (0.58f));
@@ -661,7 +660,6 @@ private:
             lastNote = juce::jmin (127, (lastOctave + 1) * 12 - 1);
         }
         const auto octaveCount = juce::jmax (1, (lastNote - firstNote + 12) / 12);
-        auto readouts = bounds.removeFromTop (20.0f);
         auto keyboard = bounds;
         lastKeyboardBounds = keyboard;
         lastFirstNote = firstNote;
@@ -671,36 +669,6 @@ private:
 
         static constexpr auto polyChainCount = 1;
         const std::array<juce::Colour, 1> channelColours { green };
-
-        const auto drawReadout = [&] (juce::Rectangle<float> cell, juce::Colour accent,
-                                      const juce::String& label, const juce::String& value)
-        {
-            cell = cell.reduced (2.0f, 2.0f);
-            g.setColour (accent.withAlpha (0.13f));
-            g.fillRoundedRectangle (cell, 3.0f);
-            g.setColour (accent.withAlpha (0.76f));
-            g.drawRoundedRectangle (cell, 3.0f, 0.9f);
-            auto textArea = cell.reduced (5.0f, 0.0f);
-            g.setFont (juce::FontOptions { 8.0f, juce::Font::bold });
-            g.drawText (label, textArea, juce::Justification::centredLeft);
-            if (showReadoutValues)
-            {
-                g.setColour (text);
-                g.setFont (juce::FontOptions { 9.5f, juce::Font::bold });
-                g.drawText (value, textArea, juce::Justification::centredRight);
-            }
-        };
-
-        const auto voicingWidth = readouts.getWidth() * 46.0f / 100.0f;
-        const auto inversionWidth = readouts.getWidth() * 39.0f / 100.0f;
-        drawReadout (readouts.removeFromLeft (voicingWidth), green,
-                     "VOICING", controls.voicing);
-        drawReadout (readouts.removeFromLeft (inversionWidth), cyan,
-                     "INVERSION", controls.inversion);
-        drawReadout (readouts, orange, "REGISTER",
-                     controls.registerOctaves > 0
-                         ? "+" + juce::String (controls.registerOctaves)
-                         : juce::String (controls.registerOctaves));
 
         const auto whiteWidth = keyboard.getWidth() / static_cast<float> (octaveCount * 7);
         const auto blackWidth = whiteWidth * 0.58f;

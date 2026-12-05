@@ -184,6 +184,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (padStrum, "Pad / Strum");
     layoutDebugOverlay.addTarget (padStrumDivision, "Pad / Strum Division");
     layoutDebugOverlay.addTarget (padGroup, "Pad / Group");
+    layoutDebugOverlay.addTarget (padVoiceLeading, "Pad / Voice Leading");
     layoutDebugOverlay.addTarget (padInversionMode, "Pad / Inversion");
     layoutDebugOverlay.addTarget (padQuantize, "Pad / Quantize");
     layoutDebugOverlay.addTarget (padVoicingLabel, "Pad / Voicing Label");
@@ -400,7 +401,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     configureDroneLabel (droneSourceLabel, "SOURCE");
     configureDroneLabel (droneDivisionLabel, "DIV");
     configureDroneLabel (droneChannelLabel, "MIDI CH");
-    for (auto* toggle : { &padOn, &padStrum, &padGroup }) toggle->setClickingTogglesState (true);
+    for (auto* toggle : { &padOn, &padStrum, &padGroup, &padVoiceLeading })
+        toggle->setClickingTogglesState (true);
     padVelocity.setSliderStyle (juce::Slider::IncDecButtons);
     padVelocity.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 38, 22);
     padStrumDivision.addItemList ({ "1nd","1n","1nt","2nd","2n","2nt","4nd","4n","4nt","8nd","8n","8nt","16nd","16n","16nt","32nd","32n","32nt","64nd","64n","128n" }, 1);
@@ -417,9 +419,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         menu->setColour (juce::ComboBox::textColourId, ndlr::ui::green);
         menu->setColour (juce::ComboBox::arrowColourId, ndlr::ui::green);
     }
-    for (auto* c : std::array<juce::Component*, 10> {
+    for (auto* c : std::array<juce::Component*, 11> {
              &padOn, &padVoicing, &padInversionMode, &padRegister, &padVelocity,
-             &padStrum, &padStrumDivision, &padGroup, &padChannel, &padQuantize })
+             &padStrum, &padStrumDivision, &padGroup, &padChannel, &padQuantize,
+             &padVoiceLeading })
         pad.addAndMakeVisible (*c);
     padVoicingMiniView.setEmbeddedMode (true);
     padVoicingMiniView.setInterceptsMouseClicks (false, false);
@@ -1341,11 +1344,11 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
              &motif2RegisterButtons[4],
              &motif2Humanize, &motif2Accent })
         colourEditable (*component, ndlr::ui::orange);
-    for (auto* component : std::array<juce::Component*, 23> {
+    for (auto* component : std::array<juce::Component*, 24> {
              &transportPlay, &transportTempo, &transportClockSource, &transportClockOut,
              &layoutDebugButton, &harmonyScale, &harmonyType,
              &harmonyKeyMidiChannel, &harmonyDegreeMidiChannel,
-             &padOn, &padStrum, &padGroup, &padVoicing, &padInversionMode, &padRegister,
+             &padOn, &padStrum, &padGroup, &padVoiceLeading, &padVoicing, &padInversionMode, &padRegister,
              &padVelocity, &padStrumDivision, &padChannel, &padQuantize,
              &droneOn, &dronePosition, &droneType, &droneDivision })
         colourEditable (*component, ndlr::ui::green);
@@ -1420,7 +1423,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     dronePatternLengthAttachment = std::make_unique<SliderAttachment> (parameters, "drone.patternLength", dronePatternLength);
     droneVelocityAttachment = std::make_unique<SliderAttachment> (parameters, "drone.velocity", droneVelocity);
     droneChannelAttachment = std::make_unique<ComboAttachment> (parameters, "drone.channel", droneChannel);
-    padOnAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.on",padOn); padStrumAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.strum",padStrum); padGroupAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.group",padGroup);
+    padOnAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.on",padOn); padStrumAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.strum",padStrum); padGroupAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.group",padGroup); padVoiceLeadingAttachment=std::make_unique<ButtonAttachment>(parameters,"pad.voiceLeading",padVoiceLeading);
     padVoicingAttachment=std::make_unique<ComboAttachment>(parameters,"pad.voicing",padVoicing); padInversionModeAttachment=std::make_unique<ComboAttachment>(parameters,"pad.inversionMode",padInversionMode); padRegisterAttachment=std::make_unique<ComboAttachment>(parameters,"pad.register",padRegister); padVelocityAttachment=std::make_unique<SliderAttachment>(parameters,"pad.velocity",padVelocity);
     padDivisionAttachment=std::make_unique<ComboAttachment>(parameters,"pad.strumDivision",padStrumDivision); padChannelAttachment=std::make_unique<ComboAttachment>(parameters,"pad.channel",padChannel); padQuantizeAttachment=std::make_unique<ComboAttachment>(parameters,"pad.quantize",padQuantize);
     for(auto i=0;i<3;++i){const auto p="mod.lfo"+juce::String(i+1)+"."; const auto n=static_cast<size_t>(i); modLfoShapeAttachment[n]=std::make_unique<ComboAttachment>(parameters,p+"shape",modLfoShape[n]); modLfoDivisionAttachment[n]=std::make_unique<ComboAttachment>(parameters,p+"division",modLfoDivision[n]); modLfoSyncAttachment[n]=std::make_unique<ButtonAttachment>(parameters,p+"sync",modLfoSync[n]); modLfoRetriggerAttachment[n]=std::make_unique<ButtonAttachment>(parameters,p+"retrigger",modLfoRetrigger[n]); modLfoRateAttachment[n]=std::make_unique<SliderAttachment>(parameters,p+"rate",modLfoRate[n]); modLfoProbabilityAttachment[n]=std::make_unique<SliderAttachment>(parameters,p+"probability",modLfoProbability[n]); modLfoPulseWidthAttachment[n]=std::make_unique<SliderAttachment>(parameters,p+"pulseWidth",modLfoPulseWidth[n]); modLfoLengthAttachment[n]=std::make_unique<SliderAttachment>(parameters,p+"length",modLfoLength[n]); modLfoPhaseAttachment[n]=std::make_unique<SliderAttachment>(parameters,p+"phase",modLfoPhase[n]); modLfoAmplitudeSourceAttachment[n]=std::make_unique<ComboAttachment>(parameters,p+"amplitudeSource",modLfoAmplitudeSource[n]); modLfoAmplitudeAttachment[n]=std::make_unique<SliderAttachment>(parameters,p+"amplitude",modLfoAmplitude[n]); modLfoAmplitudeCcNumberAttachment[n]=std::make_unique<ComboAttachment>(parameters,p+"amplitudeCcNumber",modLfoAmplitudeCcNumber[n]); modLfoAmplitudeCcChannelAttachment[n]=std::make_unique<ComboAttachment>(parameters,p+"amplitudeCcChannel",modLfoAmplitudeCcChannel[n]);}
@@ -1458,6 +1461,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateRhythmModeButtonsIfNeeded();
     migrateDronePatternGridIfNeeded();
     migratePadToCompactLayoutIfNeeded();
+    migratePadVoiceLeadingButtonIfNeeded();
     migratePatternEditorIntoGeneratorsIfNeeded();
     ensureGeneratorContainersAreVisible();
 
@@ -1778,8 +1782,32 @@ void NdlrAudioProcessorEditor::layoutPadControls()
                              static_cast<juce::Component*> (&padRegister),
                              static_cast<juce::Component*> (&padStrum),
                              static_cast<juce::Component*> (&padGroup),
+                             static_cast<juce::Component*> (&padVoiceLeading),
                              static_cast<juce::Component*> (&padInversionMode) })
         component->toFront (false);
+    placePadVoiceLeadingNextToOn();
+}
+
+void NdlrAudioProcessorEditor::placePadVoiceLeadingNextToOn()
+{
+    // Voice Leading est une option de jeu : elle se place sur la ligne de ON,
+    // juste à droite, avec la même hauteur.
+    const auto on = padOn.getBounds();
+    padVoiceLeading.setBounds (on.getRight() + 8, on.getY(), 120, on.getHeight());
+}
+
+void NdlrAudioProcessorEditor::migratePadVoiceLeadingButtonIfNeeded()
+{
+    // Ajoute une seule fois le bouton Voice Leading à un layout sauvegardé
+    // qui ne le connaît pas encore, sans déplacer les autres contrôles.
+    constexpr auto migrationProperty = "padVoiceLeadingButtonVersion";
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
+        return;
+
+    placePadVoiceLeadingNextToOn();
+    state.setProperty (migrationProperty, 1, nullptr);
+    layoutDebugOverlay.saveLayout (state);
 }
 
 void NdlrAudioProcessorEditor::resized()
@@ -3093,7 +3121,15 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
                                      rawInt ("pad.inversionMode"));
     previewPad.registerOctaves = modValue (ndlr::modulation::padRegister,
                                            rawInt ("pad.register")) - 2;
-    auto preview = NdlrEngine::calculatePadVoicing (previewHarmony, previewPad);
+    previewPad.voiceLeading = padVoiceLeading.getToggleState();
+    // Avec Voice Leading, l'aperçu suit la même règle que le moteur : il part
+    // des notes affichées précédemment pour choisir l'inversion la plus proche.
+    auto preview = previewPad.voiceLeading && padPreviewNoteCount > 0
+        ? NdlrEngine::calculateVoiceLedPadVoicing (previewHarmony, previewPad,
+                                                   padPreviewNotes, padPreviewNoteCount)
+        : NdlrEngine::calculatePadVoicing (previewHarmony, previewPad);
+    padPreviewNotes = preview.notes;
+    padPreviewNoteCount = preview.noteCount;
     static const std::array<juce::String, 12> keyNames {
         "C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"
     };

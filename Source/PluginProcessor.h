@@ -204,6 +204,7 @@ private:
     std::atomic<float>* padStrumDivision = nullptr;
     std::atomic<float>* padGroup = nullptr;
     std::atomic<float>* padInversionMode = nullptr;
+    std::atomic<float>* padVoiceLeading = nullptr;
     std::atomic<float>* padQuantize = nullptr;
     std::atomic<float>* perlinOn = nullptr;
     std::atomic<float>* perlinM1 = nullptr;
