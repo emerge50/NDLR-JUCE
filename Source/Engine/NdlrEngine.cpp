@@ -760,7 +760,7 @@ void NdlrEngine::processMotif (MotifRuntimeState& runtime,
         runtime.patternStep.store (-1);
         runtime.rhythmStep.store (-1);
         runtime.noteCounter = 0;
-        runtime.lastRhythmBoundary = -1;
+        runtime.lastBoundaryPpq = -1.0;
         runtime.pendingRatchets = 0;
         runtime.scheduledNoteOff = false;
         return;
@@ -793,6 +793,21 @@ void NdlrEngine::processMotif (MotifRuntimeState& runtime,
     const auto samplesPerQuarter = sampleRate * 60.0 / currentTempo;
     const auto endPpq = currentPpq + static_cast<double> (numSamples) / samplesPerQuarter;
     auto boundaryNumber = static_cast<int64_t> (std::ceil (currentPpq / stepPpq - 1.0e-9));
+
+    // Quand un pas tombe pile sur la frontière entre deux blocs audio, un
+    // arrondi peut le faire réapparaître au début du bloc suivant. Il a déjà
+    // été joué : on le saute. Seul un vrai retour en arrière du transport
+    // (boucle du DAW, relocalisation) relance le motif à son premier pas.
+    if (runtime.lastBoundaryPpq >= 0.0)
+    {
+        const auto jitterPpq = 2.0 / samplesPerQuarter; // deux échantillons
+        if (currentPpq < runtime.lastBoundaryPpq - jitterPpq)
+            runtime.noteCounter = 0;
+        else
+            while (static_cast<double> (boundaryNumber) * stepPpq
+                   <= runtime.lastBoundaryPpq + 1.0e-9)
+                ++boundaryNumber;
+    }
 
     if (runtime.scheduledNoteOff && runtime.scheduledNoteOffPpq < endPpq - 1.0e-12)
     {
@@ -868,9 +883,7 @@ void NdlrEngine::processMotif (MotifRuntimeState& runtime,
         const auto sampleOffset = juce::jlimit (
             0, juce::jmax (0, numSamples - 1),
             juce::roundToInt ((boundaryPpq - currentPpq) * samplesPerQuarter));
-        if (runtime.lastRhythmBoundary >= 0 && boundaryNumber <= runtime.lastRhythmBoundary)
-            runtime.noteCounter = 0;
-        runtime.lastRhythmBoundary = boundaryNumber;
+        runtime.lastBoundaryPpq = boundaryPpq;
 
         const auto rhythmStep = static_cast<int> (
             ndlr::timing::positiveModulo (boundaryNumber, static_cast<int64_t> (rhythmLength)));

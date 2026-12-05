@@ -187,6 +187,61 @@ void testMotifLengthsResynchroniseDuringPlayback()
             "resynchronising must not copy one motif length into the other");
 }
 
+void testMotifDoesNotRestartOnBlockBoundaryRounding()
+{
+    // 48 kHz, blocs de 480 échantillons, 120 BPM : des pas tombent pile sur
+    // les frontières de blocs. Un arrondi relançait alors le motif au pas 0,
+    // qui finissait par tourner sur 5 ou 6 pas au bout de quelques mesures.
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto motif1 = enabledMotif();
+    motif1.length = 7;
+    const NdlrEngine::TransportSettings internalTransport { true, 120.0 };
+    const juce::AudioPlayHead::PositionInfo noHost;
+    constexpr auto blockSize = 480;
+    constexpr auto bars = 64;
+    const auto blocks = static_cast<int> (48000.0 * 2.0 * bars / blockSize); // 2 s par mesure
+    auto previousStep = -1;
+    auto unexpectedJumps = 0;
+    auto noteOns = 0;
+    for (auto block = 0; block < blocks; ++block)
+    {
+        juce::MidiBuffer midi;
+        engine.process (midi, blockSize, noHost, false, internalTransport,
+                        {}, motif1, {}, {}, {});
+        for (const auto metadata : midi)
+            noteOns += metadata.getMessage().isNoteOn() ? 1 : 0;
+        const auto step = engine.getMotif1Step();
+        if (previousStep >= 0 && step != previousStep && step != (previousStep + 1) % 7)
+            ++unexpectedJumps;
+        if (step >= 0)
+            previousStep = step;
+    }
+    expect (unexpectedJumps == 0,
+            "a motif must never restart because a step falls on a block boundary");
+    const auto totalPpq = static_cast<double> (blocks) * blockSize * 120.0 / (60.0 * 48000.0);
+    const auto expectedSteps = totalPpq * NdlrEngine::ppqn
+                             / NdlrEngine::divisionTicksForTests (motif1.divisionIndex);
+    expect (std::abs (static_cast<double> (noteOns) - expectedSteps) <= 1.0,
+            "a step on a block boundary must sound exactly once");
+
+    // Un vrai retour en arrière du transport (boucle du DAW) relance le motif.
+    NdlrEngine looping;
+    looping.prepare (48000.0);
+    auto ppq = 0.0;
+    for (auto block = 0; block < 1000 && (block < 300 || looping.getMotif1Step() <= 0); ++block)
+    {
+        juce::MidiBuffer midi;
+        looping.process (midi, blockSize, hostPosition (ppq), true, {}, {}, motif1, {}, {}, {});
+        ppq += blockSize * 120.0 / (60.0 * 48000.0);
+    }
+    expect (looping.getMotif1Step() > 0, "the loop test must start mid-pattern");
+    juce::MidiBuffer midi;
+    looping.process (midi, blockSize, hostPosition (0.0), true, {}, {}, motif1, {}, {}, {});
+    expect (looping.getMotif1Step() == 0,
+            "jumping back in the host timeline must restart the motif at its first step");
+}
+
 void testPatternStepGatesControlNoteLengths()
 {
     NdlrEngine engine;
@@ -1461,6 +1516,7 @@ int main()
     testStoppedExternalPositionIsAuthoritative();
     testTransportCounterMatchesNdlrMax();
     testMotifLengthsResynchroniseDuringPlayback();
+    testMotifDoesNotRestartOnBlockBoundaryRounding();
     testPatternStepGatesControlNoteLengths();
     testDronePositionMatchesDisplayedRegister();
     testDroneTriggersAreSampleAccurate();
