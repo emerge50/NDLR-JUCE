@@ -1097,10 +1097,6 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
     static constexpr Formula formula2 {{ 0, 1, x, x, x, x, x }};
     static constexpr Formula sixthsAndSevenths {{ 0, 2, 4, 5, 6, x, x }};
     static constexpr std::array<int, 7> colourToLegacyType { 0, 1, 7, 12, 13, 3, 4 };
-    static constexpr std::array<std::array<int, 5>, 2> chromaticColourIntervals {{
-        {{ 0, 3, 7, 10, 14 }},
-        {{ 0, 5, 7, 10, 14 }}
-    }};
 
     const auto& scale = ndlr::harmony::scales[static_cast<size_t> (
         juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
@@ -1109,15 +1105,28 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
         0, static_cast<int> (ndlr::harmony::colourNames.size()) - 1,
         harmony.chordType);
 
+    const auto& chromatic = ndlr::harmony::chromaticColourIntervals[static_cast<size_t> (colour)];
+
     std::array<bool, 12> chordClasses {};
-    if (colour >= 7)
+    if (ndlr::harmony::isDominantColour (colour))
+    {
+        const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
+        const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
+        const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
+        for (const auto interval : ndlr::harmony::dominantColourIntervals (
+                 scale, keyClass, degree, colour == ndlr::harmony::colour13ths))
+            if (interval >= 0)
+                chordClasses[static_cast<size_t> ((rootClass + interval) % 12)] = true;
+    }
+    else if (chromatic[0] >= 0)
     {
         const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
         const auto root = 60
             + keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))]
             + scale.intervals[static_cast<size_t> (degree)];
-        for (const auto interval : chromaticColourIntervals[static_cast<size_t> (colour - 7)])
-            chordClasses[static_cast<size_t> ((root + interval) % 12)] = true;
+        for (const auto interval : chromatic)
+            if (interval >= 0)
+                chordClasses[static_cast<size_t> ((root + interval) % 12)] = true;
     }
     else
     {
@@ -1224,11 +1233,20 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
         upperExtensionClasses[static_cast<size_t> (
             (keyClass + scale.intervals[static_cast<size_t> (scaleIndex)]) % 12)] = true;
     };
-    if (colour >= 2 && colour <= 4)
+    if (colour == 2 || colour == 3)
     {
         markScaleExtension (1); // 9th
-        if (colour >= 3) markScaleExtension (3); // 11th
-        if (colour >= 4) markScaleExtension (5); // 13th
+        if (colour == 3) markScaleExtension (3); // 11th
+    }
+    else if (colour == colour13ths)
+    {
+        // 13ths : 9e et 13e (éventuellement altérées par la gamme) au-dessus
+        // de l'accord de base 1-3-5-b7.
+        const auto intervals = dominantColourIntervals (scale, keyClass, degree, true);
+        for (const auto index : { 4, 5 })
+            if (intervals[static_cast<size_t> (index)] >= 0)
+                upperExtensionClasses[static_cast<size_t> (
+                    (rootClass + intervals[static_cast<size_t> (index)]) % 12)] = true;
     }
     else if (colour == 7)
         upperExtensionClasses[static_cast<size_t> ((rootClass + 2) % 12)] = true;
@@ -1513,6 +1531,135 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
     result.centreNote = voicedCount > 0
         ? voiced[static_cast<size_t> (voicedCount / 2)] : result.targetNote;
     return result;
+}
+
+juce::String NdlrEngine::chordName (const HarmonySettings& harmony)
+{
+    MotifSettings lookup;
+    lookup.patternType = 0;
+    lookup.position = 2;
+    std::array<bool, 12> classes {};
+    for (auto voice = 1; voice <= 7; ++voice)
+        classes[static_cast<size_t> (getMidiNote (harmony, lookup, voice) % 12)] = true;
+
+    static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
+    const auto& scale = ndlr::harmony::scales[static_cast<size_t> (juce::jlimit (
+        0, static_cast<int> (ndlr::harmony::scales.size()) - 1, harmony.scale))];
+    const auto key = juce::jlimit (0, 11, harmony.root);
+    const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
+    const auto rootClass = (keyMidi[static_cast<size_t> (key)]
+                            + scale.intervals[static_cast<size_t> (degree)]) % 12;
+
+    // Dièses ou bémols : on garde l'orthographe où les notes de la gamme
+    // utilisent le moins de fois la même lettre (C Lydian : F#, pas Gb ;
+    // C mineur : Eb, pas D#). À égalité, les tonalités G à B prennent des dièses.
+    static const std::array<const char*, 12> sharpNames {
+        "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
+    static const std::array<const char*, 12> flatNames {
+        "C", "Db", "D", "Eb", "E", "F", "Gb", "G", "Ab", "A", "Bb", "B" };
+    const auto repeatedLetters = [&] (const std::array<const char*, 12>& spelling)
+    {
+        std::array<int, 7> letters {};
+        auto repeats = 0;
+        for (auto i = 0; i < scale.length; ++i)
+        {
+            const auto pitch = (keyMidi[static_cast<size_t> (key)]
+                                + scale.intervals[static_cast<size_t> (i)]) % 12;
+            const auto letter = (spelling[static_cast<size_t> (pitch)][0] - 'A' + 7) % 7;
+            if (letters[static_cast<size_t> (letter)]++ > 0)
+                ++repeats;
+        }
+        return repeats;
+    };
+    const auto sharpRepeats = repeatedLetters (sharpNames);
+    const auto flatRepeats = repeatedLetters (flatNames);
+    const auto useSharps = sharpRepeats != flatRepeats ? sharpRepeats < flatRepeats
+                                                       : (key >= 1 && key <= 5);
+    const auto& names = useSharps ? sharpNames : flatNames;
+
+    const auto has = [&] (int interval)
+    { return classes[static_cast<size_t> ((rootClass + interval) % 12)]; };
+
+    const auto majorThird = has (4);
+    const auto minorThird = has (3) && ! majorThird;
+    const auto perfectFifth = has (7);
+    const auto flatFifth = has (6) && ! perfectFifth;
+    const auto sharpFifth = has (8) && ! perfectFifth;
+    const auto majorSeventh = has (11);
+    const auto minorSeventh = has (10);
+    const auto diminishedSeventh = minorThird && flatFifth && has (9)
+                                   && ! majorSeventh && ! minorSeventh;
+    const auto hasSeventh = majorSeventh || minorSeventh;
+
+    juce::String name = names[static_cast<size_t> (rootClass)];
+    auto count = 0;
+    for (const auto present : classes)
+        count += present ? 1 : 0;
+    if (count <= 2)
+    {
+        // Gammes « Tonic » : simple dyade.
+        for (auto interval = 1; interval < 12; ++interval)
+            if (has (interval))
+                return name + " + " + names[static_cast<size_t> ((rootClass + interval) % 12)];
+        return name;
+    }
+
+    const auto ninth = has (2) && (majorThird || minorThird || has (5));
+    const auto eleventh = has (5) && (majorThird || minorThird);
+    const auto thirteenth = has (9) && hasSeventh;
+
+    // Extension la plus haute présente au-dessus de la septième.
+    const auto extension = thirteenth ? juce::String ("13")
+                         : eleventh && hasSeventh ? juce::String ("11")
+                         : ninth && hasSeventh ? juce::String ("9")
+                         : juce::String ("7");
+
+    if (! majorThird && ! minorThird)
+    {
+        const auto sus = has (5) ? juce::String ("sus4") : has (2) ? juce::String ("sus2")
+                                                                   : juce::String();
+        if (minorSeventh)
+            name << (ninth && has (5) ? "9" : "7") << sus;
+        else if (majorSeventh)
+            name << "maj7" << sus;
+        else
+            name << sus;
+        return name;
+    }
+
+    if (minorThird)
+    {
+        if (diminishedSeventh) return name + "dim7";
+        if (flatFifth && minorSeventh) return name + "m" + extension + "b5";
+        if (flatFifth && ! hasSeventh) name << "dim";
+        else name << "m";
+        if (majorSeventh) name << "(maj" << extension << ")";
+        else if (minorSeventh) name << extension;
+        else if (has (9)) name << "6";
+    }
+    else
+    {
+        if (sharpFifth && ! hasSeventh) name << "aug";
+        if (majorSeventh) name << "maj" << extension;
+        else if (minorSeventh) name << extension;
+        else if (has (9)) name << "6";
+        if (flatFifth) name << "(b5)";
+        if (sharpFifth && hasSeventh) name << "(#5)";
+    }
+    if (! hasSeventh)
+    {
+        if (ninth) name << "add9";
+        if (eleventh) name << "add11";
+    }
+    else
+    {
+        // Extensions altérées présentes dans l'accord.
+        if (has (1)) name << "(b9)";
+        if (has (3) && majorThird) name << "(#9)";
+        if (has (6) && perfectFifth) name << "(#11)";
+        if (has (8) && perfectFifth) name << "(b13)";
+    }
+    return name;
 }
 
 NdlrEngine::PadVoicing NdlrEngine::calculateVoiceLedPadVoicing (

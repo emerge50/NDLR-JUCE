@@ -115,6 +115,9 @@ public:
 
     [[nodiscard]] static PadVoicing calculatePadVoicing (
         const HarmonySettings&, const PadSettings&) noexcept;
+    // Nom usuel de l'accord réellement joué (Cmaj7, Cm7, C7, Bm7b5, C13...).
+    // Alloue une chaîne : à n'utiliser que hors du thread audio.
+    [[nodiscard]] static juce::String chordName (const HarmonySettings&);
     [[nodiscard]] static PadVoicing calculateVoiceLedPadVoicing (
         const HarmonySettings&, const PadSettings&,
         const std::array<int, 22>& previousNotes, int previousNoteCount) noexcept;
