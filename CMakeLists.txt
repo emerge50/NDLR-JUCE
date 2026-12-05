@@ -50,18 +50,18 @@ juce_add_binary_data(NDLRDefaultLayout
         Resources/SpaceAge.ttf
 )
 
-# Layout Mode stores its latest geometry in the Standalone state and in a
-# small cache file. Merge it before BinaryData is generated so a regular build
-# always embeds the most recently edited layout.
+# ndlr-state is the versioned, authoritative layout used by every regular
+# build. Layout Mode still stores a local cache, but importing that cache into
+# ndlr-state must be an explicit action so builds stay identical across Macs.
 find_package(Python3 COMPONENTS Interpreter QUIET)
 if(Python3_Interpreter_FOUND)
     add_custom_target(NDLRSyncLayout
         COMMAND "${Python3_EXECUTABLE}"
                 "${CMAKE_CURRENT_SOURCE_DIR}/Tools/sync_layout_state.py"
                 --state "${CMAKE_CURRENT_SOURCE_DIR}/ndlr-state"
+        COMMENT "Importing the local NDLR layout into the versioned ndlr-state"
         VERBATIM
     )
-    add_dependencies(NDLRDefaultLayout NDLRSyncLayout)
 endif()
 
 target_sources(NDLR PRIVATE
@@ -75,6 +75,7 @@ target_sources(NDLR PRIVATE
     Source/UI/RhythmWheel.cpp
     Source/UI/RhythmWheel.h
     Source/UI/PatternDisplay.h
+    Source/UI/DronePatternGrid.h
     Source/UI/PadVoicingPreview.h
     Source/UI/LayoutDebugOverlay.cpp
     Source/UI/LayoutDebugOverlay.h
@@ -82,6 +83,10 @@ target_sources(NDLR PRIVATE
     Source/UI/PerlinDisplay.h
     Source/Engine/NdlrEngine.cpp
     Source/Engine/NdlrEngine.h
+    Source/Engine/DronePattern.h
+    Source/Engine/MidiClockTransport.cpp
+    Source/Engine/MidiClockTransport.h
+    Source/Engine/HarmonyData.h
     Source/Engine/RhythmUtilities.h
     Source/Engine/TimingUtilities.h
     Source/Engine/PerlinNoise.h
@@ -110,6 +115,9 @@ if(BUILD_TESTING)
         Tests/NdlrTests.cpp
         Source/Engine/NdlrEngine.cpp
         Source/Engine/NdlrEngine.h
+        Source/Engine/MidiClockTransport.cpp
+        Source/Engine/MidiClockTransport.h
+        Source/Engine/HarmonyData.h
         Source/Engine/RhythmUtilities.h
         Source/Engine/TimingUtilities.h
     )

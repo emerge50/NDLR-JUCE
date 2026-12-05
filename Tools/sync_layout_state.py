@@ -53,6 +53,11 @@ def extract_layout(xml_text: str) -> str:
     layout = root if root.tag == "UILayout" else root.find("UILayout")
     if layout is None:
         raise ValueError("the state does not contain a UILayout")
+    for element in layout.iter():
+        if element.text is not None and not element.text.strip():
+            element.text = None
+        if element.tail is not None and not element.tail.strip():
+            element.tail = None
     return ET.tostring(layout, encoding="unicode", short_empty_elements=True)
 
 
@@ -92,11 +97,23 @@ def main() -> int:
     state_xml = decode_state_xml(state_data)
     embedded_layout = extract_layout(state_xml)
 
-    candidates = [
-        (path, description)
-        for path, description in default_candidates()
-        if path.is_file() and path.stat().st_mtime > state_file.stat().st_mtime
-    ]
+    available = default_candidates()
+    layout_cache = available[0]
+    standalone_state = available[1]
+    # current-layout.xml is written only after an explicit Layout Mode edit.
+    # NDLR.settings, however, receives a new timestamp whenever Standalone
+    # closes, even if its layout is stale. Once the explicit cache exists it
+    # is therefore the sole authority for future layout imports.
+    if layout_cache[0].is_file():
+        # The explicit cache is authoritative regardless of timestamps. Git
+        # checkout/commit operations can make ndlr-state look newer without
+        # containing the user's latest layout.
+        candidates = [layout_cache]
+    elif (standalone_state[0].is_file()
+          and standalone_state[0].stat().st_mtime > state_file.stat().st_mtime):
+        candidates = [standalone_state]
+    else:
+        candidates = []
     if not candidates:
         print("NDLR layout: embedded state is already the newest source")
         return 0

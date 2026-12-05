@@ -3,20 +3,69 @@
 
 namespace ndlr::ui
 {
-class PatternDisplay final : public juce::Component
+class PatternDisplay final : public juce::Component, public juce::SettableTooltipClient
 {
 public:
     std::function<void (int step, int value)> onStepChanged;
+    std::function<void (int step, int gate)> onGateChanged;
     void setAccentColour (juce::Colour colour) { accentColour = colour; repaint(); }
-
-    void setPattern (std::array<int, 16> values, int length, int maximum, int playhead)
+    void setGates (std::array<int, 16> gates)
     {
-        pattern = values; activeLength = juce::jlimit (1, 16, length);
+        if (patternGates == gates) return;
+        patternGates = gates;
+        repaint();
+    }
+
+    void setPattern (std::array<int, 16> values, std::array<int, 16> gates,
+                     int length, int maximum, int playhead)
+    {
+        pattern = values; patternGates = gates; activeLength = juce::jlimit (1, 16, length);
         maxValue = juce::jmax (1, maximum); currentStep = playhead; repaint();
     }
 
-    void mouseDown (const juce::MouseEvent& event) override { editFromPointer (event.position); }
-    void mouseDrag (const juce::MouseEvent& event) override { editFromPointer (event.position); }
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        editedStep = stepFromPointer (event.position);
+        dragStart = event.position;
+        editMode = event.mods.isShiftDown() || isNearGateHandle (event.position, editedStep)
+                 ? EditMode::gate : EditMode::none;
+        if (editMode == EditMode::gate)
+            editFromPointer (event.position);
+    }
+    void mouseDrag (const juce::MouseEvent& event) override
+    {
+        if (editMode == EditMode::none)
+        {
+            const auto delta = event.position - dragStart;
+            if (juce::jmax (std::abs (delta.x), std::abs (delta.y)) < 3.0f)
+                return;
+            editMode = std::abs (delta.x) > std::abs (delta.y)
+                     ? EditMode::gate : EditMode::value;
+        }
+        editFromPointer (event.position);
+    }
+    void mouseUp (const juce::MouseEvent& event) override
+    {
+        if (editMode == EditMode::none)
+        {
+            editMode = EditMode::value;
+            editFromPointer (event.position);
+        }
+        editMode = EditMode::none;
+        editedStep = -1;
+    }
+    void mouseMove (const juce::MouseEvent& event) override
+    {
+        const auto step = stepFromPointer (event.position);
+        const auto overGate = isNearGateHandle (event.position, step);
+        setMouseCursor (overGate ? juce::MouseCursor::LeftRightResizeCursor
+                                : juce::MouseCursor::UpDownResizeCursor);
+        setTooltip (overGate
+            ? "Gate step " + juce::String (step + 1) + ": "
+                + juce::String (patternGates[static_cast<size_t> (step)]) + "/127"
+            : "Pattern step " + juce::String (step + 1)
+                + ": vertical = note, horizontal = gate");
+    }
 
     void paint (juce::Graphics& g) override
     {
@@ -61,14 +110,27 @@ public:
             // deux fois la hauteur, sans redimensionner les autres barres.
             const auto normalised = static_cast<float> (value) / static_cast<float> (maxValue);
             const auto height = usableHeight * normalised;
-            auto bar = juce::Rectangle<float> { area.getX() + static_cast<float> (i) * width + 2.0f,
-                                                baseline - height, width - 4.0f, height };
+            const auto cellX = area.getX() + static_cast<float> (i) * width + 2.0f;
+            const auto maximumBarWidth = juce::jmax (1.0f, width - 4.0f);
+            const auto gateWidth = maximumBarWidth
+                * static_cast<float> (juce::jlimit (5, 127, patternGates[static_cast<size_t> (i)]))
+                / 127.0f;
+            const auto fullBar = juce::Rectangle<float> {
+                cellX, baseline - height, maximumBarWidth, height };
+            const auto bar = fullBar.withWidth (juce::jmax (1.0f, gateWidth));
+            g.setColour (juce::Colour { 0xff527078 }.withAlpha (i >= activeLength ? 0.07f : 0.12f));
+            g.fillRect (fullBar);
             g.setColour (i >= activeLength ? juce::Colour { 0xff293238 }
                                            : i == currentStep ? juce::Colours::yellow : accentColour);
             g.fillRect (bar);
+            if (i < activeLength)
+            {
+                g.setColour ((i == currentStep ? juce::Colours::yellow : accentColour).brighter (0.35f));
+                g.fillRect (juce::Rectangle<float> { bar.getRight() - 1.5f, bar.getY(), 1.5f, bar.getHeight() });
+            }
             g.setColour (i < activeLength ? accentColour : juce::Colour { 0xff526069 });
             g.setFont (juce::FontOptions { 10.0f });
-            g.drawText (juce::String (value), juce::Rectangle<float> { bar.getX(), baseline, bar.getWidth(), 14.0f },
+            g.drawText (juce::String (value), juce::Rectangle<float> { cellX, baseline, maximumBarWidth, 14.0f },
                         juce::Justification::centred);
         }
         g.setColour (juce::Colour { 0xff17443e });
@@ -76,12 +138,48 @@ public:
     }
 
 private:
+    enum class EditMode { none, value, gate };
+
+    [[nodiscard]] int stepFromPointer (juce::Point<float> point) const
+    {
+        const auto area = getPlotArea();
+        const auto width = area.getWidth() / 16.0f;
+        return juce::jlimit (0, activeLength - 1,
+            static_cast<int> ((point.x - area.getX()) / width));
+    }
+
+    [[nodiscard]] bool isNearGateHandle (juce::Point<float> point, int step) const
+    {
+        const auto area = getPlotArea();
+        const auto width = area.getWidth() / 16.0f;
+        const auto maximumBarWidth = juce::jmax (1.0f, width - 4.0f);
+        const auto right = area.getX() + static_cast<float> (step) * width + 2.0f
+            + maximumBarWidth
+                * static_cast<float> (juce::jlimit (5, 127, patternGates[static_cast<size_t> (step)]))
+                / 127.0f;
+        return std::abs (point.x - right) <= 6.0f;
+    }
+
     void editFromPointer (juce::Point<float> point)
     {
         const auto area = getPlotArea();
         const auto width = area.getWidth() / 16.0f;
-        const auto step = juce::jlimit (0, activeLength - 1,
-            static_cast<int> ((point.x - area.getX()) / width));
+        const auto step = editMode == EditMode::gate && editedStep >= 0
+                        ? editedStep : stepFromPointer (point);
+        if (editMode == EditMode::gate)
+        {
+            const auto cellX = area.getX() + static_cast<float> (step) * width + 2.0f;
+            const auto maximumBarWidth = juce::jmax (1.0f, width - 4.0f);
+            const auto normalised = juce::jlimit (0.0f, 1.0f,
+                (point.x - cellX) / maximumBarWidth);
+            const auto gate = juce::jlimit (5, 127,
+                juce::roundToInt (normalised * 127.0f));
+            if (patternGates[static_cast<size_t> (step)] == gate) return;
+            patternGates[static_cast<size_t> (step)] = gate;
+            if (onGateChanged) onGateChanged (step, gate);
+            repaint();
+            return;
+        }
         const auto baseline = area.getBottom();
         const auto usableHeight = area.getHeight() - 4.0f;
         const auto visualPosition = juce::jlimit (0.0f, 1.0f, (baseline - point.y) / usableHeight);
@@ -104,7 +202,16 @@ private:
     }
 
     std::array<int, 16> pattern {};
+    std::array<int, 16> patternGates = []
+    {
+        std::array<int, 16> values {};
+        values.fill (102);
+        return values;
+    }();
     int activeLength = 8, maxValue = 20, currentStep = -1;
+    int editedStep = -1;
+    juce::Point<float> dragStart;
+    EditMode editMode = EditMode::none;
     juce::Colour accentColour { 0xff00a6ff };
 };
 }

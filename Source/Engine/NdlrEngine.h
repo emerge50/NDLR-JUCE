@@ -31,9 +31,14 @@ public:
         bool customPattern = false;
         int customPatternSource = 0;
         std::array<int, 16> patternSteps {};
+        std::array<int, 16> patternGates = []
+        {
+            std::array<int, 16> values {};
+            values.fill (102);
+            return values;
+        }();
         int humanize = 0;
         int accent = 1;
-        int gate = 102;
     };
 
     struct HarmonySettings
@@ -50,8 +55,54 @@ public:
         bool internalPlaying = false;
         double internalTempo = 120.0;
     };
-    struct DroneSettings { bool enabled = false; int position = 1, type = 1, trigger = 8, velocity = 90, midiChannel = 2; };
-    struct PadSettings { bool enabled=false; int position=50, range=13, spread=4, velocity=100, midiChannel=1; bool strum=false; int strumDivision=16; bool group=false; int polyChain=1; int inversionMode=0; int quantize=0; };
+    struct DroneSettings
+    {
+        bool enabled = false;
+        int position = 1;
+        int type = 1;
+        int source = 1;
+        int divisionIndex = 7;
+        int patternLength = 16;
+        int velocity = 90;
+        int midiChannel = 2;
+        std::array<int, 16> patternState = []
+        {
+            std::array<int, 16> values {};
+            values.fill (2);
+            values[0] = 1;
+            return values;
+        }();
+        std::array<int, 16> patternVelocity = []
+        {
+            std::array<int, 16> values {};
+            values.fill (90);
+            return values;
+        }();
+        std::array<int, 16> patternGate = []
+        {
+            std::array<int, 16> values {};
+            values.fill (127);
+            return values;
+        }();
+        std::array<int, 16> patternExtension {};
+        std::array<int, 16> patternModifier {};
+    };
+    struct PadSettings
+    {
+        bool enabled = false;
+        int voicing = 0;
+        int inversion = 0;
+        int registerOctaves = 0;
+        int velocity = 100;
+        int midiChannel = 1;
+        bool strum = false;
+        int strumDivision = 16;
+        bool group = false;
+        int quantize = 0;
+        // Option de jeu : à chaque changement d'accord, choisit l'inversion
+        // et l'octave qui font le moins bouger les voix.
+        bool voiceLeading = false;
+    };
     struct PadVoicing
     {
         int targetNote = 64;
@@ -64,6 +115,9 @@ public:
 
     [[nodiscard]] static PadVoicing calculatePadVoicing (
         const HarmonySettings&, const PadSettings&) noexcept;
+    [[nodiscard]] static PadVoicing calculateVoiceLedPadVoicing (
+        const HarmonySettings&, const PadSettings&,
+        const std::array<int, 22>& previousNotes, int previousNoteCount) noexcept;
     [[nodiscard]] static std::array<int, 22> minimisePadVoiceMovement (
         const std::array<int, 22>& notes, int noteCount,
         const std::array<int, 22>& previousNotes, int previousNoteCount) noexcept;
@@ -85,12 +139,16 @@ public:
 
     [[nodiscard]] double getTempo() const noexcept { return tempo.load(); }
     [[nodiscard]] bool isTransportRunning() const noexcept { return transportRunning.load(); }
+    [[nodiscard]] int getTransportBar() const noexcept { return transportBar.load(); }
+    [[nodiscard]] int getTransportBeat() const noexcept { return transportBeat.load(); }
+    [[nodiscard]] int getTransportSixteenth() const noexcept { return transportSixteenth.load(); }
     [[nodiscard]] int getMotif1Step() const noexcept { return motif1Runtime.patternStep.load(); }
     [[nodiscard]] int getMotif1Length() const noexcept { return motif1Runtime.patternLength.load(); }
     [[nodiscard]] int getMotif1RhythmStep() const noexcept { return motif1Runtime.rhythmStep.load(); }
     [[nodiscard]] int getMotif2Step() const noexcept { return motif2Runtime.patternStep.load(); }
     [[nodiscard]] int getMotif2Length() const noexcept { return motif2Runtime.patternLength.load(); }
     [[nodiscard]] int getMotif2RhythmStep() const noexcept { return motif2Runtime.rhythmStep.load(); }
+    [[nodiscard]] int getDronePatternStep() const noexcept { return dronePatternStep.load(); }
     [[nodiscard]] static int motifPatternValue (int pattern, int step) noexcept
     { return getPatternValue (pattern, step); }
     [[nodiscard]] static int motifMidiNote (const HarmonySettings& harmony,
@@ -118,10 +176,14 @@ private:
         std::atomic<int> rhythmStep { -1 };
         int64_t noteCounter = 0;
         int64_t lastRhythmBoundary = -1;
+        int lastPatternLength = -1;
+        int lastRhythmLength = -1;
+        uint32_t humanizeRandomState = 1;
         int pendingRatchets = 0;
         int ratchetNote = 60;
         int ratchetChannel = 1;
         int ratchetVelocity = 100;
+        int ratchetGate = 102;
         int ratchetTotal = 1;
         int ratchetHit = 1;
         double nextRatchetPpq = 0.0;
@@ -132,12 +194,14 @@ private:
         int scheduledNote = 60;
         int scheduledChannel = 1;
 
-        void reset() noexcept
+        void reset (uint32_t humanizeSeed) noexcept
         {
             noteIsActive = false; activeNote = 60; activeChannel = 1;
             patternStep.store (-1); patternLength.store (8); rhythmStep.store (-1);
             noteCounter = 0; lastRhythmBoundary = -1; pendingRatchets = 0;
-            ratchetNote = 60; ratchetChannel = 1; ratchetVelocity = 100;
+            lastPatternLength = -1; lastRhythmLength = -1;
+            humanizeRandomState = humanizeSeed != 0 ? humanizeSeed : 1;
+            ratchetNote = 60; ratchetChannel = 1; ratchetVelocity = 100; ratchetGate = 102;
             ratchetTotal = 1; ratchetHit = 1; nextRatchetPpq = 0.0;
             ratchetIntervalPpq = 0.0; ratchetTieAfter = false;
             scheduledNoteOff = false; scheduledNoteOffPpq = 0.0;
@@ -160,15 +224,46 @@ private:
     double sampleRate = 44100.0;
     std::atomic<double> tempo { 120.0 };
     std::atomic<bool> transportRunning { false };
+    std::atomic<int> transportBar { 1 }, transportBeat { 1 }, transportSixteenth { 1 };
     double internalPpq = 0.0;
     bool wasInternalPlaying = false;
     std::array<std::array<int, 128>, 16> noteOwners {};
     MotifRuntimeState motif1Runtime;
     MotifRuntimeState motif2Runtime;
-    std::array<int, 3> droneNotes {};
+    std::array<int, 22> droneNotes {};
     int droneNoteCount = 0;
     int droneActiveChannel = 2;
     int64_t droneLastBoundary = -1;
+    int droneLastDivision = -1;
+    int droneLastPatternLength = -1;
+    int droneLastSource = -1;
+    bool droneScheduledNoteOff = false;
+    double droneScheduledNoteOffPpq = 0.0;
+    int dronePendingRatchets = 0;
+    double droneNextRatchetPpq = 0.0;
+    double droneRatchetIntervalPpq = 0.0;
+    int droneRatchetVelocity = 90;
+    int droneRatchetGate = 127;
+    int droneRatchetModifier = 0;
+    int droneRatchetHit = 1;
+    std::array<int, 22> droneRatchetNotes {};
+    int droneRatchetNoteCount = 0;
+    std::array<int, 22> droneStrumNotes {};
+    int droneStrumNoteCount = 0;
+    int droneNextStrumNote = 0;
+    double droneNextStrumPpq = 0.0;
+    double droneStrumIntervalPpq = 0.0;
+    int droneStrumVelocity = 90;
+    int dronePendingSlideEvents = 0;
+    int droneSlideEvent = 0;
+    int droneSlideTarget = 8192;
+    double droneNextSlidePpq = 0.0;
+    double droneSlideIntervalPpq = 0.0;
+    bool dronePitchBendActive = false;
+    int droneActiveStep = -1;
+    std::atomic<int> dronePatternStep { -1 };
+    int droneLastHarmonyRoot = -1, droneLastHarmonyScale = -1;
+    int droneLastHarmonyDegree = -1, droneLastHarmonyChordType = -1;
     std::array<int, 22> padNotes {};
     std::array<int, 22> padChannels {};
     std::array<bool, 22> padNoteSounded {};
@@ -177,9 +272,9 @@ private:
     double padNextStrumPpq = 0.0, padStrumIntervalPpq = 0.0;
     bool padPendingTrigger = false;
     double padPendingTriggerPpq = 0.0;
-    int padLastVelocity = -1, padLastChannel = -1, padLastPolyChain = -1;
+    int padLastVelocity = -1, padLastChannel = -1;
     int padLastStrumDivision = -1, padLastQuantize = -1;
+    int padLastVoicing = -1, padLastInversion = -1, padLastRegister = -3;
     int lastHarmonyTriggerCounter = 0;
     bool padLastStrum = false, padLastGroup = false;
-    int padLastInversionMode = -1;
 };

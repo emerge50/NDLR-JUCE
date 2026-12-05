@@ -1,5 +1,8 @@
 #include <JuceHeader.h>
 
+#include "Engine/HarmonyData.h"
+#include "Engine/DronePattern.h"
+#include "Engine/MidiClockTransport.h"
 #include "Engine/NdlrEngine.h"
 #include "Engine/PatternUtilities.h"
 #include "Engine/PerlinNoise.h"
@@ -7,6 +10,8 @@
 
 #include <cmath>
 #include <iostream>
+#include <utility>
+#include <vector>
 
 namespace
 {
@@ -99,6 +104,612 @@ void testNegativeHostPreroll()
                 "preroll MIDI events must stay inside the current block");
 }
 
+void testStoppedExternalPositionIsAuthoritative()
+{
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    juce::AudioPlayHead::PositionInfo stoppedPosition;
+    stoppedPosition.setPpqPosition (8.0);
+    stoppedPosition.setBpm (96.0);
+    stoppedPosition.setIsPlaying (false);
+    juce::MidiBuffer midi;
+    auto motif1 = enabledMotif();
+    NdlrEngine::TransportSettings internalTransport { true, 120.0 };
+    engine.process (midi, 512, stoppedPosition, true, internalTransport,
+                    {}, motif1, {}, {}, {});
+
+    expect (! engine.isTransportRunning() && midi.isEmpty(),
+            "a stopped host or external MIDI position must not fall through to internal Play");
+    expect (std::abs (engine.getTempo() - 96.0) < 1.0e-9,
+            "a stopped host or external MIDI position must retain its reference tempo");
+}
+
+void testTransportCounterMatchesNdlrMax()
+{
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto position = hostPosition (5.75, 120.0);
+    position.setTimeSignature (juce::AudioPlayHead::TimeSignature { 4, 4 });
+    juce::MidiBuffer midi;
+    engine.process (midi, 256, position, true, {}, {}, {}, {}, {}, {});
+    expect (engine.getTransportBar() == 2
+                && engine.getTransportBeat() == 2
+                && engine.getTransportSixteenth() == 4,
+            "the transport counter must display bar, beat and sixteenth like NDLR-Max");
+
+    position.setPpqPosition (3.0);
+    position.setTimeSignature (juce::AudioPlayHead::TimeSignature { 3, 4 });
+    position.setBarCount (1);
+    position.setPpqPositionOfLastBarStart (3.0);
+    midi.clear();
+    engine.process (midi, 256, position, true, {}, {}, {}, {}, {}, {});
+    expect (engine.getTransportBar() == 2
+                && engine.getTransportBeat() == 1
+                && engine.getTransportSixteenth() == 1,
+            "the transport counter must follow host bar and time-signature information");
+}
+
+void testMotifLengthsResynchroniseDuringPlayback()
+{
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto motif1 = enabledMotif();
+    NdlrEngine::MotifSettings motif2;
+    motif2.enabled = false;
+
+    motif1.length = 5;
+    motif1.rhythmLength = 4;
+    for (auto ppq = 0; ppq < 3; ++ppq)
+    {
+        juce::MidiBuffer block;
+        engine.process (block, 512, hostPosition (static_cast<double> (ppq)), true,
+                        {}, {}, motif1, motif2, {}, {});
+    }
+    expect (engine.getMotif1Step() == 2,
+            "the pattern must advance independently through sounding rhythm steps");
+
+    motif1.rhythmLength = 7;
+    juce::MidiBuffer rhythmLengthChange;
+    engine.process (rhythmLengthChange, 512, hostPosition (3.0), true,
+                    {}, {}, motif1, motif2, {}, {});
+    expect (engine.getMotif1Step() == 0,
+            "changing rhythm length during Play must resynchronise the pattern phase");
+    expect (engine.getMotif1RhythmStep() == 3 && engine.getMotif1Length() == 5,
+            "rhythm and pattern lengths must remain independent after resynchronising");
+
+    motif1.length = 3;
+    juce::MidiBuffer patternLengthChange;
+    engine.process (patternLengthChange, 512, hostPosition (4.0), true,
+                    {}, {}, motif1, motif2, {}, {});
+    expect (engine.getMotif1Step() == 0,
+            "changing pattern length during Play must resynchronise with the rhythm");
+    expect (engine.getMotif1RhythmStep() == 4 && engine.getMotif1Length() == 3,
+            "resynchronising must not copy one motif length into the other");
+}
+
+void testPatternStepGatesControlNoteLengths()
+{
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto motif1 = enabledMotif();
+    motif1.length = 2;
+    motif1.patternGates[0] = 32;
+    motif1.patternGates[1] = 96;
+    NdlrEngine::MotifSettings motif2;
+    motif2.enabled = false;
+
+    juce::MidiBuffer midi;
+    engine.process (midi, 48000, hostPosition (0.0), true,
+                    {}, {}, motif1, motif2, {}, {});
+
+    std::array<int, 2> noteOffSamples { -1, -1 };
+    auto noteOffCount = 0;
+    for (const auto metadata : midi)
+        if (metadata.getMessage().isNoteOff() && noteOffCount < 2)
+            noteOffSamples[static_cast<size_t> (noteOffCount++)] = metadata.samplePosition;
+
+    expect (noteOffCount == 2,
+            "two pattern steps must each schedule their own gate note-off");
+    expect (noteOffSamples[0] >= 6000 && noteOffSamples[0] <= 6100,
+            "the first pattern bar width must control the first note length");
+    expect (noteOffSamples[1] >= 42100 && noteOffSamples[1] <= 42200,
+            "the second pattern bar width must control the second note length");
+}
+
+void testDronePositionMatchesDisplayedRegister()
+{
+    for (auto position = 0; position < 4; ++position)
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        NdlrEngine::DroneSettings drone;
+        drone.enabled = true;
+        drone.position = position;
+        drone.type = 1; // Root + octave spans the complete displayed register.
+
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, {}, {}, drone, {});
+
+        std::array<int, 2> noteOns { -1, -1 };
+        auto noteOnCount = 0;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn() && noteOnCount < 2)
+                noteOns[static_cast<size_t> (noteOnCount++)] =
+                    metadata.getMessage().getNoteNumber();
+
+        const auto expectedRoot = 24 + position * 12;
+        expect (noteOnCount == 2
+                    && noteOns[0] == expectedRoot
+                    && noteOns[1] == expectedRoot + 12,
+                "drone positions must match the displayed C1-B2 through C4-B5 registers");
+    }
+}
+
+void testDroneTriggersAreSampleAccurate()
+{
+    const auto firstNoteOn = [] (const juce::MidiBuffer& midi)
+    {
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                return metadata.samplePosition;
+        return -1;
+    };
+
+    NdlrEngine::MotifSettings motif1, motif2;
+    motif1.enabled = motif2.enabled = false;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = true;
+    drone.type = 0;
+    drone.velocity = 127;
+    drone.patternState.fill (0);
+    drone.patternVelocity.fill (100);
+    drone.patternGate.fill (127);
+    drone.patternLength = 4;
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState[0] = 1;
+        drone.patternState[1] = 1;
+
+        juce::MidiBuffer initialStep;
+        engine.process (initialStep, 512, hostPosition (0.25), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (initialStep) == 0,
+                "an active Drone pattern step must start immediately inside its gate");
+
+        juce::MidiBuffer crossingStepTwo;
+        engine.process (crossingStepTwo, 512, hostPosition (0.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto offset = firstNoteOn (crossingStepTwo);
+        expect (offset >= 200 && offset <= 280,
+                "Drone pattern steps must fire sample-accurately inside an audio block");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[1] = 1;
+
+        juce::MidiBuffer restStep;
+        engine.process (restStep, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (restStep) < 0,
+                "a Drone REST step must remain silent");
+
+        juce::MidiBuffer crossingNote;
+        engine.process (crossingNote, 512, hostPosition (0.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (crossingNote) >= 200,
+                "a NOTE following a REST must trigger on its boundary");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+        drone.patternGate[0] = 64;
+
+        juce::MidiBuffer gatedStep;
+        engine.process (gatedStep, 13000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        auto noteOff = -1;
+        for (const auto metadata : gatedStep)
+            if (metadata.getMessage().isNoteOff())
+                noteOff = metadata.samplePosition;
+        expect (noteOff >= 12050 && noteOff <= 12150,
+                "each Drone bar width must control its MIDI gate duration");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+        drone.patternExtension[0] = 1;
+        drone.patternGate[0] = 64;
+
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+
+        juce::MidiBuffer tieEnd;
+        engine.process (tieEnd, 512, hostPosition (1.49), true,
+                        {}, {}, motif1, motif2, drone, {});
+        auto noteOff = -1;
+        for (const auto metadata : tieEnd)
+            if (metadata.getMessage().isNoteOff())
+                noteOff = metadata.samplePosition;
+        expect (firstNoteOn (tieEnd) < 0 && noteOff >= 300 && noteOff <= 380,
+                "a Drone gate extension must cross an OFF step without retriggering");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+
+        NdlrEngine::HarmonySettings harmony;
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.0), true,
+                        {}, harmony, motif1, motif2, drone, {});
+
+        harmony.root = 1;
+        ++harmony.triggerCounter;
+        juce::MidiBuffer harmonyChange;
+        engine.process (harmonyChange, 512, hostPosition (0.25), true,
+                        {}, harmony, motif1, motif2, drone, {});
+        expect (firstNoteOn (harmonyChange) == 0,
+                "a harmony change must immediately update a sounding Drone pattern note");
+    }
+}
+
+void testDroneStepModifiers()
+{
+    expect (ndlr::drone::count == 127,
+            "the Drone modifier catalogue must match Omnisphere's 127 choices");
+    expect (ndlr::drone::transposeModifierFor (-24) == ndlr::drone::transposeMinus24
+                && ndlr::drone::transposeModifierFor (24) == ndlr::drone::transposePlus24
+                && ndlr::drone::slideModifierFor (-24) == ndlr::drone::slideMinus24
+                && ndlr::drone::slideModifierFor (24) == ndlr::drone::slidePlus24,
+            "Transpose and Slide modifier ranges must cover +/-24 semitones");
+
+    const auto noteOns = [] (const juce::MidiBuffer& midi)
+    {
+        std::vector<std::pair<int, int>> events;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                events.emplace_back (metadata.getMessage().getNoteNumber(),
+                                     metadata.samplePosition);
+        return events;
+    };
+
+    NdlrEngine::MotifSettings motif1, motif2;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = true;
+    drone.position = 1;
+    drone.type = 0;
+    drone.velocity = 127;
+    drone.patternState.fill (0);
+    drone.patternState[0] = 1;
+    drone.patternGate.fill (127);
+    drone.patternExtension.fill (0);
+    drone.patternLength = 4;
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::transposePlus2;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 1 && events[0].first == 38,
+                "a Drone transpose modifier must offset the complete step voicing");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chord;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 36
+                    && events[1].first == 40 && events[2].first == 43,
+                "the Chord modifier must emit the current harmony chord");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chordInversionPlus1;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 40
+                    && events[1].first == 43 && events[2].first == 48,
+                "the first-inversion modifier must rotate the current chord");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chordVoicing1;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 2 && events[0].first == 36 && events[1].first == 43,
+                "Chord Voicing 1 must retain the odd-numbered held chord notes");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::chordInversionMinus1;
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 31
+                    && events[1].first == 36 && events[2].first == 40,
+                "negative chord inversions must rotate chord notes downward");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::divider3;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3,
+                "a Divide x3 modifier must emit three attacks inside the step");
+        expect (events.size() == 3 && events[0].second == 0
+                    && events[1].second >= 7990 && events[1].second <= 8010
+                    && events[2].second >= 15990 && events[2].second <= 16010,
+                "Drone ratchets must remain sample-accurate inside the audio block");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::divider3Rise;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        std::vector<int> velocities;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                velocities.push_back (metadata.getMessage().getVelocity());
+        expect (velocities.size() == 3 && velocities[0] < velocities[1]
+                    && velocities[1] < velocities[2],
+                "Rise Step Dividers must increase velocity on each repetition");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::slideModifierFor (12);
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        auto pitchWheelCount = 0;
+        auto finalPitchWheel = 8192;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isPitchWheel())
+            {
+                ++pitchWheelCount;
+                finalPitchWheel = metadata.getMessage().getPitchWheelValue();
+            }
+        expect (pitchWheelCount == 17 && finalPitchWheel > 12000,
+                "Slide modifiers must emit a smooth pitch-bend ramp");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::downFull;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[0].first == 36
+                    && events[1].first == 40 && events[2].first == 43
+                    && events[0].second < events[1].second
+                    && events[1].second < events[2].second,
+                "Down Full must strum the complete chord from low to high");
+        expect (events.size() == 3 && events[1].second >= 7990
+                    && events[1].second <= 8010,
+                "a full-gate three-note strum must divide the gate into thirds");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternModifier[0] = ndlr::drone::downFull;
+        drone.patternGate[0] = 64;
+        juce::MidiBuffer midi;
+        engine.process (midi, 24000, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto events = noteOns (midi);
+        expect (events.size() == 3 && events[1].second >= 4020
+                    && events[1].second <= 4050
+                    && events[2].second >= 8040 && events[2].second <= 8080,
+                "shortening the gate must proportionally accelerate the Drone strum");
+    }
+}
+
+void testDroneTempoDivision()
+{
+    const auto firstNoteOn = [] (const juce::MidiBuffer& midi)
+    {
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+                return metadata.samplePosition;
+        return -1;
+    };
+
+    NdlrEngine::MotifSettings motif1, motif2;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = true;
+    drone.type = 0;
+    drone.patternState.fill (1);
+    drone.patternGate.fill (127);
+    drone.patternLength = 2;
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.divisionIndex = 10; // 8n: half a quarter note.
+
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.25), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (initial) == 0,
+                "Drone division must start on the active eligible step");
+
+        juce::MidiBuffer crossingEighth;
+        engine.process (crossingEighth, 512, hostPosition (0.49), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto offset = firstNoteOn (crossingEighth);
+        expect (offset >= 200 && offset <= 280,
+                "8n Drone division must retrigger on each eighth-note boundary");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.divisionIndex = 4; // 2n: two quarter notes.
+
+        juce::MidiBuffer initial;
+        engine.process (initial, 512, hostPosition (0.25), true,
+                        {}, {}, motif1, motif2, drone, {});
+
+        juce::MidiBuffer crossingQuarter;
+        engine.process (crossingQuarter, 512, hostPosition (0.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (crossingQuarter) < 0,
+                "2n Drone division must not retrigger at a quarter-note boundary");
+
+        juce::MidiBuffer crossingHalf;
+        engine.process (crossingHalf, 512, hostPosition (1.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        expect (firstNoteOn (crossingHalf) >= 200,
+                "2n Drone division must retrigger at its own boundary");
+    }
+
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        drone.patternState.fill (0);
+        drone.patternState[0] = 1;
+        drone.patternLength = 3;
+        drone.divisionIndex = 7;
+
+        juce::MidiBuffer firstStep;
+        engine.process (firstStep, 512, hostPosition (0.0), true,
+                        {}, {}, motif1, motif2, drone, {});
+
+        juce::MidiBuffer crossingLoop;
+        engine.process (crossingLoop, 512, hostPosition (2.99), true,
+                        {}, {}, motif1, motif2, drone, {});
+        const auto offset = firstNoteOn (crossingLoop);
+        expect (offset >= 200 && offset <= 280,
+                "Drone pattern length must wrap without deleting hidden steps");
+    }
+}
+
+void testMotifAccentsMatchNdlrMax()
+{
+    static constexpr std::array<std::array<int, 8>, 7> accentPatterns {{
+        {{1,0,0,0,0,0,0,0}}, {{1,0,0,0,0,0,0,0}}, {{1,0,1,0,0,0,0,0}},
+        {{1,0,0,0,0,0,0,0}}, {{1,1,0,0,0,0,0,0}}, {{1,0,0,1,0,0,0,0}},
+        {{1,0,1,0,1,0,0,0}}
+    }};
+    static constexpr std::array<int, 7> accentLengths { 2, 4, 6, 3, 4, 6, 8 };
+
+    const auto velocitiesForChannels = [] (const juce::MidiBuffer& midi)
+    {
+        std::array<int, 2> velocities { -1, -1 };
+        for (const auto metadata : midi)
+        {
+            const auto message = metadata.getMessage();
+            if (message.isNoteOn() && message.getChannel() >= 1 && message.getChannel() <= 2)
+                velocities[static_cast<size_t> (message.getChannel() - 1)] =
+                    message.getVelocity();
+        }
+        return velocities;
+    };
+
+    for (auto accent = 1; accent <= 10; ++accent)
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        auto motif1 = enabledMotif();
+        auto motif2 = enabledMotif();
+        motif1.midiChannel = 1;
+        motif2.midiChannel = 2;
+        motif1.accent = motif2.accent = accent;
+        motif1.velocity = motif2.velocity = 100;
+        motif1.humanize = motif2.humanize = 0;
+        motif1.rhythmVelocity.fill (64);
+        motif2.rhythmVelocity.fill (64);
+
+        const auto stepsToCheck = accent >= 4
+            ? accentLengths[static_cast<size_t> (accent - 4)] : 1;
+        for (auto step = 0; step < stepsToCheck; ++step)
+        {
+            juce::MidiBuffer midi;
+            engine.process (midi, 512, hostPosition (static_cast<double> (step)), true,
+                            {}, {}, motif1, motif2, {}, {});
+            const auto velocities = velocitiesForChannels (midi);
+            const auto expected = accent <= 2 ? 50
+                                : accent == 3 ? 100
+                                : accentPatterns[static_cast<size_t> (accent - 4)]
+                                                [static_cast<size_t> (step)] != 0
+                                    ? 100 : 55;
+            expect (velocities[0] == expected && velocities[1] == expected,
+                    "Motif 1 and 2 accent modes must match NDLR-Max");
+        }
+    }
+
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto motif1 = enabledMotif();
+    auto motif2 = enabledMotif();
+    motif1.midiChannel = 1;
+    motif2.midiChannel = 2;
+    motif1.accent = motif2.accent = 2;
+    motif1.humanize = motif2.humanize = 10;
+    motif1.velocity = motif2.velocity = 100;
+    motif1.rhythmVelocity.fill (10);
+    motif2.rhythmVelocity.fill (10);
+    auto motifsProducedDifferentHumanize = false;
+    for (auto step = 0; step < 16; ++step)
+    {
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (static_cast<double> (step)), true,
+                        {}, {}, motif1, motif2, {}, {});
+        const auto velocities = velocitiesForChannels (midi);
+        motifsProducedDifferentHumanize = motifsProducedDifferentHumanize
+            || velocities[0] != velocities[1];
+        expect (velocities[0] >= 1 && velocities[0] <= 16
+                    && velocities[1] >= 1 && velocities[1] <= 16,
+                "humanized accents must scale jitter from the effective rhythm velocity");
+    }
+    expect (motifsProducedDifferentHumanize,
+            "Motif 1 and 2 humanize sequences must be independent like NDLR-Max");
+}
+
 void testPadQuantize()
 {
     NdlrEngine engine;
@@ -131,24 +742,170 @@ void testPadQuantize()
             "quantized pad onset must be sample-accurate inside the block");
 }
 
-void testPadRangeExpansion()
+void testPadVoicingInversionAndRegister()
 {
+    using namespace ndlr::harmony;
+    expect (padVoicingNames.size() == 11
+                && juce::String (padVoicingNames.front()) == "Close"
+                && juce::String (padVoicingNames.back()) == "Guitar",
+            "Pad must expose the 11 voicing profiles in order");
+    expect (padInversionNames.size() == 4
+                && juce::String (padInversionNames.front()) == "Root Position"
+                && juce::String (padInversionNames.back()) == "3rd Inversion",
+            "Pad must expose Root/1st/2nd/3rd inversions");
+
+    const auto expectNotes = [] (const NdlrEngine::PadVoicing& result,
+                                 std::initializer_list<int> expected,
+                                 const char* message)
+    {
+        auto matches = result.noteCount == static_cast<int> (expected.size());
+        auto index = 0;
+        for (const auto note : expected)
+            matches = matches && result.notes[static_cast<size_t> (index++)] == note;
+        expect (matches, message);
+    };
+    const auto voice = [] (int chordType, int voicing, int inversion = 0, int degree = 0)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.chordType = chordType;
+        harmony.degree = degree;
+        NdlrEngine::PadSettings pad;
+        pad.voicing = voicing;
+        pad.inversion = inversion;
+        return NdlrEngine::calculatePadVoicing (harmony, pad);
+    };
+
+    // C majeur, degré I. Notation : 48 = C2.
+    expectNotes (voice (0, padClose), { 48, 52, 55 }, "Close triad: C2 E2 G2");
+    expectNotes (voice (2, padClose), { 48, 52, 55, 59, 62 },
+                 "Close 9ths must stack the 9th above the base chord: C2 E2 G2 B2 D3");
+    expectNotes (voice (3, padClose), { 48, 52, 55, 59, 62, 65 },
+                 "Close 11ths: C2 E2 G2 B2 D3 F3");
+    expectNotes (voice (4, padClose), { 48, 52, 55, 59, 62, 65, 69 },
+                 "Close 13ths: C2 E2 G2 B2 D3 F3 A3");
+    expectNotes (voice (4, padClose, 1), { 52, 55, 59, 60, 62, 65, 69 },
+                 "1st inversion must invert the base chord only");
+    expectNotes (voice (0, padClose, 2), { 55, 60, 64 }, "2nd inversion triad: G2 C3 E3");
+    expectNotes (voice (1, padClose, 3), { 59, 60, 64, 67 }, "3rd inversion Cmaj7: B2 C3 E3 G3");
+    expectNotes (voice (0, padClose, 3), { 48, 52, 55 },
+                 "3rd inversion of a triad wraps to root position");
+
+    expectNotes (voice (1, padSpread), { 36, 55, 60, 64, 71 }, "Spread Cmaj7: C1 G2 C3 E3 B3");
+    expectNotes (voice (2, padSpread), { 36, 55, 60, 64, 71, 74 },
+                 "Spread Cmaj9: C1 G2 C3 E3 B3 D4");
+    expectNotes (voice (1, padOpen), { 48, 55, 64, 71 }, "Open Cmaj7: C2 G2 E3 B3");
+    expectNotes (voice (1, padDrop2), { 55, 60, 64, 71 }, "Drop 2 Cmaj7: G2 C3 E3 B3");
+    expectNotes (voice (1, padDrop3), { 52, 60, 67, 71 }, "Drop 3 Cmaj7: E2 C3 G3 B3");
+    expectNotes (voice (1, padDrop2And3), { 52, 55, 60, 71 }, "Drop 2 & 3 Cmaj7: E2 G2 C3 B3");
+    expectNotes (voice (4, padDrop2), { 55, 60, 64, 71, 74, 77, 81 },
+                 "Drop 2 must keep 13th extensions above the dropped chord");
+    expectNotes (voice (0, padDrop2), { 52, 60, 67 }, "Drop 2 triad: E2 C3 G3");
+    expectNotes (voice (1, padShell), { 48, 59, 64 }, "Shell Cmaj7: C2 B2 E3");
+    expectNotes (voice (2, padRootlessA), { 52, 55, 59, 62 }, "Rootless A Cmaj9: E2 G2 B2 D3");
+    expectNotes (voice (2, padRootlessB), { 47, 50, 52, 55 }, "Rootless B Cmaj9: B1 D2 E2 G2");
+    expectNotes (voice (1, padRootlessA), { 52, 55, 59 }, "Rootless A Cmaj7 without 9th: E2 G2 B2");
+    expectNotes (voice (1, padRootlessB), { 47, 52, 55 }, "Rootless B Cmaj7 without 9th: B1 E2 G2");
+    expectNotes (voice (2, padRootlessB, 0, 4), { 53, 57, 59, 62 }, "Rootless B G9: F2 A2 B2 D3");
+    expectNotes (voice (1, padQuartal), { 48, 53, 59, 64 }, "Quartal C: C2 F2 B2 E3");
+    expectNotes (voice (1, padGuitar, 0, 4), { 43, 47, 53, 55, 62, 67 },
+                 "Guitar G7: G B F G D G (320033)");
+
+    // Voice Leading : I - VI - II - V en 7ths, chaque voix bouge au plus d'un ton.
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.chordType = 1;
+        NdlrEngine::PadSettings pad;
+        pad.voiceLeading = true;
+        auto previous = NdlrEngine::calculatePadVoicing (harmony, pad);
+        static constexpr std::array<int, 4> degrees { 5, 1, 4, 0 };
+        static constexpr std::array<std::array<int, 4>, 4> expected {{
+            {{ 55, 57, 60, 64 }},   // Am7 : G2 A2 C3 E3
+            {{ 53, 57, 60, 62 }},   // Dm7 : F2 A2 C3 D3
+            {{ 53, 55, 59, 62 }},   // G7  : F2 G2 B2 D3
+            {{ 52, 55, 59, 60 }}    // Cmaj7 : E2 G2 B2 C3
+        }};
+        for (size_t i = 0; i < degrees.size(); ++i)
+        {
+            harmony.degree = degrees[i];
+            const auto led = NdlrEngine::calculateVoiceLedPadVoicing (
+                harmony, pad, previous.notes, previous.noteCount);
+            auto matches = led.noteCount == 4;
+            for (size_t v = 0; v < 4 && matches; ++v)
+                matches = led.notes[v] == expected[i][v];
+            expect (matches, "Voice Leading must move each voice to the nearest chord tone");
+            previous = led;
+        }
+
+        // Les extensions restent au-dessus de l'accord de base.
+        harmony.chordType = 4;
+        harmony.degree = 0;
+        previous = NdlrEngine::calculatePadVoicing (harmony, pad);
+        harmony.degree = 3;
+        const auto led = NdlrEngine::calculateVoiceLedPadVoicing (
+            harmony, pad, previous.notes, previous.noteCount);
+        expect (led.noteCount == 7 && led.notes[4] % 12 == 7 /* G, 9e de F */,
+                "Voice Leading must keep 9th/11th/13th above the base chord");
+
+        // Accord identique : aucune note ne bouge.
+        const auto same = NdlrEngine::calculateVoiceLedPadVoicing (
+            harmony, pad, led.notes, led.noteCount);
+        auto unchanged = same.noteCount == led.noteCount;
+        for (auto v = 0; v < same.noteCount && unchanged; ++v)
+            unchanged = same.notes[static_cast<size_t> (v)] == led.notes[static_cast<size_t> (v)];
+        expect (unchanged, "Voice Leading must keep a repeated chord unchanged");
+    }
+
+    for (auto scaleIndex = 0; scaleIndex < static_cast<int> (scales.size()); ++scaleIndex)
+        for (auto chordType = 0; chordType < static_cast<int> (colourNames.size()); ++chordType)
+            for (auto degree = 0; degree < 7; ++degree)
+            {
+                NdlrEngine::HarmonySettings harmony;
+                harmony.scale = scaleIndex;
+                harmony.chordType = chordType;
+                harmony.degree = degree;
+                NdlrEngine::PadSettings pad;
+                pad.voicing = padGuitar;
+                const auto guitar = NdlrEngine::calculatePadVoicing (harmony, pad);
+                expect (guitar.noteCount >= 2 && guitar.noteCount <= 6,
+                        "Guitar voicing must use between 2 and 6 strings");
+                pad.voicing = padQuartal;
+                const auto quartal = NdlrEngine::calculatePadVoicing (harmony, pad);
+                expect (quartal.noteCount >= 3,
+                        "Quartal voicing must stack at least three voices in every scale");
+            }
+
     NdlrEngine::HarmonySettings harmony;
     NdlrEngine::PadSettings pad;
-    pad.position = 50;
-    pad.range = 12;
-    const auto range12 = NdlrEngine::calculatePadVoicing (harmony, pad);
+    pad.inversion = 1;
+    const auto firstInversion = NdlrEngine::calculatePadVoicing (harmony, pad);
+    pad.registerOctaves = 1;
+    const auto raised = NdlrEngine::calculatePadVoicing (harmony, pad);
+    expect (raised.noteCount == firstInversion.noteCount
+                && raised.notes[0] == firstInversion.notes[0] + 12
+                && raised.notes[2] == firstInversion.notes[2] + 12,
+            "Register must transpose the complete final voicing by octaves");
 
-    pad.range = 22;
-    const auto range22 = NdlrEngine::calculatePadVoicing (harmony, pad);
-
-    expect (range12.candidateCount == 12,
-            "pad Range 12 must expose twelve candidate notes");
-    expect (range22.candidateCount == 22,
-            "pad Range 22 must expose twenty-two candidate notes");
-    expect (range22.candidates[21] - range22.candidates[0]
-                > range12.candidates[11] - range12.candidates[0],
-            "pad Range 22 must cover a wider keyboard span than Range 12");
+    for (auto voicing = 0; voicing < static_cast<int> (padVoicingNames.size()); ++voicing)
+        for (auto inversion = 0; inversion < 4; ++inversion)
+            for (auto registerOctaves = -2; registerOctaves <= 2; ++registerOctaves)
+            {
+                pad.voicing = voicing;
+                pad.inversion = inversion;
+                pad.registerOctaves = registerOctaves;
+                const auto result = NdlrEngine::calculatePadVoicing (harmony, pad);
+                expect (result.noteCount > 0,
+                        "every Pad voicing/inversion/register combination must produce notes");
+                for (auto i = 0; i < result.noteCount; ++i)
+                {
+                    expect (result.notes[static_cast<size_t> (i)] >= 0
+                                && result.notes[static_cast<size_t> (i)] <= 127,
+                            "Pad voicing notes must remain in the MIDI range");
+                    if (i > 0)
+                        expect (result.notes[static_cast<size_t> (i - 1)]
+                                    < result.notes[static_cast<size_t> (i)],
+                                "Pad voicing notes must remain ordered and unique");
+                }
+            }
 }
 
 void testSevenStepScaleMotifDoesNotWrapEarly()
@@ -192,6 +949,161 @@ void testChordMotifContinuesAcrossOctaves()
         expect (NdlrEngine::motifMidiNote (harmony, motif, chordTone)
                     == expected[static_cast<size_t> (chordTone - 1)],
                 "Chord values must continue through successive octaves without wrapping");
+}
+
+void testOriginalNdlrScalesAndNdlrMaxColours()
+{
+    expect (ndlr::harmony::scales.size() == 15,
+            "the harmony catalogue must expose the 15 original NDLR scales");
+    expect (ndlr::harmony::colourNames.size() == 9,
+            "the harmony catalogue must expose all 9 NDLR-Max colours");
+
+    static constexpr std::array<const char*, 15> expectedNames {{
+        "Major", "Dorian", "Phrygian", "Lydian", "Mixolydian",
+        "Minor (Aeolian)", "Locrian", "Gypsy Min", "Harmonic Minor",
+        "Minor Pentatonic", "Whole Tone", "Tonic 2nds", "Tonic 3rds",
+        "Tonic 4ths", "Tonic 6ths"
+    }};
+    static constexpr std::array<std::array<int, 8>, 15> expectedIntervals {{
+        {{ 0, 2, 4, 5, 7, 9, 11, -1 }},
+        {{ 0, 2, 3, 5, 7, 9, 10, -1 }},
+        {{ 0, 1, 3, 5, 7, 8, 10, -1 }},
+        {{ 0, 2, 4, 6, 7, 9, 11, -1 }},
+        {{ 0, 2, 4, 5, 7, 9, 10, -1 }},
+        {{ 0, 2, 3, 5, 7, 8, 10, -1 }},
+        {{ 0, 1, 3, 5, 6, 8, 10, -1 }},
+        {{ 0, 2, 3, 6, 7, 8, 10, -1 }},
+        {{ 0, 2, 3, 5, 7, 8, 11, -1 }},
+        {{ 0, 3, 5, 7, 10, -1, -1, -1 }},
+        {{ 0, 2, 4, 6, 8, 10, -1, -1 }},
+        {{ 0, 2, -1, -1, -1, -1, -1, -1 }},
+        {{ 0, 4, -1, -1, -1, -1, -1, -1 }},
+        {{ 0, 5, -1, -1, -1, -1, -1, -1 }},
+        {{ 0, 9, -1, -1, -1, -1, -1, -1 }}
+    }};
+    static constexpr std::array<int, 15> expectedLengths {
+        7, 7, 7, 7, 7, 7, 7, 7, 7, 5, 6, 2, 2, 2, 2
+    };
+    for (auto i = 0; i < static_cast<int> (expectedNames.size()); ++i)
+    {
+        expect (juce::String (ndlr::harmony::scaleNames[static_cast<size_t> (i)])
+                    == expectedNames[static_cast<size_t> (i)],
+                "the original NDLR scale names and order must be preserved");
+        expect (ndlr::harmony::scales[static_cast<size_t> (i)].intervals
+                    == expectedIntervals[static_cast<size_t> (i)]
+                    && ndlr::harmony::scales[static_cast<size_t> (i)].length
+                        == expectedLengths[static_cast<size_t> (i)],
+                "the original NDLR scale intervals must be preserved");
+    }
+    expect (juce::String (ndlr::harmony::colourNames.back())
+                == "Suspended 4ths, 7ths & 9ths",
+            "the NDLR-Max colour labels must be preserved");
+
+    struct Formula
+    {
+        std::array<int, 7> degrees {};
+        int length = 0;
+        bool chromatic = false;
+    };
+
+    const auto expectedFormula = [] (int scaleLength, int colour)
+    {
+        if (colour == 7)
+            return Formula { {{ 0, 3, 7, 10, 14, 0, 0 }}, 5, true };
+        if (colour == 8)
+            return Formula { {{ 0, 5, 7, 10, 14, 0, 0 }}, 5, true };
+
+        if (scaleLength == 7)
+        {
+            static constexpr std::array<Formula, 7> formulas {{
+                Formula { {{ 0, 2, 4, 0, 0, 0, 0 }}, 3 },
+                Formula { {{ 0, 2, 4, 6, 0, 0, 0 }}, 4 },
+                Formula { {{ 0, 2, 4, 6, 8, 0, 0 }}, 5 },
+                Formula { {{ 0, 2, 4, 6, 8, 10, 0 }}, 6 },
+                Formula { {{ 0, 2, 4, 6, 8, 10, 12 }}, 7 },
+                Formula { {{ 0, 3, 4, 0, 0, 0, 0 }}, 3 },
+                Formula { {{ 0, 2, 4, 5, 6, 0, 0 }}, 5 }
+            }};
+            return formulas[static_cast<size_t> (colour)];
+        }
+
+        if (scaleLength == 6)
+        {
+            static constexpr std::array<Formula, 7> formulas {{
+                Formula { {{ 0, 2, 4, 0, 0, 0, 0 }}, 3 },
+                Formula { {{ 0, 2, 4, 5, 0, 0, 0 }}, 4 },
+                Formula { {{ 0, 2, 4, 5, 7, 0, 0 }}, 5 },
+                Formula { {{ 0, 1, 2, 3, 4, 5, 0 }}, 6 },
+                Formula { {{ 0, 1, 2, 3, 4, 5, 7 }}, 7 },
+                Formula { {{ 0, 3, 4, 0, 0, 0, 0 }}, 3 },
+                Formula { {{ 0, 2, 4, 5, 0, 0, 0 }}, 4 }
+            }};
+            return formulas[static_cast<size_t> (colour)];
+        }
+
+        if (scaleLength == 2)
+            return Formula { {{ 0, 1, 0, 0, 0, 0, 0 }}, 2 };
+
+        static constexpr std::array<Formula, 7> formulas {{
+            Formula { {{ 0, 1, 3, 0, 0, 0, 0 }}, 3 },
+            Formula { {{ 0, 1, 3, 4, 0, 0, 0 }}, 4 },
+            Formula { {{ 0, 1, 3, 4, 5, 0, 0 }}, 5 },
+            Formula { {{ 0, 1, 2, 3, 4, 0, 0 }}, 5 },
+            Formula { {{ 0, 1, 2, 3, 4, 5, 0 }}, 6 },
+            Formula { {{ 0, 2, 3, 0, 0, 0, 0 }}, 3 },
+            Formula { {{ 0, 1, 3, 4, 0, 0, 0 }}, 4 }
+        }};
+        return formulas[static_cast<size_t> (colour)];
+    };
+
+    NdlrEngine::MotifSettings motif;
+    motif.patternType = 0;
+    motif.position = 2;
+
+    for (auto scaleIndex = 0; scaleIndex < static_cast<int> (ndlr::harmony::scales.size());
+         ++scaleIndex)
+    {
+        const auto& scale = ndlr::harmony::scales[static_cast<size_t> (scaleIndex)];
+        for (auto degree = 0; degree < 7; ++degree)
+        {
+            for (auto colour = 0; colour < 9; ++colour)
+            {
+                NdlrEngine::HarmonySettings harmony;
+                harmony.scale = scaleIndex;
+                harmony.degree = degree;
+                harmony.chordType = colour;
+
+                std::array<bool, 12> actual {};
+                for (auto voice = 1; voice <= 7; ++voice)
+                    actual[static_cast<size_t> (
+                        NdlrEngine::motifMidiNote (harmony, motif, voice) % 12)] = true;
+
+                std::array<bool, 12> expected {};
+                const auto formula = expectedFormula (scale.length, colour);
+                for (auto i = 0; i < formula.length; ++i)
+                {
+                    auto pitchClass = 0;
+                    if (formula.chromatic)
+                    {
+                        pitchClass = scale.intervals[static_cast<size_t> (
+                            degree % scale.length)]
+                            + formula.degrees[static_cast<size_t> (i)];
+                    }
+                    else
+                    {
+                        const auto rawIndex = degree
+                            + formula.degrees[static_cast<size_t> (i)];
+                        pitchClass = scale.intervals[static_cast<size_t> (
+                            rawIndex % scale.length)];
+                    }
+                    expected[static_cast<size_t> (pitchClass % 12)] = true;
+                }
+
+                expect (actual == expected,
+                        "every scale, degree and colour must match NDLR-Max chord_builder.js");
+            }
+        }
+    }
 }
 
 void testPadChordInversionMinimisesMovement()
@@ -281,21 +1193,176 @@ void testActivePatternAmplitude()
             && NdlrEngine::applyPatternAmplitude (20, 0, 20) == 1,
             "zero active-pattern amplitude must push every step to the minimum");
 }
+
+void testExternalMidiClockTransport()
+{
+    ndlr::MidiClockTransport transport;
+    transport.prepare (48000.0);
+
+    juce::MidiBuffer firstClock;
+    firstClock.addEvent (juce::MidiMessage::midiClock(), 0);
+    const auto first = transport.processInput (firstClock, 1000, true);
+    expect (first.detected && first.running && first.startedThisBlock,
+            "the first external MIDI clock must auto-start the transport");
+    expect (std::abs (first.ppq) < 1.0e-9,
+            "the first external MIDI clock must start at PPQ zero");
+
+    juce::MidiBuffer secondClock;
+    secondClock.addEvent (juce::MidiMessage::midiClock(), 0);
+    const auto second = transport.processInput (secondClock, 1000, true);
+    expect (std::abs (second.bpm - 120.0) < 0.01,
+            "external MIDI clock must derive tempo from its 24-PPQN interval");
+    expect (std::abs (second.ppq - 1.0 / 24.0) < 1.0e-9,
+            "external MIDI clock must advance by one twenty-fourth of a quarter note");
+
+    juce::MidiBuffer stop;
+    stop.addEvent (juce::MidiMessage::midiStop(), 0);
+    const auto stopped = transport.processInput (stop, 64, true);
+    expect (! stopped.running && stopped.stoppedThisBlock,
+            "MIDI Stop must stop the external transport");
+
+    juce::MidiBuffer clockAfterStop;
+    clockAfterStop.addEvent (juce::MidiMessage::midiClock(), 0);
+    const auto stillStopped = transport.processInput (clockAfterStop, 64, true);
+    expect (! stillStopped.running,
+            "clock pulses after MIDI Stop must not auto-start again without Start or Continue");
+
+    juce::MidiBuffer continueAtPosition;
+    continueAtPosition.addEvent (juce::MidiMessage::songPositionPointer (16), 0);
+    continueAtPosition.addEvent (juce::MidiMessage::midiContinue(), 1);
+    continueAtPosition.addEvent (juce::MidiMessage::midiClock(), 2);
+    const auto continued = transport.processInput (continueAtPosition, 64, true);
+    expect (continued.running && continued.startedThisBlock,
+            "MIDI Continue must resume a stopped external transport");
+    expect (std::abs (continued.ppq - 4.0) < 0.001,
+            "Song Position Pointer must restore its position before MIDI Continue");
+
+    juce::MidiBuffer restart;
+    restart.addEvent (juce::MidiMessage::midiStart(), 0);
+    const auto restarted = transport.processInput (restart, 64, true);
+    expect (restarted.running && std::abs (restarted.ppq) < 1.0e-9,
+            "MIDI Start must reset external transport position to zero");
+}
+
+void testMidiClockOutput()
+{
+    ndlr::MidiClockTransport transport;
+    transport.prepare (48000.0);
+    juce::MidiBuffer output;
+    juce::MidiBuffer noInput;
+    transport.appendOutput (output, noInput, 2000, true, false,
+                            true, 0.0, 120.0, false);
+
+    auto starts = 0;
+    auto clocks = 0;
+    for (const auto metadata : output)
+    {
+        starts += metadata.getMessage().isMidiStart() ? 1 : 0;
+        clocks += metadata.getMessage().isMidiClock() ? 1 : 0;
+    }
+    expect (starts == 1 && clocks == 2,
+            "internal Clock Out must emit Start and 24-PPQN MIDI clock pulses");
+
+    juce::MidiBuffer stoppedOutput;
+    transport.appendOutput (stoppedOutput, noInput, 64, true, false,
+                            false, 0.0, 120.0, false);
+    auto stops = 0;
+    for (const auto metadata : stoppedOutput)
+        stops += metadata.getMessage().isMidiStop() ? 1 : 0;
+    expect (stops == 1, "Clock Out must emit MIDI Stop on the transport stop edge");
+
+    juce::MidiBuffer externalInput;
+    externalInput.addEvent (juce::MidiMessage::midiContinue(), 3);
+    externalInput.addEvent (juce::MidiMessage::midiClock(), 7);
+    juce::MidiBuffer forwarded;
+    transport.appendOutput (forwarded, externalInput, 64, true, true,
+                            true, 2.0, 120.0, true);
+    auto forwardedMessages = 0;
+    for (const auto metadata : forwarded)
+        forwardedMessages += metadata.getMessage().isMidiContinue()
+                          || metadata.getMessage().isMidiClock() ? 1 : 0;
+    expect (forwardedMessages == 2,
+            "external Clock Out must forward incoming realtime transport messages");
+
+    juce::MidiBuffer sourceChange;
+    transport.appendOutput (sourceChange, noInput, 64, true, false,
+                            false, 0.0, 120.0, false);
+    stops = 0;
+    for (const auto metadata : sourceChange)
+        stops += metadata.getMessage().isMidiStop() ? 1 : 0;
+    expect (stops == 1,
+            "changing Clock Out source must stop the previously driven transport");
+}
+
+void testMidiClockOutputPreservesBoundaryPulse()
+{
+    constexpr auto sampleRate = 44100.0;
+    constexpr auto bpm = 120.0;
+    constexpr auto blockSize = 512;
+    constexpr auto blockCount = 2000;
+    constexpr auto clocksPerQuarter = 24.0;
+
+    ndlr::MidiClockTransport transport;
+    transport.prepare (sampleRate);
+    juce::MidiBuffer noInput;
+    auto clockCount = 0;
+    auto lastClockSample = int64_t { -1 };
+
+    for (auto block = 0; block < blockCount; ++block)
+    {
+        juce::MidiBuffer output;
+        transport.appendOutput (output, noInput, blockSize, true, false,
+                                true, 0.0, bpm, false);
+        for (const auto metadata : output)
+        {
+            if (! metadata.getMessage().isMidiClock())
+                continue;
+            ++clockCount;
+            lastClockSample = static_cast<int64_t> (block) * blockSize
+                            + metadata.samplePosition;
+        }
+    }
+
+    const auto totalSamples = static_cast<int64_t> (blockCount) * blockSize;
+    const auto samplesPerClock = sampleRate * 60.0 / (bpm * clocksPerQuarter);
+    const auto expectedClocks = static_cast<int> (
+        std::ceil (static_cast<double> (totalSamples) / samplesPerClock));
+    const auto expectedLastClockSample = juce::roundToInt (
+        static_cast<double> (expectedClocks - 1) * samplesPerClock);
+
+    expect (clockCount == expectedClocks,
+            "Clock Out must not lose a 24-PPQN pulse rounded across a block boundary");
+    expect (lastClockSample == expectedLastClockSample,
+            "a boundary-rounded MIDI clock must be deferred to sample zero of the next block");
+}
 }
 
 int main()
 {
     testTimingUtilities();
     testNegativeHostPreroll();
+    testStoppedExternalPositionIsAuthoritative();
+    testTransportCounterMatchesNdlrMax();
+    testMotifLengthsResynchroniseDuringPlayback();
+    testPatternStepGatesControlNoteLengths();
+    testDronePositionMatchesDisplayedRegister();
+    testDroneTriggersAreSampleAccurate();
+    testDroneTempoDivision();
+    testDroneStepModifiers();
+    testMotifAccentsMatchNdlrMax();
     testPadQuantize();
-    testPadRangeExpansion();
+    testPadVoicingInversionAndRegister();
     testSevenStepScaleMotifDoesNotWrapEarly();
     testChordMotifContinuesAcrossOctaves();
+    testOriginalNdlrScalesAndNdlrMaxColours();
     testPadChordInversionMinimisesMovement();
     testPadAutoInversionRespectsPositionRegister();
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
     testActivePatternAmplitude();
+    testExternalMidiClockTransport();
+    testMidiClockOutput();
+    testMidiClockOutputPreservesBoundaryPulse();
     if (failures == 0)
         std::cout << "All NDLR regression tests passed\n";
     return failures == 0 ? 0 : 1;
