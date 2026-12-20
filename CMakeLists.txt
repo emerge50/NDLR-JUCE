@@ -21,26 +21,18 @@ juce_add_plugin(NDLR
     ICON_SMALL "${CMAKE_CURRENT_SOURCE_DIR}/32.png"
     PLUGIN_MANUFACTURER_CODE Ppir
     PLUGIN_CODE Ndlr
-    FORMATS Standalone AU VST3
+    # NDLR n'est utilisé qu'en application autonome : pas d'AU ni de VST3.
+    FORMATS Standalone
     PRODUCT_NAME "NDLR"
     IS_SYNTH FALSE
     IS_MIDI_EFFECT TRUE
     NEEDS_MIDI_INPUT TRUE
     NEEDS_MIDI_OUTPUT TRUE
-    # Ableton Live rejects VST3 plug-ins advertised as effects when they have
-    # no audio input bus. NDLR is a MIDI generator, so expose it as a silent
-    # instrument/generator in VST3 hosts while keeping the AU MIDI-processor
-    # type selected by IS_MIDI_EFFECT.
-    VST3_CATEGORIES Instrument Generator
-    # Keep the plug-in folders in sync with the binaries that have just been built.
-    # Otherwise hosts continue to load an older AU/VST3 while only the Standalone
-    # application reflects the latest source and layout changes.
-    COPY_PLUGIN_AFTER_BUILD TRUE
 )
 
 juce_generate_juce_header(NDLR)
 
-# The exported editor state is compiled into the plug-in and provides the
+# The exported editor state is compiled into the application and provides the
 # default UI layout for new instances. Saved projects can still override it.
 juce_add_binary_data(NDLRDefaultLayout
     NAMESPACE ndlr_resources
@@ -95,7 +87,6 @@ target_sources(NDLR PRIVATE
 target_compile_definitions(NDLR PUBLIC
     JUCE_WEB_BROWSER=0
     JUCE_USE_CURL=0
-    JUCE_VST3_CAN_REPLACE_VST2=0
 )
 
 target_link_libraries(NDLR PRIVATE
@@ -139,13 +130,11 @@ if(BUILD_TESTING)
     add_test(NAME NDLR.EngineRegression COMMAND NDLRTests)
 endif()
 
-option(NDLR_ADHOC_SIGN_BUNDLES "Ad-hoc sign complete local macOS bundles after generation" ON)
+option(NDLR_ADHOC_SIGN_BUNDLES "Ad-hoc sign the local macOS app bundle after generation" ON)
 if(APPLE AND NDLR_ADHOC_SIGN_BUNDLES)
-    foreach(bundle_target NDLR_Standalone NDLR_AU NDLR_VST3)
-        add_custom_command(TARGET ${bundle_target} POST_BUILD
-            COMMAND /usr/bin/codesign --force --deep --sign - "$<TARGET_BUNDLE_DIR:${bundle_target}>"
-            COMMENT "Ad-hoc signing the complete ${bundle_target} bundle"
-            VERBATIM
-        )
-    endforeach()
+    add_custom_command(TARGET NDLR_Standalone POST_BUILD
+        COMMAND /usr/bin/codesign --force --deep --sign - "$<TARGET_BUNDLE_DIR:NDLR_Standalone>"
+        COMMENT "Ad-hoc signing the complete NDLR_Standalone bundle"
+        VERBATIM
+    )
 endif()
