@@ -1127,9 +1127,8 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
         const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
         const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
         for (const auto interval : ndlr::harmony::dominantColourIntervals (
-                 scale, keyClass, degree, colour == ndlr::harmony::colour13ths))
-            if (interval >= 0)
-                chordClasses[static_cast<size_t> ((rootClass + interval) % 12)] = true;
+                 scale, keyClass, degree))
+            chordClasses[static_cast<size_t> ((rootClass + interval) % 12)] = true;
     }
     else if (chromatic[0] >= 0)
     {
@@ -1253,13 +1252,10 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
     }
     else if (colour == colour13ths)
     {
-        // 13ths : 9e et 13e (éventuellement altérées par la gamme) au-dessus
-        // de l'accord de base 1-3-5-b7.
-        const auto intervals = dominantColourIntervals (scale, keyClass, degree, true);
-        for (const auto index : { 4, 5 })
-            if (intervals[static_cast<size_t> (index)] >= 0)
-                upperExtensionClasses[static_cast<size_t> (
-                    (rootClass + intervals[static_cast<size_t> (index)]) % 12)] = true;
+        // 13ths : 9e, 11e et 13e de la gamme au-dessus de l'accord de base.
+        markScaleExtension (1);
+        markScaleExtension (3);
+        markScaleExtension (5);
     }
     else if (colour == 7)
         upperExtensionClasses[static_cast<size_t> ((rootClass + 2) % 12)] = true;

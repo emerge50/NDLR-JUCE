@@ -32,7 +32,7 @@ inline constexpr std::array<std::array<int, 6>, 10> chromaticColourIntervals {{
     {{ -1, -1, -1, -1, -1, -1 }},  // 7ths
     {{ -1, -1, -1, -1, -1, -1 }},  // 9ths
     {{ -1, -1, -1, -1, -1, -1 }},  // 11ths
-    {{ -1, -1, -1, -1, -1, -1 }},  // 13ths : dominante, voir dominantColourIntervals
+    {{ -1, -1, -1, -1, -1, -1 }},  // 13ths : 7 notes de la gamme empilées en tierces
     {{ -1, -1, -1, -1, -1, -1 }},  // Suspended
     {{ -1, -1, -1, -1, -1, -1 }},  // 6ths & 7ths
     {{ 0, 3, 7, 10, 14, -1 }},     // Minor 7ths & 9ths
@@ -45,51 +45,42 @@ inline constexpr int colourDominant7ths = 9;
 
 [[nodiscard]] constexpr bool isDominantColour (int colour) noexcept
 {
-    return colour == colour13ths || colour == colourDominant7ths;
+    return colour == colourDominant7ths;
 }
 
-// Intervalles (depuis la fondamentale du degré) des couleurs dominantes.
-// La tierce majeure et la 7e mineure sont imposées ; la quinte, la 9e et la
-// 13e (13ths seulement) sont prises dans la gamme, comme les tensions en jazz.
-// Gamme à 7 notes : la 5e, la 2e et la 6e note de la gamme depuis le degré
-// (C Locrian : Gb ; C Phrygian : Db et Ab). Autres gammes, par préférence :
-//   quinte : 5 juste, sinon #5, sinon b5
-//   9e     : 9, sinon b9, sinon #9
-//   13e    : 13, sinon b13
-// Une note absente de la gamme retombe sur sa forme naturelle.
-// Résultat : { 0, 4, quinte, 10, 9e, 13e } (9e et 13e à -1 pour Dominant 7ths).
-[[nodiscard]] inline std::array<int, 6> dominantColourIntervals (
-    const Scale& scale, int keyClass, int degree, bool withTensions) noexcept
+// Intervalles (depuis la fondamentale du degré) de la couleur Dominant 7ths.
+// La tierce majeure et la 7e mineure sont imposées ; la quinte est prise dans
+// la gamme : la 5e note de la gamme depuis le degré pour une gamme à 7 notes
+// (C Locrian : Gb), sinon par préférence 5 juste, #5, b5.
+// Une note absente de la gamme retombe sur la quinte juste.
+// Résultat : { 0, 4, quinte, 10 }.
+[[nodiscard]] inline std::array<int, 4> dominantColourIntervals (
+    const Scale& scale, int keyClass, int degree) noexcept
 {
     degree = ((degree % scale.length) + scale.length) % scale.length;
     const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
-    const auto scaleStep = [&] (int steps, int low, int high, int fallback)
-    {
-        if (scale.length != 7)
-            return fallback;
-        const auto pitch = scale.intervals[static_cast<size_t> ((degree + steps) % 7)];
-        auto interval = ((keyClass + pitch - rootClass) % 12 + 12) % 12;
-        while (interval < low) interval += 12;
-        return interval <= high ? interval : fallback;
-    };
     std::array<bool, 12> inScale {};
     for (auto i = 0; i < scale.length; ++i)
         inScale[static_cast<size_t> (((keyClass + scale.intervals[static_cast<size_t> (i)]
                                        - rootClass) % 12 + 12) % 12)] = true;
-    const auto pick = [&inScale] (std::initializer_list<int> preferences)
+    auto fifth = 7;
+    if (scale.length == 7)
     {
-        for (const auto interval : preferences)
-            if (inScale[static_cast<size_t> (interval % 12)])
-                return interval;
-        return *preferences.begin();
-    };
-    const auto fifth = scaleStep (4, 6, 8, pick ({ 7, 8, 6 }));
-    if (! withTensions)
-        return {{ 0, 4, fifth, 10, -1, -1 }};
-    const auto ninth = scaleStep (1, 13, 15, pick ({ 14, 13, 15 }));
-    const auto thirteenth = scaleStep (5, 20, 21, pick ({ 21, 20 }));
-    // b13 et #5 sont la même note : la 13e est alors déjà jouée comme quinte.
-    return {{ 0, 4, fifth, 10, ninth, thirteenth % 12 == fifth ? -1 : thirteenth }};
+        const auto interval = ((scale.intervals[static_cast<size_t> ((degree + 4) % 7)]
+                                + keyClass - rootClass) % 12 + 12) % 12;
+        if (interval >= 6 && interval <= 8)
+            fifth = interval;
+    }
+    else
+    {
+        for (const auto candidate : { 7, 8, 6 })
+            if (inScale[static_cast<size_t> (candidate)])
+            {
+                fifth = candidate;
+                break;
+            }
+    }
+    return {{ 0, 4, fifth, 10 }};
 }
 
 // Ordre des voicings du Pad (version 3). Le Voicing décrit l'écartement des
