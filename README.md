@@ -6,8 +6,8 @@ Portage progressif du projet NDLR Max vers JUCE.
 
 ## Télécharger
 
-Les binaires macOS Universal 2 pour Apple Silicon et Intel (Standalone, Audio
-Unit et VST3) sont disponibles dans la
+Les binaires macOS Universal 2 pour Apple Silicon et Intel (application
+autonome) sont disponibles dans la
 [dernière release GitHub](https://github.com/emerge50/NDLR-JUCE/releases/latest).
 
 ## Configuration
@@ -25,7 +25,9 @@ cmake --build build --config Debug -j 4
 ctest --test-dir build --output-on-failure -C Debug
 ```
 
-Les cibles produites sont l'application autonome, l'Audio Unit et le VST3.
+NDLR est une application autonome (Standalone) : aucun plug-in AU ou VST3
+n'est produit. Après compilation, l'application se trouve dans
+`build/NDLR_artefacts/Debug/Standalone/NDLR.app`.
 
 L'architecture macOS native est utilisée par défaut. Pour produire un binaire
 universel, ajouter `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` à la configuration.

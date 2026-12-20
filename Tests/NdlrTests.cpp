@@ -816,8 +816,8 @@ void testChordNames()
         expect (actual == expected, "chord names must describe the chord actually played");
     };
     // Gammes : 0 Major, 5 Minor (Aeolian). Couleurs : 0 Triads, 1 7ths,
-    // 2 9ths, 3 11ths, 4 13ths, 5 Suspended, 7 Minor 7ths & 9ths,
-    // 8 Suspended 4ths 7ths & 9ths, 9 Dominant 7ths.
+    // 2 9ths, 3 11ths, 4 13ths, 5 Sus 4, 7 Minor 7ths & 9ths,
+    // 8 Suspended 4ths 7ths & 9ths, 9 Dominant 7ths, 10 Sus 2.
     check (name (0, 0, 0), "C");
     check (name (0, 1, 0), "Dm");
     check (name (0, 6, 0), "Bdim");
@@ -827,16 +827,23 @@ void testChordNames()
     check (name (0, 4, 1), "G7");
     check (name (0, 6, 1), "Bm7b5");
     check (name (0, 0, 9), "C7");
-    check (name (5, 0, 9), "C7");
+    check (name (5, 0, 9), "Cm7");
+    check (name (0, 1, 9), "Dm7");
+    check (name (0, 3, 9), "F7");
     check (name (0, 0, 2), "Cmaj9");
     check (name (0, 1, 2), "Dm9");
-    check (name (0, 0, 3), "Cmaj11");
-    check (name (0, 0, 4), "Cmaj13");
+    check (name (0, 0, 3), "Cmaj9(#11)");  // 11ths majeur : C E G B D F#
+    check (name (0, 4, 3), "G9(#11)");     // G B D F A C#
+    check (name (0, 1, 3), "Dm11");        // mineur : 11e juste
+    check (name (0, 0, 4), "Cmaj13(#11)");
     check (name (0, 1, 4), "Dm13");
-    check (name (0, 4, 4), "G13");
-    check (name (6, 0, 9), "C7(b5)");
+    check (name (5, 0, 4), "Cm13");       // C mineur : C Eb G Bb D F A
+    check (name (0, 4, 4), "G13(#11)");
+    check (name (6, 0, 9), "Cm7b5");
     check (name (10, 0, 9), "C7(#5)");
     check (name (0, 0, 5), "Csus4");
+    check (name (0, 0, 10), "Csus2");
+    check (name (0, 1, 10), "Dsus2");
     check (name (0, 0, 7), "Cm9");
     check (name (0, 0, 8), "C9sus4");
     check (name (0, 2, 1, 1), "Bm7");   // G majeur, degré III : B D F# A
@@ -885,14 +892,21 @@ void testPadVoicingInversionAndRegister()
     expectNotes (voice (0, padClose), { 48, 52, 55 }, "Close triad: C2 E2 G2");
     expectNotes (voice (2, padClose), { 48, 52, 55, 59, 62 },
                  "Close 9ths must stack the 9th above the base chord: C2 E2 G2 B2 D3");
-    expectNotes (voice (3, padClose), { 48, 52, 55, 59, 62, 65 },
-                 "Close 11ths: C2 E2 G2 B2 D3 F3");
-    expectNotes (voice (4, padClose), { 48, 52, 55, 59, 62, 65, 69 },
-                 "Close 13ths stacks the whole scale: C2 E2 G2 B2 D3 F3 A3");
-    expect (juce::String (colourNames.back()) == "Dominant 7ths",
-            "Dominant 7ths must be appended after the nine NDLR-Max colours");
+    expectNotes (voice (3, padClose), { 48, 52, 55, 59, 62, 66 },
+                 "Close 11ths on a major chord takes the #11: C2 E2 G2 B2 D3 F#3");
+    expectNotes (voice (3, padClose, 0, 1), { 50, 53, 57, 60, 64, 67 },
+                 "Close 11ths on a minor chord keeps the 11th: D2 F2 A2 C3 E3 G3");
+    expectNotes (voice (4, padClose), { 48, 52, 55, 59, 62, 66, 69 },
+                 "Close 13ths on a major chord takes the #11: C2 E2 G2 B2 D3 F#3 A3");
+    expect (juce::String (colourNames[9]) == "Dominant 7ths"
+                && juce::String (colourNames.back()) == "Sus 2",
+            "Dominant 7ths then Sus 2 must be appended after the nine NDLR-Max colours");
+    expectNotes (voice (5, padClose), { 48, 53, 55 }, "Sus 4 on I: C2 F2 G2");
+    expectNotes (voice (10, padClose), { 48, 50, 55 }, "Sus 2 on I: C2 D2 G2");
+    expectNotes (voice (10, padClose, 0, 4), { 55, 57, 62 }, "Sus 2 on V: G2 A2 D3");
     expectNotes (voice (9, padClose), { 48, 52, 55, 58 }, "Dominant 7ths on I: C7 = C2 E2 G2 Bb2");
-    expectNotes (voice (9, padClose, 0, 1), { 50, 54, 57, 60 }, "Dominant 7ths on II: D7 = D2 F#2 A2 C3");
+    expectNotes (voice (9, padClose, 0, 1), { 50, 53, 57, 60 }, "Dominant 7ths on II takes the scale third: Dm7 = D2 F2 A2 C3");
+    expectNotes (voice (9, padClose, 0, 3), { 53, 57, 60, 63 }, "Dominant 7ths on IV: F7 = F2 A2 C3 Eb3");
     expectNotes (voice (9, padDrop2), { 55, 60, 64, 70 }, "Dominant 7ths Drop 2: G2 C3 E3 Bb3");
     const auto scaleVoice = [] (int scale, int chordType)
     {
@@ -902,20 +916,20 @@ void testPadVoicingInversionAndRegister()
         return NdlrEngine::calculatePadVoicing (harmony, NdlrEngine::PadSettings {});
     };
     // Gammes : 2 Phrygian, 5 Minor, 6 Locrian, 10 Whole Tone.
-    expectNotes (scaleVoice (5, 4), { 48, 51, 55, 58, 62, 65, 68 },
-                 "13ths in Minor follows the scale: C2 Eb2 G2 Bb2 D3 F3 Ab3");
-    expectNotes (scaleVoice (2, 4), { 48, 51, 55, 58, 61, 65, 68 },
-                 "13ths in Phrygian follows the scale: C2 Eb2 G2 Bb2 Db3 F3 Ab3");
-    expectNotes (scaleVoice (6, 9), { 48, 52, 54, 58 },
-                 "Dominant 7ths in Locrian takes the b5: C2 E2 Gb2 Bb2");
+    expectNotes (scaleVoice (5, 4), { 48, 51, 55, 58, 62, 65, 69 },
+                 "13ths in Minor takes a major 13th: C2 Eb2 G2 Bb2 D3 F3 A3");
+    expectNotes (scaleVoice (2, 4), { 48, 51, 55, 58, 61, 65, 69 },
+                 "13ths in Phrygian takes a major 13th: C2 Eb2 G2 Bb2 Db3 F3 A3");
+    expectNotes (scaleVoice (6, 9), { 48, 51, 54, 58 },
+                 "Dominant 7ths in Locrian takes the scale third and b5: C2 Eb2 Gb2 Bb2");
     expectNotes (scaleVoice (10, 9), { 48, 52, 56, 58 },
                  "Dominant 7ths in Whole Tone takes the #5: C2 E2 G#2 Bb2");
-    expectNotes (scaleVoice (5, 9), { 48, 52, 55, 58 },
-                 "Dominant 7ths in Minor keeps the perfect fifth: C2 E2 G2 Bb2");
+    expectNotes (scaleVoice (5, 9), { 48, 51, 55, 58 },
+                 "Dominant 7ths in Minor takes the scale third: Cm7 = C2 Eb2 G2 Bb2");
     expectNotes (voice (4, padClose, 0, 1), { 50, 53, 57, 60, 64, 67, 71 },
                  "13ths on II follows the scale: Dm13 = D2 F2 A2 C3 E3 G3 B3");
-    expectNotes (voice (4, padClose, 1), { 52, 55, 59, 60, 62, 65, 69 },
-                 "1st inversion must invert the base chord only: E2 G2 B2 C3 D3 F3 A3");
+    expectNotes (voice (4, padClose, 1), { 52, 55, 59, 60, 62, 66, 69 },
+                 "1st inversion must invert the base chord only: E2 G2 B2 C3 D3 F#3 A3");
     expectNotes (voice (0, padClose, 2), { 55, 60, 64 }, "2nd inversion triad: G2 C3 E3");
     expectNotes (voice (1, padClose, 3), { 59, 60, 64, 67 }, "3rd inversion Cmaj7: B2 C3 E3 G3");
     expectNotes (voice (0, padClose, 3), { 48, 52, 55 },
@@ -928,7 +942,7 @@ void testPadVoicingInversionAndRegister()
     expectNotes (voice (1, padDrop2), { 55, 60, 64, 71 }, "Drop 2 Cmaj7: G2 C3 E3 B3");
     expectNotes (voice (1, padDrop3), { 52, 60, 67, 71 }, "Drop 3 Cmaj7: E2 C3 G3 B3");
     expectNotes (voice (1, padDrop2And3), { 52, 55, 60, 71 }, "Drop 2 & 3 Cmaj7: E2 G2 C3 B3");
-    expectNotes (voice (4, padDrop2), { 55, 60, 64, 71, 74, 77, 81 },
+    expectNotes (voice (4, padDrop2), { 55, 60, 64, 71, 74, 78, 81 },
                  "Drop 2 must keep 13th extensions above the dropped chord");
     expectNotes (voice (0, padDrop2), { 52, 60, 67 }, "Drop 2 triad: E2 C3 G3");
     expectNotes (voice (1, padShell), { 48, 59, 64 }, "Shell Cmaj7: C2 B2 E3");
@@ -1086,8 +1100,10 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
 {
     expect (ndlr::harmony::scales.size() == 15,
             "the harmony catalogue must expose the 15 original NDLR scales");
-    expect (ndlr::harmony::colourNames.size() == 10,
-            "the harmony catalogue must expose the 9 NDLR-Max colours plus Dominant 7ths");
+    expect (ndlr::harmony::colourNames.size() == 11,
+            "the harmony catalogue must expose the 9 NDLR-Max colours plus Dominant 7ths and Sus 2");
+    expect (juce::String (ndlr::harmony::colourNames[5]) == "Sus 4",
+            "Suspended is renamed Sus 4 at its saved index");
 
     static constexpr std::array<const char*, 15> expectedNames {{
         "Major", "Dorian", "Phrygian", "Lydian", "Mixolydian",
@@ -1143,6 +1159,12 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
             return Formula { {{ 0, 3, 7, 10, 14, 0, 0 }}, 5, true };
         if (colour == 8)
             return Formula { {{ 0, 5, 7, 10, 14, 0, 0 }}, 5, true };
+        if (colour == 10) // Sus 2 : fondamentale, 2e et 5e de la gamme.
+        {
+            if (scaleLength == 2) return Formula { {{ 0, 1, 0, 0, 0, 0, 0 }}, 2 };
+            if (scaleLength == 5) return Formula { {{ 0, 1, 3, 0, 0, 0, 0 }}, 3 };
+            return Formula { {{ 0, 1, 4, 0, 0, 0, 0 }}, 3 };
+        }
 
         if (scaleLength == 7)
         {
@@ -1214,29 +1236,31 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                 if (colour == 9)
                 {
                     // Écart volontaire avec NDLR-Max : Dominant 7ths.
-                    // Tierce majeure et 7e mineure imposées ; quinte prise dans la gamme.
+                    // 7e mineure imposée ; tierce et quinte prises dans la gamme.
                     const auto root = scale.intervals[static_cast<size_t> (degree % scale.length)];
                     std::array<bool, 12> inScale {};
                     for (auto i = 0; i < scale.length; ++i)
                         inScale[static_cast<size_t> ((scale.intervals[static_cast<size_t> (i)]
                                                       - root + 12) % 12)] = true;
-                    auto fifth = 7;
-                    if (scale.length == 7)
+                    const auto fromScale = [&] (int steps, int low, int high,
+                                                std::initializer_list<int> options)
                     {
-                        const auto interval = (scale.intervals[static_cast<size_t> (
-                            (degree + 4) % 7)] - root + 12) % 12;
-                        if (interval >= 6 && interval <= 8) fifth = interval;
-                    }
-                    else
-                    {
-                        for (const auto option : { 7, 8, 6 })
-                            if (inScale[static_cast<size_t> (option)]) { fifth = option; break; }
-                    }
-                    const std::vector<int> intervals { 0, 4, fifth, 10 };
+                        if (scale.length == 7)
+                        {
+                            const auto interval = (scale.intervals[static_cast<size_t> (
+                                (degree + steps) % 7)] - root + 12) % 12;
+                            if (interval >= low && interval <= high) return interval;
+                        }
+                        for (const auto option : options)
+                            if (inScale[static_cast<size_t> (option)]) return option;
+                        return *options.begin();
+                    };
+                    const std::vector<int> intervals { 0, fromScale (2, 3, 4, { 4, 3 }),
+                                                       fromScale (4, 6, 8, { 7, 8, 6 }), 10 };
                     for (const auto interval : intervals)
                         expected[static_cast<size_t> ((root + interval) % 12)] = true;
                     expect (actual == expected,
-                            "Dominant 7ths must take its fifth from the scale");
+                            "Dominant 7ths must take its third and fifth from the scale");
                     continue;
                 }
                 const auto formula = expectedFormula (scale.length, colour);
@@ -1257,6 +1281,27 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                             rawIndex % scale.length)];
                     }
                     expected[static_cast<size_t> (pitchClass % 12)] = true;
+                }
+                // Écart volontaire avec NDLR-Max : 11ths et 13ths sur un accord
+                // majeur remplacent la 11e juste par la 11e augmentée.
+                if (colour == 3 || colour == 4)
+                {
+                    const auto root = scale.intervals[static_cast<size_t> (degree % scale.length)];
+                    auto& third = expected[static_cast<size_t> ((root + 4) % 12)];
+                    auto& eleventh = expected[static_cast<size_t> ((root + 5) % 12)];
+                    if (third && eleventh)
+                    {
+                        eleventh = false;
+                        expected[static_cast<size_t> ((root + 6) % 12)] = true;
+                    }
+                    // 13ths sur un accord mineur : 13e majeure, pas de b13.
+                    auto& flatThirteenth = expected[static_cast<size_t> ((root + 8) % 12)];
+                    if (colour == 4 && ! third && expected[static_cast<size_t> ((root + 3) % 12)]
+                        && expected[static_cast<size_t> ((root + 7) % 12)] && flatThirteenth)
+                    {
+                        flatThirteenth = false;
+                        expected[static_cast<size_t> ((root + 9) % 12)] = true;
+                    }
                 }
 
                 expect (actual == expected,

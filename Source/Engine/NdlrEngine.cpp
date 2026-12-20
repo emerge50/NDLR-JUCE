@@ -1109,7 +1109,9 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
     }};
     static constexpr Formula formula2 {{ 0, 1, x, x, x, x, x }};
     static constexpr Formula sixthsAndSevenths {{ 0, 2, 4, 5, 6, x, x }};
-    static constexpr std::array<int, 7> colourToLegacyType { 0, 1, 7, 12, 13, 3, 4 };
+    // Formule diatonique de chaque couleur (couleurs 7 à 9 : non utilisées,
+    // elles sont chromatiques ou dominantes). Sus 4 = type 3, Sus 2 = type 2.
+    static constexpr std::array<int, 11> colourToLegacyType { 0, 1, 7, 12, 13, 3, 4, 0, 0, 0, 2 };
 
     const auto& scale = ndlr::harmony::scales[static_cast<size_t> (
         juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
@@ -1163,6 +1165,30 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
                 + keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))]
                 + scale.intervals[static_cast<size_t> (scaleIndex)] + octave * 12;
             chordClasses[static_cast<size_t> (note % 12)] = true;
+        }
+
+        // 11ths et 13ths sur un accord majeur : la 11e juste (qui frotte avec
+        // la tierce) devient une 11e augmentée, ex. C E G B D F# (A).
+        if (colour == ndlr::harmony::colour11ths || colour == ndlr::harmony::colour13ths)
+        {
+            const auto rootClass = (keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))]
+                + scale.intervals[static_cast<size_t> (
+                    juce::jlimit (0, 6, harmony.degree) % scale.length)]) % 12;
+            const auto at = [&] (int interval) -> bool&
+            { return chordClasses[static_cast<size_t> ((rootClass + interval) % 12)]; };
+            if (at (4) && at (5))
+            {
+                at (5) = false;
+                at (6) = true;
+            }
+            // 13ths sur un accord mineur : la 13e est majeure (pas de b13),
+            // ex. C Eb G Bb D F A.
+            if (colour == ndlr::harmony::colour13ths
+                && at (3) && ! at (4) && at (7) && at (8))
+            {
+                at (8) = false;
+                at (9) = true;
+            }
         }
     }
 
@@ -1245,17 +1271,35 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
         upperExtensionClasses[static_cast<size_t> (
             (keyClass + scale.intervals[static_cast<size_t> (scaleIndex)]) % 12)] = true;
     };
+    // 11e juste, ou augmentée sur un accord majeur (voir getMidiNote).
+    const auto markEleventh = [&]
+    {
+        const auto sharpEleventh = (rootClass + 6) % 12;
+        if (chordClasses[static_cast<size_t> ((rootClass + 4) % 12)]
+            && chordClasses[static_cast<size_t> (sharpEleventh)])
+            upperExtensionClasses[static_cast<size_t> (sharpEleventh)] = true;
+        else
+            markScaleExtension (3);
+    };
     if (colour == 2 || colour == 3)
     {
         markScaleExtension (1); // 9th
-        if (colour == 3) markScaleExtension (3); // 11th
+        if (colour == colour11ths) markEleventh();
     }
     else if (colour == colour13ths)
     {
-        // 13ths : 9e, 11e et 13e de la gamme au-dessus de l'accord de base.
+        // 13ths : 9e, 11e (augmentée sur un accord majeur) et 13e (majeure
+        // sur un accord mineur) au-dessus de l'accord de base.
         markScaleExtension (1);
-        markScaleExtension (3);
-        markScaleExtension (5);
+        markEleventh();
+        // 13e majeure sur un accord mineur (voir getMidiNote).
+        const auto thirteenth = (rootClass + 9) % 12;
+        if (chordClasses[static_cast<size_t> ((rootClass + 3) % 12)]
+            && ! chordClasses[static_cast<size_t> ((rootClass + 4) % 12)]
+            && chordClasses[static_cast<size_t> (thirteenth)])
+            upperExtensionClasses[static_cast<size_t> (thirteenth)] = true;
+        else
+            markScaleExtension (5);
     }
     else if (colour == 7)
         upperExtensionClasses[static_cast<size_t> ((rootClass + 2) % 12)] = true;
