@@ -215,6 +215,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (harmonyWheel, "Harmony / Wheel");
     layoutDebugOverlay.addTarget (harmonyScale, "Harmony / Scales", "Harmony / Mode");
     layoutDebugOverlay.addTarget (harmonyType, "Harmony / Colors", "Harmony / Type");
+    layoutDebugOverlay.addTarget (harmonyColourMode, "Harmony / Color Mode");
+    layoutDebugOverlay.addTarget (harmonyEleventh, "Harmony / 11th");
     layoutDebugOverlay.addTarget (harmonyKeyMidiChannel, "Header / Key MIDI Channel",
                                   "Harmony / Key MIDI Channel");
     layoutDebugOverlay.addTarget (harmonyDegreeMidiChannel, "Header / Degree MIDI Channel",
@@ -291,6 +293,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
                                   "Harmony / Mode Label");
     layoutDebugOverlay.addTarget (harmonyTypeLabel, "Harmony / Colors Label",
                                   "Harmony / Type Label");
+    layoutDebugOverlay.addTarget (harmonyColourModeLabel, "Harmony / Color Mode Label");
     layoutDebugOverlay.addTarget (harmonyKeyMidiChannelLabel, "Header / Key MIDI Label",
                                   "Harmony / Key MIDI Label");
     layoutDebugOverlay.addTarget (harmonyDegreeMidiChannelLabel, "Header / Degree MIDI Label",
@@ -307,6 +310,26 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         harmonyScale.addItem (name, harmonyScale.getNumItems() + 1);
     for (const auto* name : ndlr::harmony::colourNames)
         harmonyType.addItem (name, harmonyType.getNumItems() + 1);
+    for (const auto* name : ndlr::harmony::colourModeNames)
+        harmonyColourMode.addItem (name, harmonyColourMode.getNumItems() + 1);
+    {
+        // Les titres de groupe ne sont pas des éléments : l'index sélectionné
+        // reste celui de ndlr::harmony::chromaticChords.
+        auto group = -1;
+        auto itemId = 1;
+        for (const auto& chord : ndlr::harmony::chromaticChords)
+        {
+            if (chord.group != group)
+            {
+                group = chord.group;
+                harmonyChromaticType.addSectionHeading (
+                    ndlr::harmony::chromaticGroupNames[static_cast<size_t> (group)]);
+            }
+            harmonyChromaticType.addItem (chord.menuName, itemId++);
+        }
+    }
+    harmonyEleventh.setClickingTogglesState (true);
+    harmonyEleventh.setTooltip ("13th chords: play the 11th");
     for (auto channel = 1; channel <= 16; ++channel)
     {
         harmonyKeyMidiChannel.addItem (juce::String (channel), channel);
@@ -315,7 +338,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     harmonyKeyMidiChannel.setTooltip ("MIDI notes on this channel select the harmony key");
     harmonyDegreeMidiChannel.setTooltip (
         "MIDI notes C, D, E, F, G, A and B on this channel select degrees I to VII");
-    for (auto* menu : { &harmonyScale, &harmonyType, &harmonyKeyMidiChannel, &harmonyDegreeMidiChannel })
+    for (auto* menu : { &harmonyScale, &harmonyType, &harmonyColourMode, &harmonyChromaticType,
+                        &harmonyKeyMidiChannel, &harmonyDegreeMidiChannel })
     {
         menu->setColour (juce::ComboBox::textColourId, ndlr::ui::green);
         menu->setColour (juce::ComboBox::arrowColourId, ndlr::ui::green);
@@ -331,8 +355,11 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     };
     configureHarmonyLabel (harmonyScaleLabel, "SCALES");
     configureHarmonyLabel (harmonyTypeLabel, "COLORS");
+    configureHarmonyLabel (harmonyColourModeLabel, "MODE");
     harmonyScale.setName ("Harmony Scales");
     harmonyType.setName ("Harmony Colors");
+    harmonyColourMode.setName ("Harmony Color Mode");
+    harmonyChromaticType.setName ("Harmony Chromatic Chord");
     configureHarmonyLabel (harmonyKeyMidiChannelLabel, "KEY MIDI CH");
     configureHarmonyLabel (harmonyDegreeMidiChannelLabel, "DEG MIDI CH");
     for (auto* label : { &harmonyKeyMidiChannelLabel, &harmonyDegreeMidiChannelLabel })
@@ -343,6 +370,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     }
     harmony.addAndMakeVisible (harmonyScale);
     harmony.addAndMakeVisible (harmonyType);
+    harmony.addChildComponent (harmonyChromaticType);
+    harmony.addAndMakeVisible (harmonyColourMode);
+    harmony.addAndMakeVisible (harmonyEleventh);
     addAndMakeVisible (harmonyKeyMidiChannel);
     addAndMakeVisible (harmonyDegreeMidiChannel);
     harmony.addAndMakeVisible (harmonyWheel);
@@ -1344,9 +1374,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
              &motif2RegisterButtons[4],
              &motif2Humanize, &motif2Accent })
         colourEditable (*component, ndlr::ui::orange);
-    for (auto* component : std::array<juce::Component*, 24> {
+    for (auto* component : std::array<juce::Component*, 26> {
              &transportPlay, &transportTempo, &transportClockSource, &transportClockOut,
-             &layoutDebugButton, &harmonyScale, &harmonyType,
+             &layoutDebugButton, &harmonyScale, &harmonyType, &harmonyColourMode, &harmonyEleventh,
              &harmonyKeyMidiChannel, &harmonyDegreeMidiChannel,
              &padOn, &padStrum, &padGroup, &padVoiceLeading, &padVoicing, &padInversionMode, &padRegister,
              &padVelocity, &padStrumDivision, &padChannel, &padQuantize,
@@ -1391,6 +1421,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         parameters, "transport.clockOut", transportClockOut);
     harmonyScaleAttachment = std::make_unique<ComboAttachment> (parameters, "harmony.scale", harmonyScale);
     harmonyTypeAttachment = std::make_unique<ComboAttachment> (parameters, "harmony.type", harmonyType);
+    harmonyColourModeAttachment = std::make_unique<ComboAttachment> (
+        parameters, "harmony.colourMode", harmonyColourMode);
+    harmonyChromaticTypeAttachment = std::make_unique<ComboAttachment> (
+        parameters, "harmony.chromaticType", harmonyChromaticType);
+    harmonyEleventhAttachment = std::make_unique<ButtonAttachment> (
+        parameters, "harmony.eleventh", harmonyEleventh);
     harmonyKeyMidiChannelAttachment = std::make_unique<ComboAttachment> (
         parameters, "harmony.keyMidiChannel", harmonyKeyMidiChannel);
     harmonyDegreeMidiChannelAttachment = std::make_unique<ComboAttachment> (
@@ -1843,6 +1879,15 @@ void NdlrAudioProcessorEditor::resized()
     auto typeArea = harmonyControls.removeFromLeft (155).reduced (5, 4);
     harmonyTypeLabel.setBounds (typeArea.removeFromTop (22));
     harmonyType.setBounds (typeArea.removeFromTop (28));
+    // Mode d'enrichissement et 11e des accords de 13e, sous Scales / Colors.
+    auto modeControls = harmonyContent.removeFromTop (70);
+    auto modeArea = modeControls.removeFromLeft (165).reduced (5, 4);
+    harmonyColourModeLabel.setBounds (modeArea.removeFromTop (22));
+    harmonyColourMode.setBounds (modeArea.removeFromTop (28));
+    modeControls.removeFromLeft (18);
+    auto eleventhArea = modeControls.removeFromLeft (155).reduced (5, 4);
+    eleventhArea.removeFromTop (22);
+    harmonyEleventh.setBounds (eleventhArea.removeFromTop (28).withWidth (80));
     area.removeFromTop (12);
 
     area.removeFromBottom (180);
@@ -2697,6 +2742,25 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     };
     const auto rawInt = [&parameters] (const juce::String& id)
     { return juce::roundToInt (parameters.getRawParameterValue (id)->load()); };
+    // Couleur effective (mode, type modulé du mode actif, 11e) pour les aperçus.
+    const auto setColourSettings = [&] (NdlrEngine::HarmonySettings& settings)
+    {
+        settings.colourMode = rawInt ("harmony.colourMode");
+        settings.playEleventh = rawInt ("harmony.eleventh") != 0;
+        settings.chordType = rawInt ("harmony.type");
+        settings.chromaticType = rawInt ("harmony.chromaticType");
+        if (settings.colourMode == ndlr::harmony::colourModeChromatic)
+            settings.chromaticType = modValue (ndlr::modulation::harmonyChordType,
+                                               settings.chromaticType);
+        else
+            settings.chordType = modValue (ndlr::modulation::harmonyChordType,
+                                           settings.chordType);
+    };
+    const auto activeColourName = [&]
+    {
+        return rawInt ("harmony.colourMode") == ndlr::harmony::colourModeChromatic
+            ? harmonyChromaticType.getText() : harmonyType.getText();
+    };
     const auto externalClockSelected = rawInt ("transport.clockSource") == 1;
     transportPlay.setEnabled (! externalClockSelected);
     transportTempo.setEnabled (! externalClockSelected);
@@ -2726,7 +2790,29 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     };
 
     showCombo (harmonyScale, 2, "harmony.scale");
-    showCombo (harmonyType, 4, "harmony.type");
+    {
+        // COLORS : un seul menu visible selon le mode, au même emplacement
+        // (celui de harmonyType, que le mode Layout peut déplacer).
+        const auto chromatic = rawInt ("harmony.colourMode") == ndlr::harmony::colourModeChromatic;
+        harmonyType.setVisible (! chromatic);
+        harmonyChromaticType.setVisible (chromatic);
+        // En mode chromatique, la gamme n'intervient pas (degrés de la gamme majeure).
+        harmonyScale.setEnabled (! chromatic);
+        harmonyScaleLabel.setEnabled (! chromatic);
+        if (harmonyChromaticType.getBounds() != harmonyType.getBounds())
+            harmonyChromaticType.setBounds (harmonyType.getBounds());
+        if (chromatic)
+            showCombo (harmonyChromaticType, 4, "harmony.chromaticType");
+        else
+            showCombo (harmonyType, 4, "harmony.type");
+
+        // 11TH ne concerne que les accords de 13e.
+        harmonyEleventh.setEnabled (chromatic
+            ? ndlr::harmony::isChromaticThirteenth (juce::jlimit (
+                  0, static_cast<int> (ndlr::harmony::chromaticChords.size()) - 1,
+                  harmonyChromaticType.getSelectedItemIndex()))
+            : harmonyType.getSelectedItemIndex() == ndlr::harmony::diatonic13ths);
+    }
     showSourceButtons (motif1PatternTypeButtons, "motif1.patternType");
     showSourceButtons (motif2PatternTypeButtons, "motif2.patternType");
     showToggle (padOn, ndlr::modulation::padOn, "pad.on");
@@ -2922,11 +3008,12 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         wheelHarmony.root = key;
         wheelHarmony.scale = modValue (ndlr::modulation::harmonyMode, rawInt ("harmony.scale"));
         wheelHarmony.degree = degree;
-        wheelHarmony.chordType = modValue (ndlr::modulation::harmonyChordType,
-                                           rawInt ("harmony.type"));
-        harmonyWheel.setHarmonyNames (harmonyScale.getText(),
+        setColourSettings (wheelHarmony);
+        harmonyWheel.setHarmonyNames (
+            wheelHarmony.colourMode == ndlr::harmony::colourModeChromatic
+                ? juce::String ("Chromatic") : harmonyScale.getText(),
                                       NdlrEngine::chordName (wheelHarmony)
-                                          + "  (" + harmonyType.getText() + ")");
+                                          + "  (" + activeColourName() + ")");
     }
     auto rhythmLength = juce::roundToInt (parameters.getRawParameterValue (editorPrefix + "rhythmLength")->load());
     const auto rawRhythmMode = rawInt (editorPrefix + "rhythmMode");
@@ -3121,9 +3208,9 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         modValue (ndlr::modulation::harmonyMode, rawInt ("harmony.scale")),
         modValue (ndlr::modulation::harmonyDegree,
                   rawInt ("harmony.degree") - 1),
-        modValue (ndlr::modulation::harmonyChordType, rawInt ("harmony.type")),
-        0
+        0, 0
     };
+    setColourSettings (previewHarmony);
     NdlrEngine::PadSettings previewPad;
     previewPad.voicing = modValue (ndlr::modulation::padVoicing,
                                    rawInt ("pad.voicing"));
@@ -3146,8 +3233,9 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     const auto harmonyName = NdlrEngine::chordName (previewHarmony)
         + "  |  " + keyNames[static_cast<size_t> (
         juce::jlimit (0, 11, previewHarmony.root))]
-        + " / " + harmonyScale.getText()
-        + " / " + harmonyType.getText()
+        + " / " + (previewHarmony.colourMode == ndlr::harmony::colourModeChromatic
+                       ? juce::String ("Chromatic") : harmonyScale.getText())
+        + " / " + activeColourName()
         + " / degree " + juce::String (previewHarmony.degree + 1);
     ndlr::ui::PadVoicingControlState compactControls;
     compactControls.enabled = padOn.getToggleState();
