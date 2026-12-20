@@ -301,6 +301,161 @@ void testDronePositionMatchesDisplayedRegister()
     }
 }
 
+void testHarmonySequencerAlgorithm()
+{
+    using ndlr::sequencer::HarmonySequencer;
+    ndlr::sequencer::Settings settings;
+    settings.enabled = true;
+    settings.phrase = 4;
+    settings.tension = 40;
+    settings.variation = 20;
+
+    HarmonySequencer a, b, c;
+    a.restart (0, 7);
+    b.restart (0, 7);
+    c.restart (0, 8);
+    const auto first = a.preview (settings);
+    const auto same = b.preview (settings);
+    const auto other = c.preview (settings);
+    auto identical = true, different = false;
+    for (size_t i = 0; i < first.size(); ++i)
+    {
+        identical = identical && first[i].degree == same[i].degree;
+        different = different || first[i].degree != other[i].degree;
+    }
+    expect (identical, "the same seed must give the same progression");
+    expect (different, "another seed must give another progression");
+
+    // PHRASE 4 : chaque 4e accord est I, précédé de V (ou IV, cadence plagale).
+    HarmonySequencer phrase;
+    phrase.restart (0, 3);
+    auto previous = 0;
+    for (auto chord = 1; chord <= 64; ++chord)
+    {
+        const auto degree = phrase.advance (settings).degree;
+        expect (degree >= 0 && degree <= 6, "degrees must stay between I and VII");
+        if (chord % 4 == 0)
+            expect (degree == 0, "a phrase must end on I");
+        else if (chord % 4 == 3)
+            expect (degree == 4 || degree == 3, "a phrase cadence must go through V or IV");
+        else
+            expect (degree != previous, "free chords must not repeat the previous chord");
+        previous = degree;
+    }
+
+    // AUTO COLOR : la couleur dépend de la fonction et de la tension.
+    settings.autoColour = true;
+    settings.variation = 0;
+    settings.phrase = 2; // un accord libre, puis I
+    settings.tension = 0;
+    HarmonySequencer calm;
+    calm.restart (4, 1);
+    const auto calmCadence = calm.advance (settings);
+    expect (calmCadence.degree == 0 || calmCadence.degree == 3 || calmCadence.degree == 4,
+            "PHRASE 2 alternates a cadence chord and I");
+    HarmonySequencer colours;
+    colours.restart (0, 1);
+    settings.phrase = 0;
+    for (auto chord = 0; chord < 32; ++chord)
+    {
+        const auto next = colours.advance (settings);
+        const auto expectedColour = (next.degree == 4 || next.degree == 6) ? HarmonySequencer::sevenths
+                                  : (next.degree == 1 || next.degree == 3) ? HarmonySequencer::sevenths
+                                                                           : HarmonySequencer::triads;
+        expect (next.colour == expectedColour,
+                "calm AUTO COLOR: triads on rest chords, 7ths elsewhere");
+    }
+    settings.tension = 100;
+    HarmonySequencer tense;
+    tense.restart (0, 1);
+    for (auto chord = 0; chord < 32; ++chord)
+    {
+        const auto next = tense.advance (settings);
+        const auto expectedColour = (next.degree == 4 || next.degree == 6) ? HarmonySequencer::thirteenths
+                                  : (next.degree == 1 || next.degree == 3) ? HarmonySequencer::elevenths
+                                                                           : HarmonySequencer::ninths;
+        expect (next.colour == expectedColour,
+                "tense AUTO COLOR: 9ths on rest, 11ths on preparation, 13ths on tension");
+    }
+
+    // Rythme propre : 2 impulsions sur 4 pas.
+    settings.steps = 4;
+    settings.pulses = 2;
+    settings.rotation = 0;
+    auto pulses = 0;
+    for (auto boundary = 0; boundary < 8; ++boundary)
+        pulses += ndlr::sequencer::isPulse (settings, boundary) ? 1 : 0;
+    expect (pulses == 4 && ndlr::sequencer::isPulse (settings, 0)
+                && ! ndlr::sequencer::isPulse (settings, 1),
+            "the sequencer must follow its own euclidean rhythm");
+}
+
+void testHarmonySequencerInEngine()
+{
+    NdlrEngine::MotifSettings motif1, motif2;
+    motif1.enabled = motif2.enabled = false;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = false;
+    NdlrEngine::HarmonySettings harmony;
+
+    ndlr::sequencer::Settings settings;
+    settings.enabled = true;
+    settings.gridBars = 1;
+    settings.steps = 4;
+    settings.pulses = 4;
+    settings.phrase = 0;
+    settings.seed = 5;
+
+    ndlr::sequencer::HarmonySequencer expected;
+    expected.restart (0, 5);
+    const auto upcoming = expected.preview (settings);
+
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    engine.setHarmonySequencer (settings, 0, 0);
+    // 120 BPM, 48 kHz : 24000 échantillons par noire, blocs de 1000.
+    auto ppq = 0.0;
+    const auto block = [&]
+    {
+        juce::MidiBuffer midi;
+        engine.process (midi, 1000, hostPosition (ppq), true, {}, harmony,
+                        motif1, motif2, drone, {});
+        ppq += 1000.0 / 24000.0;
+    };
+    block();
+    expect (engine.getSequencerOutput().counter == 0,
+            "the starting chord must play the first step");
+    while (ppq < 11.9)
+        block();
+    const auto output = engine.getSequencerOutput();
+    expect (output.counter == 2 && output.degree == upcoming[1].degree,
+            "each pulse must move to the next chord of the progression");
+
+    // Accord joué à la main : le séquenceur en repart.
+    // Même un degré déjà joué par le séquenceur compte comme accord manuel.
+    const auto manualDegree = upcoming[0].degree;
+    harmony.degree = manualDegree;
+    engine.setHarmonySequencer (settings, manualDegree, 1);
+    block();
+    ndlr::sequencer::HarmonySequencer fromManual;
+    fromManual.restart (manualDegree, 5);
+    const auto next = fromManual.preview (settings)[0].degree;
+    expect (engine.getSequencerPreview (0).degree == next,
+            "a manual chord must restart the progression from that chord");
+    while (ppq < 15.9)
+        block();
+    const auto own = engine.getSequencerOutput();
+    expect (own.degree == next, "the next pulse must continue from the manual chord");
+
+    // Notre propre accord, revenu par les paramètres, ne relance pas le séquenceur.
+    harmony.degree = own.degree;
+    engine.setHarmonySequencer (settings, own.degree, 1);
+    const auto previewBefore = engine.getSequencerPreview (0).degree;
+    block();
+    expect (engine.getSequencerPreview (0).degree == previewBefore,
+            "the sequencer's own chord coming back must not restart it");
+}
+
 void testDroneTriggersAreSampleAccurate()
 {
     const auto firstNoteOn = [] (const juce::MidiBuffer& midi)
@@ -1600,6 +1755,8 @@ int main()
     testPatternStepGatesControlNoteLengths();
     testDronePositionMatchesDisplayedRegister();
     testDroneTriggersAreSampleAccurate();
+    testHarmonySequencerAlgorithm();
+    testHarmonySequencerInEngine();
     testDroneTempoDivision();
     testDroneStepModifiers();
     testMotifAccentsMatchNdlrMax();
