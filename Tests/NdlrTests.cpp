@@ -862,7 +862,8 @@ void testChordNames()
     check (chromaticName (24, 0, false), "Cmaj13(no 11)");
     check (chromaticName (31), "Cmaj7(#11)");
     check (chromaticName (32), "Cmaj9(#11)");
-    check (chromaticName (33, 0, false), "Cmaj13(#11)");
+    check (chromaticName (33), "Cmaj13(#11)");
+    check (chromaticName (33, 0, false), "Cmaj13(no 11)");
     check (name (0, 2, 1, 1), "Bm7");   // G majeur, degré III : B D F# A
     check (name (0, 6, 1, 1), "F#m7b5"); // G majeur, degré VII
     check (name (5, 2, 1, 10), "Dbmaj7"); // Bb mineur, degré III
@@ -967,8 +968,21 @@ void testPadVoicingInversionAndRegister()
                  "Chromatic maj7(#11): C2 E2 G2 B2 F#3");
     expectNotes (chromaticVoice (32), { 48, 52, 55, 59, 62, 66 },
                  "Chromatic maj9(#11): C2 E2 G2 B2 D3 F#3");
-    expectNotes (chromaticVoice (33, 0, false), { 48, 52, 55, 59, 62, 66, 69 },
-                 "Chromatic maj13(#11) always plays its #11: C2 E2 G2 B2 D3 F#3 A3");
+    expectNotes (chromaticVoice (33), { 48, 52, 55, 59, 62, 66, 69 },
+                 "Chromatic maj13(#11): C2 E2 G2 B2 D3 F#3 A3");
+    expectNotes (chromaticVoice (33, 0, false), { 48, 52, 55, 59, 62, 69 },
+                 "Chromatic maj13(#11) without its 11th: C2 E2 G2 B2 D3 A3");
+    {
+        // Mode chromatique : la gamme est ignorée, les degrés suivent la gamme majeure.
+        NdlrEngine::HarmonySettings harmony;
+        harmony.scale = 5; // Minor : ignoré
+        harmony.degree = 2;
+        harmony.colourMode = colourModeChromatic;
+        harmony.chromaticType = 7; // maj7
+        expectNotes (NdlrEngine::calculatePadVoicing (harmony, NdlrEngine::PadSettings {}),
+                     { 52, 56, 59, 63 },
+                     "Chromatic mode ignores the scale: degree III = Emaj7 = E2 G#2 B2 D#3");
+    }
     expectNotes (voice (0, padClose, 2), { 55, 60, 64 }, "2nd inversion triad: G2 C3 E3");
     expectNotes (voice (1, padClose, 3), { 59, 60, 64, 67 }, "3rd inversion Cmaj7: B2 C3 E3 G3");
     expectNotes (voice (0, padClose, 3), { 48, 52, 55 },
@@ -1332,12 +1346,13 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                     actual[static_cast<size_t> (
                         NdlrEngine::motifMidiNote (harmony, motif, voice) % 12)] = true;
                 std::array<bool, 12> expected {};
-                const auto root = scale.intervals[static_cast<size_t> (degree % scale.length)];
+                // La gamme est ignorée : fondamentale du degré dans la gamme majeure.
+                const auto root = ndlr::harmony::scales[0].intervals[static_cast<size_t> (degree)];
                 for (const auto interval : ndlr::harmony::chromaticChords[static_cast<size_t> (type)].intervals)
                     if (interval >= 0)
                         expected[static_cast<size_t> ((root + interval) % 12)] = true;
                 expect (actual == expected,
-                        "chromatic chords must use fixed intervals from the degree root");
+                        "chromatic chords must use fixed intervals from the major-scale degree root");
             }
         }
     }

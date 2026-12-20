@@ -503,7 +503,7 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
         && (division != droneLastDivision || patternLength != droneLastPatternLength);
     const auto harmonyChanged = harmonyRetrigger
         || harmonySettings.root != droneLastHarmonyRoot
-        || harmonySettings.scale != droneLastHarmonyScale
+        || effectiveScale (harmonySettings) != droneLastHarmonyScale
         || harmonySettings.degree != droneLastHarmonyDegree
         || colourKey (harmonySettings) != droneLastHarmonyChordType;
     const auto divisionPpq = static_cast<double> (getDivisionTicks (division))
@@ -733,7 +733,7 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     droneLastPatternLength = patternLength;
     droneLastSource = source;
     droneLastHarmonyRoot = harmonySettings.root;
-    droneLastHarmonyScale = harmonySettings.scale;
+    droneLastHarmonyScale = effectiveScale (harmonySettings);
     droneLastHarmonyDegree = harmonySettings.degree;
     droneLastHarmonyChordType = colourKey (harmonySettings);
 }
@@ -1096,7 +1096,7 @@ NdlrEngine::ChordTones NdlrEngine::chordTones (const HarmonySettings& harmony) n
     }};
 
     const auto& scale = scales[static_cast<size_t> (
-        juce::jlimit (0, static_cast<int> (scales.size()) - 1, harmony.scale))];
+        juce::jlimit (0, static_cast<int> (scales.size()) - 1, effectiveScale (harmony)))];
     const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
     const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
     const auto rootPitch = scale.intervals[static_cast<size_t> (degree)];
@@ -1120,8 +1120,8 @@ NdlrEngine::ChordTones NdlrEngine::chordTones (const HarmonySettings& harmony) n
         {
             if (interval < 0)
                 break;
-            if (interval == chromaticEleventh && isChromaticThirteenth (index)
-                && ! harmony.playEleventh)
+            if ((interval == chromaticEleventh || interval == chromaticEleventh + 1)
+                && isChromaticThirteenth (index) && ! harmony.playEleventh)
                 continue;
             add (interval);
         }
@@ -1212,7 +1212,7 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
     const auto& scale = ndlr::harmony::scales[static_cast<size_t> (
         juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
-                      harmony.scale))];
+                      effectiveScale (harmony)))];
 
     std::array<bool, 12> chordClasses {};
     const auto tones = chordTones (harmony);
@@ -1308,7 +1308,7 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
     }
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
     const auto& scale = scales[static_cast<size_t> (
-        juce::jlimit (0, static_cast<int> (scales.size()) - 1, harmony.scale))];
+        juce::jlimit (0, static_cast<int> (scales.size()) - 1, effectiveScale (harmony)))];
     const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
 
     // L'inversion ne fait tourner que l'accord de base.
@@ -1582,7 +1582,7 @@ juce::String NdlrEngine::chordName (const HarmonySettings& harmony)
 
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
     const auto& scale = ndlr::harmony::scales[static_cast<size_t> (juce::jlimit (
-        0, static_cast<int> (ndlr::harmony::scales.size()) - 1, harmony.scale))];
+        0, static_cast<int> (ndlr::harmony::scales.size()) - 1, effectiveScale (harmony)))];
     const auto key = juce::jlimit (0, 11, harmony.root);
     const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
     const auto rootClass = (keyMidi[static_cast<size_t> (key)]
@@ -1622,10 +1622,10 @@ juce::String NdlrEngine::chordName (const HarmonySettings& harmony)
             0, static_cast<int> (ndlr::harmony::chromaticChords.size()) - 1,
             harmony.chromaticType);
         juce::String name = names[static_cast<size_t> (rootClass)];
-        name << ndlr::harmony::chromaticChords[static_cast<size_t> (index)].symbol;
+        juce::String symbol = ndlr::harmony::chromaticChords[static_cast<size_t> (index)].symbol;
         if (ndlr::harmony::isChromaticThirteenth (index) && ! harmony.playEleventh)
-            name << "(no 11)";
-        return name;
+            symbol = symbol.replace ("(#11)", "") + "(no 11)";
+        return name + symbol;
     }
 
     const auto has = [&] (int interval)

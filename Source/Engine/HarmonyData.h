@@ -110,12 +110,11 @@ inline constexpr std::array<ChromaticChord, 34> chromaticChords {{
     { "maj13(#11)", "maj13(#11)", 3, {{ 0, 4, 7, 11, 14, 18, 21 }} }
 }};
 
-// Accords de 13e à 11e juste : la 11e n'est jouée que si harmony.eleventh
-// est actif. La #11 de maj13(#11) fait partie de l'accord : toujours jouée.
+// Accords de 13e : leur 11e (juste ou augmentée) n'est jouée que si
+// harmony.eleventh est actif.
 [[nodiscard]] constexpr bool isChromaticThirteenth (int index) noexcept
 {
-    const auto& intervals = chromaticChords[static_cast<size_t> (index)].intervals;
-    return intervals[6] == 21 && intervals[5] == chromaticEleventh;
+    return chromaticChords[static_cast<size_t> (index)].intervals[6] == 21;
 }
 
 // Ordre des voicings du Pad (version 3). Le Voicing décrit l'écartement des

@@ -2796,6 +2796,9 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         const auto chromatic = rawInt ("harmony.colourMode") == ndlr::harmony::colourModeChromatic;
         harmonyType.setVisible (! chromatic);
         harmonyChromaticType.setVisible (chromatic);
+        // En mode chromatique, la gamme n'intervient pas (degrés de la gamme majeure).
+        harmonyScale.setEnabled (! chromatic);
+        harmonyScaleLabel.setEnabled (! chromatic);
         if (harmonyChromaticType.getBounds() != harmonyType.getBounds())
             harmonyChromaticType.setBounds (harmonyType.getBounds());
         if (chromatic)
@@ -3006,7 +3009,9 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         wheelHarmony.scale = modValue (ndlr::modulation::harmonyMode, rawInt ("harmony.scale"));
         wheelHarmony.degree = degree;
         setColourSettings (wheelHarmony);
-        harmonyWheel.setHarmonyNames (harmonyScale.getText(),
+        harmonyWheel.setHarmonyNames (
+            wheelHarmony.colourMode == ndlr::harmony::colourModeChromatic
+                ? juce::String ("Chromatic") : harmonyScale.getText(),
                                       NdlrEngine::chordName (wheelHarmony)
                                           + "  (" + activeColourName() + ")");
     }
@@ -3228,7 +3233,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     const auto harmonyName = NdlrEngine::chordName (previewHarmony)
         + "  |  " + keyNames[static_cast<size_t> (
         juce::jlimit (0, 11, previewHarmony.root))]
-        + " / " + harmonyScale.getText()
+        + " / " + (previewHarmony.colourMode == ndlr::harmony::colourModeChromatic
+                       ? juce::String ("Chromatic") : harmonyScale.getText())
         + " / " + activeColourName()
         + " / degree " + juce::String (previewHarmony.degree + 1);
     ndlr::ui::PadVoicingControlState compactControls;

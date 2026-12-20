@@ -63,6 +63,12 @@ public:
         int count = 0;
     };
     [[nodiscard]] static ChordTones chordTones (const HarmonySettings&) noexcept;
+    // Gamme effective : en mode chromatique, le menu des gammes est inactif
+    // et les degrés suivent la gamme majeure (index 0).
+    [[nodiscard]] static int effectiveScale (const HarmonySettings& harmony) noexcept
+    {
+        return harmony.colourMode != 0 ? 0 : harmony.scale;
+    }
     // Identifie la couleur effective (mode, type, 11e) pour détecter un changement.
     [[nodiscard]] static int colourKey (const HarmonySettings& harmony) noexcept
     {
