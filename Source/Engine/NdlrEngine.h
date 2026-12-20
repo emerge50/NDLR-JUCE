@@ -115,6 +115,9 @@ public:
 
     [[nodiscard]] static PadVoicing calculatePadVoicing (
         const HarmonySettings&, const PadSettings&) noexcept;
+    // Nom usuel de l'accord réellement joué (Cmaj7, Cm7, C7, Bm7b5, C13...).
+    // Alloue une chaîne : à n'utiliser que hors du thread audio.
+    [[nodiscard]] static juce::String chordName (const HarmonySettings&);
     [[nodiscard]] static PadVoicing calculateVoiceLedPadVoicing (
         const HarmonySettings&, const PadSettings&,
         const std::array<int, 22>& previousNotes, int previousNoteCount) noexcept;
@@ -175,7 +178,7 @@ private:
         std::atomic<int> patternLength { 8 };
         std::atomic<int> rhythmStep { -1 };
         int64_t noteCounter = 0;
-        int64_t lastRhythmBoundary = -1;
+        double lastBoundaryPpq = -1.0; // position du dernier pas joué
         int lastPatternLength = -1;
         int lastRhythmLength = -1;
         uint32_t humanizeRandomState = 1;
@@ -198,7 +201,7 @@ private:
         {
             noteIsActive = false; activeNote = 60; activeChannel = 1;
             patternStep.store (-1); patternLength.store (8); rhythmStep.store (-1);
-            noteCounter = 0; lastRhythmBoundary = -1; pendingRatchets = 0;
+            noteCounter = 0; lastBoundaryPpq = -1.0; pendingRatchets = 0;
             lastPatternLength = -1; lastRhythmLength = -1;
             humanizeRandomState = humanizeSeed != 0 ? humanizeSeed : 1;
             ratchetNote = 60; ratchetChannel = 1; ratchetVelocity = 100; ratchetGate = 102;
@@ -210,6 +213,10 @@ private:
     };
 
     static int getDivisionTicks (int divisionIndex) noexcept;
+public:
+    [[nodiscard]] static int divisionTicksForTests (int divisionIndex) noexcept
+    { return getDivisionTicks (divisionIndex); }
+private:
     static int applyVariation (int64_t stepNumber, int length, int variation) noexcept;
     static int getPatternValue (int pattern, int motifStep) noexcept;
     static int getMidiNote (const HarmonySettings&, const MotifSettings&,

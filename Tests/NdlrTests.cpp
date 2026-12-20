@@ -187,6 +187,61 @@ void testMotifLengthsResynchroniseDuringPlayback()
             "resynchronising must not copy one motif length into the other");
 }
 
+void testMotifDoesNotRestartOnBlockBoundaryRounding()
+{
+    // 48 kHz, blocs de 480 échantillons, 120 BPM : des pas tombent pile sur
+    // les frontières de blocs. Un arrondi relançait alors le motif au pas 0,
+    // qui finissait par tourner sur 5 ou 6 pas au bout de quelques mesures.
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto motif1 = enabledMotif();
+    motif1.length = 7;
+    const NdlrEngine::TransportSettings internalTransport { true, 120.0 };
+    const juce::AudioPlayHead::PositionInfo noHost;
+    constexpr auto blockSize = 480;
+    constexpr auto bars = 64;
+    const auto blocks = static_cast<int> (48000.0 * 2.0 * bars / blockSize); // 2 s par mesure
+    auto previousStep = -1;
+    auto unexpectedJumps = 0;
+    auto noteOns = 0;
+    for (auto block = 0; block < blocks; ++block)
+    {
+        juce::MidiBuffer midi;
+        engine.process (midi, blockSize, noHost, false, internalTransport,
+                        {}, motif1, {}, {}, {});
+        for (const auto metadata : midi)
+            noteOns += metadata.getMessage().isNoteOn() ? 1 : 0;
+        const auto step = engine.getMotif1Step();
+        if (previousStep >= 0 && step != previousStep && step != (previousStep + 1) % 7)
+            ++unexpectedJumps;
+        if (step >= 0)
+            previousStep = step;
+    }
+    expect (unexpectedJumps == 0,
+            "a motif must never restart because a step falls on a block boundary");
+    const auto totalPpq = static_cast<double> (blocks) * blockSize * 120.0 / (60.0 * 48000.0);
+    const auto expectedSteps = totalPpq * NdlrEngine::ppqn
+                             / NdlrEngine::divisionTicksForTests (motif1.divisionIndex);
+    expect (std::abs (static_cast<double> (noteOns) - expectedSteps) <= 1.0,
+            "a step on a block boundary must sound exactly once");
+
+    // Un vrai retour en arrière du transport (boucle du DAW) relance le motif.
+    NdlrEngine looping;
+    looping.prepare (48000.0);
+    auto ppq = 0.0;
+    for (auto block = 0; block < 1000 && (block < 300 || looping.getMotif1Step() <= 0); ++block)
+    {
+        juce::MidiBuffer midi;
+        looping.process (midi, blockSize, hostPosition (ppq), true, {}, {}, motif1, {}, {}, {});
+        ppq += blockSize * 120.0 / (60.0 * 48000.0);
+    }
+    expect (looping.getMotif1Step() > 0, "the loop test must start mid-pattern");
+    juce::MidiBuffer midi;
+    looping.process (midi, blockSize, hostPosition (0.0), true, {}, {}, motif1, {}, {}, {});
+    expect (looping.getMotif1Step() == 0,
+            "jumping back in the host timeline must restart the motif at its first step");
+}
+
 void testPatternStepGatesControlNoteLengths()
 {
     NdlrEngine engine;
@@ -742,6 +797,57 @@ void testPadQuantize()
             "quantized pad onset must be sample-accurate inside the block");
 }
 
+void testChordNames()
+{
+    const auto name = [] (int scale, int degree, int colour, int root = 0)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.root = root;
+        harmony.scale = scale;
+        harmony.degree = degree;
+        harmony.chordType = colour;
+        return NdlrEngine::chordName (harmony);
+    };
+    const auto check = [] (const juce::String& actual, const char* expected)
+    {
+        if (actual != expected)
+            std::printf ("  chord name: got %s, expected %s\n",
+                         actual.toRawUTF8(), expected);
+        expect (actual == expected, "chord names must describe the chord actually played");
+    };
+    // Gammes : 0 Major, 5 Minor (Aeolian). Couleurs : 0 Triads, 1 7ths,
+    // 2 9ths, 3 11ths, 4 13ths, 5 Suspended, 7 Minor 7ths & 9ths,
+    // 8 Suspended 4ths 7ths & 9ths, 9 Dominant 7ths.
+    check (name (0, 0, 0), "C");
+    check (name (0, 1, 0), "Dm");
+    check (name (0, 6, 0), "Bdim");
+    check (name (0, 0, 1), "Cmaj7");
+    check (name (5, 0, 1), "Cm7");
+    check (name (0, 1, 1), "Dm7");
+    check (name (0, 4, 1), "G7");
+    check (name (0, 6, 1), "Bm7b5");
+    check (name (0, 0, 9), "C7");
+    check (name (5, 0, 9), "C7");
+    check (name (0, 0, 2), "Cmaj9");
+    check (name (0, 1, 2), "Dm9");
+    check (name (0, 0, 3), "Cmaj11");
+    check (name (0, 0, 4), "Cmaj13");
+    check (name (0, 1, 4), "Dm13");
+    check (name (0, 4, 4), "G13");
+    check (name (6, 0, 9), "C7(b5)");
+    check (name (10, 0, 9), "C7(#5)");
+    check (name (0, 0, 5), "Csus4");
+    check (name (0, 0, 7), "Cm9");
+    check (name (0, 0, 8), "C9sus4");
+    check (name (0, 2, 1, 1), "Bm7");   // G majeur, degré III : B D F# A
+    check (name (0, 6, 1, 1), "F#m7b5"); // G majeur, degré VII
+    check (name (5, 2, 1, 10), "Dbmaj7"); // Bb mineur, degré III
+    check (name (0, 2, 2), "Em7(b9)");    // C majeur 9ths, degré III : E G B D F
+    check (name (0, 3, 3), "Fmaj9(#11)"); // C majeur 11ths, degré IV : F A C E G B
+    check (name (3, 3, 0), "F#dim");      // C Lydian, degré IV : F#, pas Gb
+    check (name (5, 2, 0), "Eb");         // C mineur, degré III : Eb, pas D#
+}
+
 void testPadVoicingInversionAndRegister()
 {
     using namespace ndlr::harmony;
@@ -782,9 +888,34 @@ void testPadVoicingInversionAndRegister()
     expectNotes (voice (3, padClose), { 48, 52, 55, 59, 62, 65 },
                  "Close 11ths: C2 E2 G2 B2 D3 F3");
     expectNotes (voice (4, padClose), { 48, 52, 55, 59, 62, 65, 69 },
-                 "Close 13ths: C2 E2 G2 B2 D3 F3 A3");
+                 "Close 13ths stacks the whole scale: C2 E2 G2 B2 D3 F3 A3");
+    expect (juce::String (colourNames.back()) == "Dominant 7ths",
+            "Dominant 7ths must be appended after the nine NDLR-Max colours");
+    expectNotes (voice (9, padClose), { 48, 52, 55, 58 }, "Dominant 7ths on I: C7 = C2 E2 G2 Bb2");
+    expectNotes (voice (9, padClose, 0, 1), { 50, 54, 57, 60 }, "Dominant 7ths on II: D7 = D2 F#2 A2 C3");
+    expectNotes (voice (9, padDrop2), { 55, 60, 64, 70 }, "Dominant 7ths Drop 2: G2 C3 E3 Bb3");
+    const auto scaleVoice = [] (int scale, int chordType)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.scale = scale;
+        harmony.chordType = chordType;
+        return NdlrEngine::calculatePadVoicing (harmony, NdlrEngine::PadSettings {});
+    };
+    // Gammes : 2 Phrygian, 5 Minor, 6 Locrian, 10 Whole Tone.
+    expectNotes (scaleVoice (5, 4), { 48, 51, 55, 58, 62, 65, 68 },
+                 "13ths in Minor follows the scale: C2 Eb2 G2 Bb2 D3 F3 Ab3");
+    expectNotes (scaleVoice (2, 4), { 48, 51, 55, 58, 61, 65, 68 },
+                 "13ths in Phrygian follows the scale: C2 Eb2 G2 Bb2 Db3 F3 Ab3");
+    expectNotes (scaleVoice (6, 9), { 48, 52, 54, 58 },
+                 "Dominant 7ths in Locrian takes the b5: C2 E2 Gb2 Bb2");
+    expectNotes (scaleVoice (10, 9), { 48, 52, 56, 58 },
+                 "Dominant 7ths in Whole Tone takes the #5: C2 E2 G#2 Bb2");
+    expectNotes (scaleVoice (5, 9), { 48, 52, 55, 58 },
+                 "Dominant 7ths in Minor keeps the perfect fifth: C2 E2 G2 Bb2");
+    expectNotes (voice (4, padClose, 0, 1), { 50, 53, 57, 60, 64, 67, 71 },
+                 "13ths on II follows the scale: Dm13 = D2 F2 A2 C3 E3 G3 B3");
     expectNotes (voice (4, padClose, 1), { 52, 55, 59, 60, 62, 65, 69 },
-                 "1st inversion must invert the base chord only");
+                 "1st inversion must invert the base chord only: E2 G2 B2 C3 D3 F3 A3");
     expectNotes (voice (0, padClose, 2), { 55, 60, 64 }, "2nd inversion triad: G2 C3 E3");
     expectNotes (voice (1, padClose, 3), { 59, 60, 64, 67 }, "3rd inversion Cmaj7: B2 C3 E3 G3");
     expectNotes (voice (0, padClose, 3), { 48, 52, 55 },
@@ -955,8 +1086,8 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
 {
     expect (ndlr::harmony::scales.size() == 15,
             "the harmony catalogue must expose the 15 original NDLR scales");
-    expect (ndlr::harmony::colourNames.size() == 9,
-            "the harmony catalogue must expose all 9 NDLR-Max colours");
+    expect (ndlr::harmony::colourNames.size() == 10,
+            "the harmony catalogue must expose the 9 NDLR-Max colours plus Dominant 7ths");
 
     static constexpr std::array<const char*, 15> expectedNames {{
         "Major", "Dorian", "Phrygian", "Lydian", "Mixolydian",
@@ -995,9 +1126,9 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                         == expectedLengths[static_cast<size_t> (i)],
                 "the original NDLR scale intervals must be preserved");
     }
-    expect (juce::String (ndlr::harmony::colourNames.back())
+    expect (juce::String (ndlr::harmony::colourNames[8])
                 == "Suspended 4ths, 7ths & 9ths",
-            "the NDLR-Max colour labels must be preserved");
+            "the NDLR-Max colour labels must be preserved at their saved indices");
 
     struct Formula
     {
@@ -1066,7 +1197,8 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
         const auto& scale = ndlr::harmony::scales[static_cast<size_t> (scaleIndex)];
         for (auto degree = 0; degree < 7; ++degree)
         {
-            for (auto colour = 0; colour < 9; ++colour)
+            for (auto colour = 0;
+                 colour < static_cast<int> (ndlr::harmony::colourNames.size()); ++colour)
             {
                 NdlrEngine::HarmonySettings harmony;
                 harmony.scale = scaleIndex;
@@ -1079,6 +1211,34 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                         NdlrEngine::motifMidiNote (harmony, motif, voice) % 12)] = true;
 
                 std::array<bool, 12> expected {};
+                if (colour == 9)
+                {
+                    // Écart volontaire avec NDLR-Max : Dominant 7ths.
+                    // Tierce majeure et 7e mineure imposées ; quinte prise dans la gamme.
+                    const auto root = scale.intervals[static_cast<size_t> (degree % scale.length)];
+                    std::array<bool, 12> inScale {};
+                    for (auto i = 0; i < scale.length; ++i)
+                        inScale[static_cast<size_t> ((scale.intervals[static_cast<size_t> (i)]
+                                                      - root + 12) % 12)] = true;
+                    auto fifth = 7;
+                    if (scale.length == 7)
+                    {
+                        const auto interval = (scale.intervals[static_cast<size_t> (
+                            (degree + 4) % 7)] - root + 12) % 12;
+                        if (interval >= 6 && interval <= 8) fifth = interval;
+                    }
+                    else
+                    {
+                        for (const auto option : { 7, 8, 6 })
+                            if (inScale[static_cast<size_t> (option)]) { fifth = option; break; }
+                    }
+                    const std::vector<int> intervals { 0, 4, fifth, 10 };
+                    for (const auto interval : intervals)
+                        expected[static_cast<size_t> ((root + interval) % 12)] = true;
+                    expect (actual == expected,
+                            "Dominant 7ths must take its fifth from the scale");
+                    continue;
+                }
                 const auto formula = expectedFormula (scale.length, colour);
                 for (auto i = 0; i < formula.length; ++i)
                 {
@@ -1344,6 +1504,7 @@ int main()
     testStoppedExternalPositionIsAuthoritative();
     testTransportCounterMatchesNdlrMax();
     testMotifLengthsResynchroniseDuringPlayback();
+    testMotifDoesNotRestartOnBlockBoundaryRounding();
     testPatternStepGatesControlNoteLengths();
     testDronePositionMatchesDisplayedRegister();
     testDroneTriggersAreSampleAccurate();
@@ -1351,6 +1512,7 @@ int main()
     testDroneStepModifiers();
     testMotifAccentsMatchNdlrMax();
     testPadQuantize();
+    testChordNames();
     testPadVoicingInversionAndRegister();
     testSevenStepScaleMotifDoesNotWrapEarly();
     testChordMotifContinuesAcrossOctaves();

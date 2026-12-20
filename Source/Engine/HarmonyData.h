@@ -17,10 +17,71 @@ inline constexpr std::array<const char*, 15> scaleNames {{
     "Tonic 4ths", "Tonic 6ths"
 }};
 
-inline constexpr std::array<const char*, 9> colourNames {{
+// Les nouvelles couleurs s'ajoutent à la fin : l'index est sauvegardé dans
+// les états, l'insérer ailleurs imposerait une migration.
+inline constexpr std::array<const char*, 10> colourNames {{
     "Triads", "7ths", "9ths", "11ths", "13ths", "Suspended",
-    "6ths & 7ths", "Minor 7ths & 9ths", "Suspended 4ths, 7ths & 9ths"
+    "6ths & 7ths", "Minor 7ths & 9ths", "Suspended 4ths, 7ths & 9ths",
+    "Dominant 7ths"
 }};
+
+// Couleurs à intervalles fixes depuis la fondamentale du degré, indépendantes
+// de la gamme (-1 = fin, ligne commençant par -1 = couleur non chromatique).
+inline constexpr std::array<std::array<int, 6>, 10> chromaticColourIntervals {{
+    {{ -1, -1, -1, -1, -1, -1 }},  // Triads
+    {{ -1, -1, -1, -1, -1, -1 }},  // 7ths
+    {{ -1, -1, -1, -1, -1, -1 }},  // 9ths
+    {{ -1, -1, -1, -1, -1, -1 }},  // 11ths
+    {{ -1, -1, -1, -1, -1, -1 }},  // 13ths : 7 notes de la gamme empilées en tierces
+    {{ -1, -1, -1, -1, -1, -1 }},  // Suspended
+    {{ -1, -1, -1, -1, -1, -1 }},  // 6ths & 7ths
+    {{ 0, 3, 7, 10, 14, -1 }},     // Minor 7ths & 9ths
+    {{ 0, 5, 7, 10, 14, -1 }},     // Suspended 4ths, 7ths & 9ths
+    {{ -1, -1, -1, -1, -1, -1 }}   // Dominant 7ths : voir dominantColourIntervals
+}};
+
+inline constexpr int colour13ths = 4;
+inline constexpr int colourDominant7ths = 9;
+
+[[nodiscard]] constexpr bool isDominantColour (int colour) noexcept
+{
+    return colour == colourDominant7ths;
+}
+
+// Intervalles (depuis la fondamentale du degré) de la couleur Dominant 7ths.
+// La tierce majeure et la 7e mineure sont imposées ; la quinte est prise dans
+// la gamme : la 5e note de la gamme depuis le degré pour une gamme à 7 notes
+// (C Locrian : Gb), sinon par préférence 5 juste, #5, b5.
+// Une note absente de la gamme retombe sur la quinte juste.
+// Résultat : { 0, 4, quinte, 10 }.
+[[nodiscard]] inline std::array<int, 4> dominantColourIntervals (
+    const Scale& scale, int keyClass, int degree) noexcept
+{
+    degree = ((degree % scale.length) + scale.length) % scale.length;
+    const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
+    std::array<bool, 12> inScale {};
+    for (auto i = 0; i < scale.length; ++i)
+        inScale[static_cast<size_t> (((keyClass + scale.intervals[static_cast<size_t> (i)]
+                                       - rootClass) % 12 + 12) % 12)] = true;
+    auto fifth = 7;
+    if (scale.length == 7)
+    {
+        const auto interval = ((scale.intervals[static_cast<size_t> ((degree + 4) % 7)]
+                                + keyClass - rootClass) % 12 + 12) % 12;
+        if (interval >= 6 && interval <= 8)
+            fifth = interval;
+    }
+    else
+    {
+        for (const auto candidate : { 7, 8, 6 })
+            if (inScale[static_cast<size_t> (candidate)])
+            {
+                fifth = candidate;
+                break;
+            }
+    }
+    return {{ 0, 4, fifth, 10 }};
+}
 
 // Ordre des voicings du Pad (version 3). Le Voicing décrit l'écartement des
 // voix ; l'Inversion choisit seulement la note de basse de l'accord de base.

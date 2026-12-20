@@ -2917,7 +2917,17 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     const auto key = modValue (1, rawInt ("harmony.root"));
     const auto degree = modValue (3, rawInt ("harmony.degree") - 1);
     harmonyWheel.setSelection (key, degree);
-    harmonyWheel.setHarmonyNames (harmonyScale.getText(), harmonyType.getText());
+    {
+        NdlrEngine::HarmonySettings wheelHarmony;
+        wheelHarmony.root = key;
+        wheelHarmony.scale = modValue (ndlr::modulation::harmonyMode, rawInt ("harmony.scale"));
+        wheelHarmony.degree = degree;
+        wheelHarmony.chordType = modValue (ndlr::modulation::harmonyChordType,
+                                           rawInt ("harmony.type"));
+        harmonyWheel.setHarmonyNames (harmonyScale.getText(),
+                                      NdlrEngine::chordName (wheelHarmony)
+                                          + "  (" + harmonyType.getText() + ")");
+    }
     auto rhythmLength = juce::roundToInt (parameters.getRawParameterValue (editorPrefix + "rhythmLength")->load());
     const auto rawRhythmMode = rawInt (editorPrefix + "rhythmMode");
     auto rhythmMode = rawRhythmMode;
@@ -3133,7 +3143,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     static const std::array<juce::String, 12> keyNames {
         "C", "G", "D", "A", "E", "B", "F#", "Db", "Ab", "Eb", "Bb", "F"
     };
-    const auto harmonyName = keyNames[static_cast<size_t> (
+    const auto harmonyName = NdlrEngine::chordName (previewHarmony)
+        + "  |  " + keyNames[static_cast<size_t> (
         juce::jlimit (0, 11, previewHarmony.root))]
         + " / " + harmonyScale.getText()
         + " / " + harmonyType.getText()
