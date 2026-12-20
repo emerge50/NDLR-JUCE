@@ -21,6 +21,9 @@ constexpr auto currentPadVoicingVersion = 3;
 constexpr auto patternGateProperty = "patternGateVersion";
 constexpr auto currentPatternGateVersion = 1;
 constexpr auto dronePatternProperty = "dronePatternVersion";
+// Version 1 : deux modes d'enrichissement (diatonique / chromatique).
+constexpr auto harmonyColourProperty = "harmonyColourVersion";
+constexpr auto currentHarmonyColourVersion = 1;
 constexpr auto currentDronePatternVersion = 3;
 constexpr auto minimumLfoRateHz = 0.01f;
 constexpr auto maximumLfoRateHz = 20.0f;
@@ -91,6 +94,8 @@ NdlrAudioProcessor::NdlrAudioProcessor()
                                   currentPatternGateVersion, nullptr);
     parameters.state.setProperty (dronePatternProperty,
                                   currentDronePatternVersion, nullptr);
+    parameters.state.setProperty (harmonyColourProperty,
+                                  currentHarmonyColourVersion, nullptr);
     cacheParameterPointers();
     // Les notes MIDI de Key/Degree sont reflétées rapidement dans l'APVTS.
     // Ce timer ne fait que deux écritures éventuelles et reste hors du thread audio.
@@ -160,11 +165,15 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     juce::AudioProcessorValueTreeState::ParameterLayout layout;
     juce::StringArray harmonyScaleNames;
     juce::StringArray harmonyColourNames;
+    juce::StringArray harmonyChromaticNames;
+    juce::StringArray harmonyColourModeNames;
     juce::StringArray padVoicingNames;
     juce::StringArray padInversionNames;
     juce::StringArray droneModifierNames;
     for (const auto* name : ndlr::harmony::scaleNames) harmonyScaleNames.add (name);
     for (const auto* name : ndlr::harmony::colourNames) harmonyColourNames.add (name);
+    for (const auto& chord : ndlr::harmony::chromaticChords) harmonyChromaticNames.add (chord.menuName);
+    for (const auto* name : ndlr::harmony::colourModeNames) harmonyColourModeNames.add (name);
     for (const auto* name : ndlr::harmony::padVoicingNames) padVoicingNames.add (name);
     for (const auto* name : ndlr::harmony::padInversionNames) padInversionNames.add (name);
     for (auto modifier = 0; modifier < ndlr::drone::count; ++modifier)
@@ -190,6 +199,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "harmony.type", 1 }, "Harmony Colors",
         harmonyColourNames, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "harmony.colourMode", 1 }, "Harmony Color Mode",
+        harmonyColourModeNames, 0));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (
+        juce::ParameterID { "harmony.chromaticType", 1 }, "Harmony Chromatic Chord",
+        harmonyChromaticNames, 0));
+    layout.add (std::make_unique<juce::AudioParameterBool> (
+        juce::ParameterID { "harmony.eleventh", 1 }, "Harmony 13ths Play 11th", true));
     layout.add (std::make_unique<juce::AudioParameterInt> (
         juce::ParameterID { "harmony.keyMidiChannel", 1 }, "Key MIDI Input Channel", 1, 16, 1));
     layout.add (std::make_unique<juce::AudioParameterInt> (
@@ -553,6 +570,9 @@ void NdlrAudioProcessor::cacheParameterPointers()
     harmonyScale = get ("harmony.scale");
     harmonyDegree = get ("harmony.degree");
     harmonyType = get ("harmony.type");
+    harmonyColourMode = get ("harmony.colourMode");
+    harmonyChromaticType = get ("harmony.chromaticType");
+    harmonyEleventh = get ("harmony.eleventh");
     harmonyKeyMidiChannel = get ("harmony.keyMidiChannel");
     harmonyDegreeMidiChannel = get ("harmony.degreeMidiChannel");
 
@@ -689,6 +709,37 @@ void NdlrAudioProcessor::timerCallback()
 
 void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
 {
+    // Version 1 des couleurs : l'ancienne liste unique (Triads, 7ths, 9ths,
+    // 11ths, 13ths, Suspended/Sus 4, 6ths & 7ths, Minor 7ths & 9ths,
+    // Suspended 4ths 7ths & 9ths, Dominant 7ths, Sus 2) est répartie entre
+    // les couleurs diatoniques et les types chromatiques les plus proches.
+    if (static_cast<int> (state.getProperty (harmonyColourProperty, 0))
+            < currentHarmonyColourVersion)
+    {
+        using namespace ndlr::harmony;
+        struct Target { int mode, diatonic, chromatic; };
+        static constexpr std::array<Target, 11> legacyColours {{
+            { colourModeDiatonic, diatonicTriads, 0 },
+            { colourModeDiatonic, diatonic7ths, 0 },
+            { colourModeDiatonic, diatonic9ths, 0 },
+            { colourModeDiatonic, diatonic11ths, 0 },
+            { colourModeDiatonic, diatonic13ths, 0 },
+            { colourModeDiatonic, diatonicSus4, 0 },
+            { colourModeDiatonic, diatonic6ths, 0 },
+            { colourModeChromatic, diatonic9ths, 20 },   // Cm9
+            { colourModeChromatic, diatonic9Sus4, 21 },  // C9sus4
+            { colourModeChromatic, diatonic7ths, 8 },    // C7
+            { colourModeDiatonic, diatonicSus2, 0 }
+        }};
+        const auto legacy = juce::jlimit (0, 10, juce::roundToInt (
+            readStateParameter (state, "harmony.type", 0.0f)));
+        const auto& target = legacyColours[static_cast<size_t> (legacy)];
+        writeStateParameter (state, "harmony.type", static_cast<float> (target.diatonic));
+        writeStateParameter (state, "harmony.colourMode", static_cast<float> (target.mode));
+        writeStateParameter (state, "harmony.chromaticType", static_cast<float> (target.chromatic));
+        state.setProperty (harmonyColourProperty, currentHarmonyColourVersion, nullptr);
+    }
+
     const auto savedDronePatternVersion = static_cast<int> (
         state.getProperty (dronePatternProperty, 0));
     if (savedDronePatternVersion < 1)
@@ -1314,7 +1365,10 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     NdlrEngine::HarmonySettings harmonySettings {
         juce::roundToInt (harmonyRoot->load()), juce::roundToInt (harmonyScale->load()),
         juce::roundToInt (harmonyDegree->load()) - 1, juce::roundToInt (harmonyType->load()),
-        harmonyTriggerCounter.load()
+        harmonyTriggerCounter.load(),
+        juce::roundToInt (harmonyColourMode->load()),
+        juce::roundToInt (harmonyChromaticType->load()),
+        harmonyEleventh->load() >= 0.5f
     };
     // Les valeurs locales garantissent que le Note On agit dans ce bloc même
     // si le timer UI a déjà consommé puis effacé la valeur pending.
@@ -1662,9 +1716,16 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             case ndlr::modulation::harmonyDegree:
                 harmonySettings.degree = m (harmonySettings.degree, 0, 6); break;
             case ndlr::modulation::harmonyChordType:
-                harmonySettings.chordType = m (
-                    harmonySettings.chordType, 0,
-                    static_cast<int> (ndlr::harmony::colourNames.size()) - 1); break;
+                // Module la liste de couleurs du mode actif.
+                if (harmonySettings.colourMode == ndlr::harmony::colourModeChromatic)
+                    harmonySettings.chromaticType = m (
+                        harmonySettings.chromaticType, 0,
+                        static_cast<int> (ndlr::harmony::chromaticChords.size()) - 1);
+                else
+                    harmonySettings.chordType = m (
+                        harmonySettings.chordType, 0,
+                        static_cast<int> (ndlr::harmony::colourNames.size()) - 1);
+                break;
 
             case ndlr::modulation::padOn:
                 padSettings.enabled = m (padSettings.enabled ? 1 : 0, 0, 1) > 0; break;

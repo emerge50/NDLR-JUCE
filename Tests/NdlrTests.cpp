@@ -815,9 +815,9 @@ void testChordNames()
                          actual.toRawUTF8(), expected);
         expect (actual == expected, "chord names must describe the chord actually played");
     };
-    // Gammes : 0 Major, 5 Minor (Aeolian). Couleurs : 0 Triads, 1 7ths,
-    // 2 9ths, 3 11ths, 4 13ths, 5 Sus 4, 7 Minor 7ths & 9ths,
-    // 8 Suspended 4ths 7ths & 9ths, 9 Dominant 7ths, 10 Sus 2.
+    // Gammes : 0 Major, 5 Minor (Aeolian). Couleurs diatoniques : 0 Triads,
+    // 1 7ths, 2 9ths, 3 11ths, 4 13ths, 5 Sus 2, 6 Sus 4, 7 6ths, 8 Add 9,
+    // 9 6/9, 10 7sus4, 11 9sus4.
     check (name (0, 0, 0), "C");
     check (name (0, 1, 0), "Dm");
     check (name (0, 6, 0), "Bdim");
@@ -826,26 +826,43 @@ void testChordNames()
     check (name (0, 1, 1), "Dm7");
     check (name (0, 4, 1), "G7");
     check (name (0, 6, 1), "Bm7b5");
-    check (name (0, 0, 9), "C7");
-    check (name (5, 0, 9), "Cm7");
-    check (name (0, 1, 9), "Dm7");
-    check (name (0, 3, 9), "F7");
     check (name (0, 0, 2), "Cmaj9");
     check (name (0, 1, 2), "Dm9");
-    check (name (0, 0, 3), "Cmaj9(#11)");  // 11ths majeur : C E G B D F#
-    check (name (0, 4, 3), "G9(#11)");     // G B D F A C#
-    check (name (0, 1, 3), "Dm11");        // mineur : 11e juste
-    check (name (0, 0, 4), "Cmaj13(#11)");
+    check (name (0, 0, 3), "Cmaj11");
+    check (name (0, 0, 4), "Cmaj13");
     check (name (0, 1, 4), "Dm13");
-    check (name (5, 0, 4), "Cm13");       // C mineur : C Eb G Bb D F A
-    check (name (0, 4, 4), "G13(#11)");
-    check (name (6, 0, 9), "Cm7b5");
-    check (name (10, 0, 9), "C7(#5)");
-    check (name (0, 0, 5), "Csus4");
-    check (name (0, 0, 10), "Csus2");
-    check (name (0, 1, 10), "Dsus2");
-    check (name (0, 0, 7), "Cm9");
-    check (name (0, 0, 8), "C9sus4");
+    check (name (0, 4, 4), "G13");
+    check (name (5, 0, 4), "Cm11(b13)");  // C mineur : la 13e de la gamme est Ab
+    check (name (0, 0, 5), "Csus2");
+    check (name (0, 0, 6), "Csus4");
+    check (name (0, 0, 7), "C6");
+    check (name (0, 1, 7), "Dm6");
+    check (name (0, 0, 8), "Cadd9");
+    check (name (5, 0, 8), "Cm(add9)");
+    check (name (0, 0, 9), "C6/9");
+    check (name (0, 1, 9), "Dm6/9");
+    check (name (0, 1, 10), "D7sus4");
+    check (name (0, 1, 11), "D9sus4");
+
+    // Mode chromatique : le nom est celui du type choisi, sur la fondamentale du degré.
+    const auto chromaticName = [] (int type, int degree = 0, bool eleventh = true)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.degree = degree;
+        harmony.colourMode = ndlr::harmony::colourModeChromatic;
+        harmony.chromaticType = type;
+        harmony.playEleventh = eleventh;
+        return NdlrEngine::chordName (harmony);
+    };
+    check (chromaticName (0), "C");
+    check (chromaticName (1), "Cm");
+    check (chromaticName (11), "Cm7(b5)");
+    check (chromaticName (7, 1), "Dmaj7");
+    check (chromaticName (24), "Cmaj13");
+    check (chromaticName (24, 0, false), "Cmaj13(no 11)");
+    check (chromaticName (31), "Cmaj7(#11)");
+    check (chromaticName (32), "Cmaj9(#11)");
+    check (chromaticName (33, 0, false), "Cmaj13(#11)");
     check (name (0, 2, 1, 1), "Bm7");   // G majeur, degré III : B D F# A
     check (name (0, 6, 1, 1), "F#m7b5"); // G majeur, degré VII
     check (name (5, 2, 1, 10), "Dbmaj7"); // Bb mineur, degré III
@@ -892,22 +909,18 @@ void testPadVoicingInversionAndRegister()
     expectNotes (voice (0, padClose), { 48, 52, 55 }, "Close triad: C2 E2 G2");
     expectNotes (voice (2, padClose), { 48, 52, 55, 59, 62 },
                  "Close 9ths must stack the 9th above the base chord: C2 E2 G2 B2 D3");
-    expectNotes (voice (3, padClose), { 48, 52, 55, 59, 62, 66 },
-                 "Close 11ths on a major chord takes the #11: C2 E2 G2 B2 D3 F#3");
-    expectNotes (voice (3, padClose, 0, 1), { 50, 53, 57, 60, 64, 67 },
-                 "Close 11ths on a minor chord keeps the 11th: D2 F2 A2 C3 E3 G3");
-    expectNotes (voice (4, padClose), { 48, 52, 55, 59, 62, 66, 69 },
-                 "Close 13ths on a major chord takes the #11: C2 E2 G2 B2 D3 F#3 A3");
-    expect (juce::String (colourNames[9]) == "Dominant 7ths"
-                && juce::String (colourNames.back()) == "Sus 2",
-            "Dominant 7ths then Sus 2 must be appended after the nine NDLR-Max colours");
-    expectNotes (voice (5, padClose), { 48, 53, 55 }, "Sus 4 on I: C2 F2 G2");
-    expectNotes (voice (10, padClose), { 48, 50, 55 }, "Sus 2 on I: C2 D2 G2");
-    expectNotes (voice (10, padClose, 0, 4), { 55, 57, 62 }, "Sus 2 on V: G2 A2 D3");
-    expectNotes (voice (9, padClose), { 48, 52, 55, 58 }, "Dominant 7ths on I: C7 = C2 E2 G2 Bb2");
-    expectNotes (voice (9, padClose, 0, 1), { 50, 53, 57, 60 }, "Dominant 7ths on II takes the scale third: Dm7 = D2 F2 A2 C3");
-    expectNotes (voice (9, padClose, 0, 3), { 53, 57, 60, 63 }, "Dominant 7ths on IV: F7 = F2 A2 C3 Eb3");
-    expectNotes (voice (9, padDrop2), { 55, 60, 64, 70 }, "Dominant 7ths Drop 2: G2 C3 E3 Bb3");
+    expectNotes (voice (3, padClose), { 48, 52, 55, 59, 62, 65 },
+                 "Close 11ths stacks the scale: C2 E2 G2 B2 D3 F3");
+    expectNotes (voice (4, padClose), { 48, 52, 55, 59, 62, 65, 69 },
+                 "Close 13ths stacks the whole scale: C2 E2 G2 B2 D3 F3 A3");
+    expectNotes (voice (6, padClose), { 48, 53, 55 }, "Sus 4 on I: C2 F2 G2");
+    expectNotes (voice (5, padClose), { 48, 50, 55 }, "Sus 2 on I: C2 D2 G2");
+    expectNotes (voice (5, padClose, 0, 4), { 55, 57, 62 }, "Sus 2 on V: G2 A2 D3");
+    expectNotes (voice (7, padClose), { 48, 52, 55, 57 }, "6ths on I: C2 E2 G2 A2");
+    expectNotes (voice (8, padClose), { 48, 52, 55, 62 }, "Add 9 keeps the 9th above: C2 E2 G2 D3");
+    expectNotes (voice (9, padClose), { 48, 52, 55, 57, 62 }, "6/9 on I: C2 E2 G2 A2 D3");
+    expectNotes (voice (10, padClose, 0, 4), { 55, 60, 62, 65 }, "7sus4 on V: G2 C3 D3 F3");
+    expectNotes (voice (11, padClose, 0, 4), { 55, 60, 62, 65, 69 }, "9sus4 on V: G2 C3 D3 F3 A3");
     const auto scaleVoice = [] (int scale, int chordType)
     {
         NdlrEngine::HarmonySettings harmony;
@@ -915,21 +928,47 @@ void testPadVoicingInversionAndRegister()
         harmony.chordType = chordType;
         return NdlrEngine::calculatePadVoicing (harmony, NdlrEngine::PadSettings {});
     };
-    // Gammes : 2 Phrygian, 5 Minor, 6 Locrian, 10 Whole Tone.
-    expectNotes (scaleVoice (5, 4), { 48, 51, 55, 58, 62, 65, 69 },
-                 "13ths in Minor takes a major 13th: C2 Eb2 G2 Bb2 D3 F3 A3");
-    expectNotes (scaleVoice (2, 4), { 48, 51, 55, 58, 61, 65, 69 },
-                 "13ths in Phrygian takes a major 13th: C2 Eb2 G2 Bb2 Db3 F3 A3");
-    expectNotes (scaleVoice (6, 9), { 48, 51, 54, 58 },
-                 "Dominant 7ths in Locrian takes the scale third and b5: C2 Eb2 Gb2 Bb2");
-    expectNotes (scaleVoice (10, 9), { 48, 52, 56, 58 },
-                 "Dominant 7ths in Whole Tone takes the #5: C2 E2 G#2 Bb2");
-    expectNotes (scaleVoice (5, 9), { 48, 51, 55, 58 },
-                 "Dominant 7ths in Minor takes the scale third: Cm7 = C2 Eb2 G2 Bb2");
+    // Gammes : 2 Phrygian, 5 Minor. Le mode diatonique ne prend que la gamme.
+    expectNotes (scaleVoice (5, 4), { 48, 51, 55, 58, 62, 65, 68 },
+                 "13ths in Minor follows the scale: C2 Eb2 G2 Bb2 D3 F3 Ab3");
+    expectNotes (scaleVoice (2, 4), { 48, 51, 55, 58, 61, 65, 68 },
+                 "13ths in Phrygian follows the scale: C2 Eb2 G2 Bb2 Db3 F3 Ab3");
     expectNotes (voice (4, padClose, 0, 1), { 50, 53, 57, 60, 64, 67, 71 },
                  "13ths on II follows the scale: Dm13 = D2 F2 A2 C3 E3 G3 B3");
-    expectNotes (voice (4, padClose, 1), { 52, 55, 59, 60, 62, 66, 69 },
-                 "1st inversion must invert the base chord only: E2 G2 B2 C3 D3 F#3 A3");
+    expectNotes (voice (4, padClose, 1), { 52, 55, 59, 60, 62, 65, 69 },
+                 "1st inversion must invert the base chord only: E2 G2 B2 C3 D3 F3 A3");
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.chordType = 4;
+        harmony.playEleventh = false;
+        expectNotes (NdlrEngine::calculatePadVoicing (harmony, NdlrEngine::PadSettings {}),
+                     { 48, 52, 55, 59, 62, 69 },
+                     "13ths without the 11th: C2 E2 G2 B2 D3 A3");
+    }
+    // Mode chromatique : types fixes sur la fondamentale du degré.
+    const auto chromaticVoice = [] (int type, int degree = 0, bool eleventh = true)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.degree = degree;
+        harmony.colourMode = colourModeChromatic;
+        harmony.chromaticType = type;
+        harmony.playEleventh = eleventh;
+        return NdlrEngine::calculatePadVoicing (harmony, NdlrEngine::PadSettings {});
+    };
+    expectNotes (chromaticVoice (7, 1), { 50, 54, 57, 61 }, "Chromatic maj7 on II: D2 F#2 A2 C#3");
+    expectNotes (chromaticVoice (8), { 48, 52, 55, 58 }, "Chromatic 7: C2 E2 G2 Bb2");
+    expectNotes (chromaticVoice (12), { 48, 51, 54, 57 }, "Chromatic dim7: C2 Eb2 Gb2 A2");
+    expectNotes (chromaticVoice (15), { 48, 52, 55, 57, 62 }, "Chromatic 6/9: C2 E2 G2 A2 D3");
+    expectNotes (chromaticVoice (26), { 48, 51, 55, 58, 62, 65, 69 },
+                 "Chromatic m13 with 11th: C2 Eb2 G2 Bb2 D3 F3 A3");
+    expectNotes (chromaticVoice (24, 0, false), { 48, 52, 55, 59, 62, 69 },
+                 "Chromatic maj13 without 11th: C2 E2 G2 B2 D3 A3");
+    expectNotes (chromaticVoice (31), { 48, 52, 55, 59, 66 },
+                 "Chromatic maj7(#11): C2 E2 G2 B2 F#3");
+    expectNotes (chromaticVoice (32), { 48, 52, 55, 59, 62, 66 },
+                 "Chromatic maj9(#11): C2 E2 G2 B2 D3 F#3");
+    expectNotes (chromaticVoice (33, 0, false), { 48, 52, 55, 59, 62, 66, 69 },
+                 "Chromatic maj13(#11) always plays its #11: C2 E2 G2 B2 D3 F#3 A3");
     expectNotes (voice (0, padClose, 2), { 55, 60, 64 }, "2nd inversion triad: G2 C3 E3");
     expectNotes (voice (1, padClose, 3), { 59, 60, 64, 67 }, "3rd inversion Cmaj7: B2 C3 E3 G3");
     expectNotes (voice (0, padClose, 3), { 48, 52, 55 },
@@ -942,7 +981,7 @@ void testPadVoicingInversionAndRegister()
     expectNotes (voice (1, padDrop2), { 55, 60, 64, 71 }, "Drop 2 Cmaj7: G2 C3 E3 B3");
     expectNotes (voice (1, padDrop3), { 52, 60, 67, 71 }, "Drop 3 Cmaj7: E2 C3 G3 B3");
     expectNotes (voice (1, padDrop2And3), { 52, 55, 60, 71 }, "Drop 2 & 3 Cmaj7: E2 G2 C3 B3");
-    expectNotes (voice (4, padDrop2), { 55, 60, 64, 71, 74, 78, 81 },
+    expectNotes (voice (4, padDrop2), { 55, 60, 64, 71, 74, 77, 81 },
                  "Drop 2 must keep 13th extensions above the dropped chord");
     expectNotes (voice (0, padDrop2), { 52, 60, 67 }, "Drop 2 triad: E2 C3 G3");
     expectNotes (voice (1, padShell), { 48, 59, 64 }, "Shell Cmaj7: C2 B2 E3");
@@ -1100,10 +1139,15 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
 {
     expect (ndlr::harmony::scales.size() == 15,
             "the harmony catalogue must expose the 15 original NDLR scales");
-    expect (ndlr::harmony::colourNames.size() == 11,
-            "the harmony catalogue must expose the 9 NDLR-Max colours plus Dominant 7ths and Sus 2");
-    expect (juce::String (ndlr::harmony::colourNames[5]) == "Sus 4",
-            "Suspended is renamed Sus 4 at its saved index");
+    expect (ndlr::harmony::colourNames.size() == 12
+                && juce::String (ndlr::harmony::colourNames[5]) == "Sus 2"
+                && juce::String (ndlr::harmony::colourNames[6]) == "Sus 4"
+                && juce::String (ndlr::harmony::colourNames.back()) == "9sus4",
+            "the diatonic colours must be listed in their saved order");
+    expect (ndlr::harmony::chromaticChords.size() == 34
+                && juce::String (ndlr::harmony::chromaticChords.front().menuName) == "Major"
+                && juce::String (ndlr::harmony::chromaticChords.back().menuName) == "maj13(#11)",
+            "the chromatic chords must be listed in their saved order");
 
     static constexpr std::array<const char*, 15> expectedNames {{
         "Major", "Dorian", "Phrygian", "Lydian", "Mixolydian",
@@ -1142,9 +1186,6 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                         == expectedLengths[static_cast<size_t> (i)],
                 "the original NDLR scale intervals must be preserved");
     }
-    expect (juce::String (ndlr::harmony::colourNames[8])
-                == "Suspended 4ths, 7ths & 9ths",
-            "the NDLR-Max colour labels must be preserved at their saved indices");
 
     struct Formula
     {
@@ -1155,10 +1196,8 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
 
     const auto expectedFormula = [] (int scaleLength, int colour)
     {
-        if (colour == 7)
-            return Formula { {{ 0, 3, 7, 10, 14, 0, 0 }}, 5, true };
-        if (colour == 8)
-            return Formula { {{ 0, 5, 7, 10, 14, 0, 0 }}, 5, true };
+        // colour : index NDLR-Max (0 triade, 1 7e, 2 9e, 3 11e, 4 13e,
+        // 5 sus4), 10 = Sus 2.
         if (colour == 10) // Sus 2 : fondamentale, 2e et 5e de la gamme.
         {
             if (scaleLength == 2) return Formula { {{ 0, 1, 0, 0, 0, 0, 0 }}, 2 };
@@ -1233,37 +1272,30 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                         NdlrEngine::motifMidiNote (harmony, motif, voice) % 12)] = true;
 
                 std::array<bool, 12> expected {};
-                if (colour == 9)
+                // Couleurs diatoniques reprises de NDLR-Max (index NDLR-Max).
+                static constexpr std::array<int, 7> legacyIndex { 0, 1, 2, 3, 4, 10, 5 };
+                if (colour >= static_cast<int> (legacyIndex.size()))
                 {
-                    // Écart volontaire avec NDLR-Max : Dominant 7ths.
-                    // 7e mineure imposée ; tierce et quinte prises dans la gamme.
-                    const auto root = scale.intervals[static_cast<size_t> (degree % scale.length)];
-                    std::array<bool, 12> inScale {};
-                    for (auto i = 0; i < scale.length; ++i)
-                        inScale[static_cast<size_t> ((scale.intervals[static_cast<size_t> (i)]
-                                                      - root + 12) % 12)] = true;
-                    const auto fromScale = [&] (int steps, int low, int high,
-                                                std::initializer_list<int> options)
-                    {
-                        if (scale.length == 7)
-                        {
-                            const auto interval = (scale.intervals[static_cast<size_t> (
-                                (degree + steps) % 7)] - root + 12) % 12;
-                            if (interval >= low && interval <= high) return interval;
-                        }
-                        for (const auto option : options)
-                            if (inScale[static_cast<size_t> (option)]) return option;
-                        return *options.begin();
-                    };
-                    const std::vector<int> intervals { 0, fromScale (2, 3, 4, { 4, 3 }),
-                                                       fromScale (4, 6, 8, { 7, 8, 6 }), 10 };
-                    for (const auto interval : intervals)
-                        expected[static_cast<size_t> ((root + interval) % 12)] = true;
+                    // Nouvelles couleurs : vérifiées sur les gammes à 7 notes.
+                    if (scale.length != 7)
+                        continue;
+                    static constexpr std::array<std::array<int, 5>, 5> steps {{
+                        {{ 0, 2, 4, 5, -1 }},   // 6ths
+                        {{ 0, 2, 4, 8, -1 }},   // Add 9
+                        {{ 0, 2, 4, 5, 8 }},    // 6/9
+                        {{ 0, 3, 4, 6, -1 }},   // 7sus4
+                        {{ 0, 3, 4, 6, 8 }}     // 9sus4
+                    }};
+                    for (const auto step : steps[static_cast<size_t> (colour - 7)])
+                        if (step >= 0)
+                            expected[static_cast<size_t> (scale.intervals[static_cast<size_t> (
+                                (degree + step) % 7)] % 12)] = true;
                     expect (actual == expected,
-                            "Dominant 7ths must take its third and fifth from the scale");
+                            "new diatonic colours must stack notes of the scale");
                     continue;
                 }
-                const auto formula = expectedFormula (scale.length, colour);
+                const auto formula = expectedFormula (
+                    scale.length, legacyIndex[static_cast<size_t> (colour)]);
                 for (auto i = 0; i < formula.length; ++i)
                 {
                     auto pitchClass = 0;
@@ -1282,30 +1314,30 @@ void testOriginalNdlrScalesAndNdlrMaxColours()
                     }
                     expected[static_cast<size_t> (pitchClass % 12)] = true;
                 }
-                // Écart volontaire avec NDLR-Max : 11ths et 13ths sur un accord
-                // majeur remplacent la 11e juste par la 11e augmentée.
-                if (colour == 3 || colour == 4)
-                {
-                    const auto root = scale.intervals[static_cast<size_t> (degree % scale.length)];
-                    auto& third = expected[static_cast<size_t> ((root + 4) % 12)];
-                    auto& eleventh = expected[static_cast<size_t> ((root + 5) % 12)];
-                    if (third && eleventh)
-                    {
-                        eleventh = false;
-                        expected[static_cast<size_t> ((root + 6) % 12)] = true;
-                    }
-                    // 13ths sur un accord mineur : 13e majeure, pas de b13.
-                    auto& flatThirteenth = expected[static_cast<size_t> ((root + 8) % 12)];
-                    if (colour == 4 && ! third && expected[static_cast<size_t> ((root + 3) % 12)]
-                        && expected[static_cast<size_t> ((root + 7) % 12)] && flatThirteenth)
-                    {
-                        flatThirteenth = false;
-                        expected[static_cast<size_t> ((root + 9) % 12)] = true;
-                    }
-                }
-
                 expect (actual == expected,
                         "every scale, degree and colour must match NDLR-Max chord_builder.js");
+            }
+
+            // Mode chromatique : intervalles fixes depuis la fondamentale du degré.
+            for (auto type = 0;
+                 type < static_cast<int> (ndlr::harmony::chromaticChords.size()); ++type)
+            {
+                NdlrEngine::HarmonySettings harmony;
+                harmony.scale = scaleIndex;
+                harmony.degree = degree;
+                harmony.colourMode = ndlr::harmony::colourModeChromatic;
+                harmony.chromaticType = type;
+                std::array<bool, 12> actual {};
+                for (auto voice = 1; voice <= 7; ++voice)
+                    actual[static_cast<size_t> (
+                        NdlrEngine::motifMidiNote (harmony, motif, voice) % 12)] = true;
+                std::array<bool, 12> expected {};
+                const auto root = scale.intervals[static_cast<size_t> (degree % scale.length)];
+                for (const auto interval : ndlr::harmony::chromaticChords[static_cast<size_t> (type)].intervals)
+                    if (interval >= 0)
+                        expected[static_cast<size_t> ((root + interval) % 12)] = true;
+                expect (actual == expected,
+                        "chromatic chords must use fixed intervals from the degree root");
             }
         }
     }

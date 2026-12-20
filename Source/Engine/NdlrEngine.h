@@ -46,9 +46,29 @@ public:
         int root = 0;
         int scale = 0;
         int degree = 0;
-        int chordType = 0;
+        int chordType = 0;          // couleur diatonique (harmony.type)
         int triggerCounter = 0;
+        int colourMode = 0;         // ndlr::harmony::ColourMode
+        int chromaticType = 0;      // type d'accord chromatique
+        bool playEleventh = true;   // jouer la 11e des accords de 13e
     };
+
+    // Notes de l'accord du degré courant : intervalles en demi-tons depuis
+    // la fondamentale, triés ; un intervalle >= 12 est une extension
+    // (9e, 11e, 13e) que le Pad place au-dessus de l'accord de base.
+    struct ChordTones
+    {
+        int rootClass = 0;
+        std::array<int, 7> intervals {};
+        int count = 0;
+    };
+    [[nodiscard]] static ChordTones chordTones (const HarmonySettings&) noexcept;
+    // Identifie la couleur effective (mode, type, 11e) pour détecter un changement.
+    [[nodiscard]] static int colourKey (const HarmonySettings& harmony) noexcept
+    {
+        return (harmony.colourMode != 0 ? 1000 + harmony.chromaticType : harmony.chordType)
+             + (harmony.playEleventh ? 0 : 10000);
+    }
 
     struct TransportSettings
     {

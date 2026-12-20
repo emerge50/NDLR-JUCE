@@ -17,73 +17,105 @@ inline constexpr std::array<const char*, 15> scaleNames {{
     "Tonic 4ths", "Tonic 6ths"
 }};
 
-// Les nouvelles couleurs s'ajoutent à la fin : l'index est sauvegardé dans
-// les états, l'insérer ailleurs imposerait une migration.
-inline constexpr std::array<const char*, 11> colourNames {{
-    "Triads", "7ths", "9ths", "11ths", "13ths", "Sus 4",
-    "6ths & 7ths", "Minor 7ths & 9ths", "Suspended 4ths, 7ths & 9ths",
-    "Dominant 7ths", "Sus 2"
+// Deux modes d'enrichissement (harmony.colourMode) :
+//  - Diatonique : la couleur choisit un niveau d'enrichissement et toutes les
+//    notes sont prises dans la gamme active, empilées depuis le degré.
+//  - Chromatique : la couleur est un type d'accord fixe, transposé sur la
+//    fondamentale du degré (la gamme ne donne que la fondamentale).
+enum ColourMode { colourModeDiatonic = 0, colourModeChromatic = 1 };
+
+inline constexpr std::array<const char*, 2> colourModeNames {{ "Diatonic", "Chromatic" }};
+
+// Couleurs diatoniques. L'index est sauvegardé (harmony.type) : ajouter à la
+// fin, sinon prévoir une migration (harmonyColourVersion).
+enum DiatonicColour
+{
+    diatonicTriads = 0, diatonic7ths, diatonic9ths, diatonic11ths, diatonic13ths,
+    diatonicSus2, diatonicSus4, diatonic6ths, diatonicAdd9, diatonic6And9,
+    diatonic7Sus4, diatonic9Sus4
+};
+
+inline constexpr std::array<const char*, 12> colourNames {{
+    "Triads", "7ths", "9ths", "11ths", "13ths", "Sus 2", "Sus 4",
+    "6ths", "Add 9", "6/9", "7sus4", "9sus4"
 }};
 
-// Couleurs à intervalles fixes depuis la fondamentale du degré, indépendantes
-// de la gamme (-1 = fin, ligne commençant par -1 = couleur non chromatique).
-inline constexpr std::array<std::array<int, 6>, 11> chromaticColourIntervals {{
-    {{ -1, -1, -1, -1, -1, -1 }},  // Triads
-    {{ -1, -1, -1, -1, -1, -1 }},  // 7ths
-    {{ -1, -1, -1, -1, -1, -1 }},  // 9ths
-    {{ -1, -1, -1, -1, -1, -1 }},  // 11ths : 11e augmentée si la tierce est majeure
-    {{ -1, -1, -1, -1, -1, -1 }},  // 13ths : 7 notes de la gamme empilées en tierces, 11e augmentée si la tierce est majeure, 13e majeure si elle est mineure
-    {{ -1, -1, -1, -1, -1, -1 }},  // Sus 4 : fondamentale, 4e et 5e de la gamme
-    {{ -1, -1, -1, -1, -1, -1 }},  // 6ths & 7ths
-    {{ 0, 3, 7, 10, 14, -1 }},     // Minor 7ths & 9ths
-    {{ 0, 5, 7, 10, 14, -1 }},     // Suspended 4ths, 7ths & 9ths
-    {{ -1, -1, -1, -1, -1, -1 }},  // Dominant 7ths : voir dominantColourIntervals
-    {{ -1, -1, -1, -1, -1, -1 }}   // Sus 2 : fondamentale, 2e et 5e de la gamme
+// Rangs dans la gamme depuis le degré (gamme à 7 notes). Un rang >= 7 est une
+// extension (9e, 11e, 13e) que le Pad place au-dessus de l'accord de base.
+inline constexpr std::array<std::array<int, 7>, 12> diatonicColourSteps {{
+    {{ 0, 2, 4, -1, -1, -1, -1 }},   // Triads
+    {{ 0, 2, 4, 6, -1, -1, -1 }},    // 7ths
+    {{ 0, 2, 4, 6, 8, -1, -1 }},     // 9ths
+    {{ 0, 2, 4, 6, 8, 10, -1 }},     // 11ths
+    {{ 0, 2, 4, 6, 8, 10, 12 }},     // 13ths (rang 10 = 11e, optionnel)
+    {{ 0, 1, 4, -1, -1, -1, -1 }},   // Sus 2
+    {{ 0, 3, 4, -1, -1, -1, -1 }},   // Sus 4
+    {{ 0, 2, 4, 5, -1, -1, -1 }},    // 6ths
+    {{ 0, 2, 4, 8, -1, -1, -1 }},    // Add 9
+    {{ 0, 2, 4, 5, 8, -1, -1 }},     // 6/9
+    {{ 0, 3, 4, 6, -1, -1, -1 }},    // 7sus4
+    {{ 0, 3, 4, 6, 8, -1, -1 }}      // 9sus4
 }};
 
-inline constexpr int colour11ths = 3;
-inline constexpr int colour13ths = 4;
-inline constexpr int colourDominant7ths = 9;
-
-[[nodiscard]] constexpr bool isDominantColour (int colour) noexcept
+// Types d'accords chromatiques, en demi-tons depuis la fondamentale.
+// Un intervalle >= 12 est une extension placée au-dessus par le Pad.
+// L'index est sauvegardé (harmony.chromaticType) : ajouter à la fin.
+struct ChromaticChord
 {
-    return colour == colourDominant7ths;
-}
+    const char* menuName;   // texte du menu COLORS
+    const char* symbol;     // suffixe du nom d'accord (C + symbol)
+    int group;              // index dans chromaticGroupNames
+    std::array<int, 7> intervals;
+};
 
-// Intervalles (depuis la fondamentale du degré) de la couleur Dominant 7ths.
-// Seule la 7e mineure est imposée ; la tierce et la quinte sont prises dans
-// la gamme : 3e et 5e note de la gamme depuis le degré pour une gamme à
-// 7 notes (C Minor : Eb et G ; C Locrian : Eb et Gb), sinon par préférence
-// tierce majeure puis mineure, quinte juste puis #5 puis b5.
-// Une note absente de la gamme retombe sur la tierce majeure / quinte juste.
-// Résultat : { 0, tierce, quinte, 10 }.
-[[nodiscard]] inline std::array<int, 4> dominantColourIntervals (
-    const Scale& scale, int keyClass, int degree) noexcept
+inline constexpr std::array<const char*, 4> chromaticGroupNames {{
+    "Basic chords", "Sevenths & sixths", "Extensions", "Alterations"
+}};
+
+inline constexpr int chromaticEleventh = 17;
+inline constexpr std::array<ChromaticChord, 34> chromaticChords {{
+    { "Major",      "",          0, {{ 0, 4, 7, -1, -1, -1, -1 }} },
+    { "Minor",      "m",         0, {{ 0, 3, 7, -1, -1, -1, -1 }} },
+    { "aug",        "aug",       0, {{ 0, 4, 8, -1, -1, -1, -1 }} },
+    { "dim",        "dim",       0, {{ 0, 3, 6, -1, -1, -1, -1 }} },
+    { "sus2",       "sus2",      0, {{ 0, 2, 7, -1, -1, -1, -1 }} },
+    { "sus4",       "sus4",      0, {{ 0, 5, 7, -1, -1, -1, -1 }} },
+    { "5",          "5",         0, {{ 0, 7, -1, -1, -1, -1, -1 }} },
+    { "maj7",       "maj7",      1, {{ 0, 4, 7, 11, -1, -1, -1 }} },
+    { "7",          "7",         1, {{ 0, 4, 7, 10, -1, -1, -1 }} },
+    { "m7",         "m7",        1, {{ 0, 3, 7, 10, -1, -1, -1 }} },
+    { "m(maj7)",    "m(maj7)",   1, {{ 0, 3, 7, 11, -1, -1, -1 }} },
+    { "m7(b5)",     "m7(b5)",    1, {{ 0, 3, 6, 10, -1, -1, -1 }} },
+    { "dim7",       "dim7",      1, {{ 0, 3, 6, 9, -1, -1, -1 }} },
+    { "6",          "6",         1, {{ 0, 4, 7, 9, -1, -1, -1 }} },
+    { "m6",         "m6",        1, {{ 0, 3, 7, 9, -1, -1, -1 }} },
+    { "6/9",        "6/9",       1, {{ 0, 4, 7, 9, 14, -1, -1 }} },
+    { "add9",       "add9",      2, {{ 0, 4, 7, 14, -1, -1, -1 }} },
+    { "m(add9)",    "m(add9)",   2, {{ 0, 3, 7, 14, -1, -1, -1 }} },
+    { "maj9",       "maj9",      2, {{ 0, 4, 7, 11, 14, -1, -1 }} },
+    { "9",          "9",         2, {{ 0, 4, 7, 10, 14, -1, -1 }} },
+    { "m9",         "m9",        2, {{ 0, 3, 7, 10, 14, -1, -1 }} },
+    { "9sus4",      "9sus4",     2, {{ 0, 5, 7, 10, 14, -1, -1 }} },
+    { "maj11",      "maj11",     2, {{ 0, 4, 7, 11, 14, 17, -1 }} },
+    { "m11",        "m11",       2, {{ 0, 3, 7, 10, 14, 17, -1 }} },
+    { "maj13",      "maj13",     2, {{ 0, 4, 7, 11, 14, 17, 21 }} },
+    { "13",         "13",        2, {{ 0, 4, 7, 10, 14, 17, 21 }} },
+    { "m13",        "m13",       2, {{ 0, 3, 7, 10, 14, 17, 21 }} },
+    { "7(#5)",      "7(#5)",     3, {{ 0, 4, 8, 10, -1, -1, -1 }} },
+    { "7(b5)",      "7(b5)",     3, {{ 0, 4, 6, 10, -1, -1, -1 }} },
+    { "7(b9)",      "7(b9)",     3, {{ 0, 4, 7, 10, 13, -1, -1 }} },
+    { "7(#9)",      "7(#9)",     3, {{ 0, 4, 7, 10, 15, -1, -1 }} },
+    { "maj7(#11)",  "maj7(#11)", 3, {{ 0, 4, 7, 11, 18, -1, -1 }} },
+    { "maj9(#11)",  "maj9(#11)", 3, {{ 0, 4, 7, 11, 14, 18, -1 }} },  // maj11 à 11e augmentée
+    { "maj13(#11)", "maj13(#11)", 3, {{ 0, 4, 7, 11, 14, 18, 21 }} }
+}};
+
+// Accords de 13e à 11e juste : la 11e n'est jouée que si harmony.eleventh
+// est actif. La #11 de maj13(#11) fait partie de l'accord : toujours jouée.
+[[nodiscard]] constexpr bool isChromaticThirteenth (int index) noexcept
 {
-    degree = ((degree % scale.length) + scale.length) % scale.length;
-    const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
-    std::array<bool, 12> inScale {};
-    for (auto i = 0; i < scale.length; ++i)
-        inScale[static_cast<size_t> (((keyClass + scale.intervals[static_cast<size_t> (i)]
-                                       - rootClass) % 12 + 12) % 12)] = true;
-    const auto fromScale = [&] (int steps, int low, int high,
-                                std::initializer_list<int> preferences)
-    {
-        if (scale.length == 7)
-        {
-            const auto interval = ((scale.intervals[static_cast<size_t> ((degree + steps) % 7)]
-                                    + keyClass - rootClass) % 12 + 12) % 12;
-            if (interval >= low && interval <= high)
-                return interval;
-        }
-        for (const auto candidate : preferences)
-            if (inScale[static_cast<size_t> (candidate)])
-                return candidate;
-        return *preferences.begin();
-    };
-    const auto third = fromScale (2, 3, 4, { 4, 3 });
-    const auto fifth = fromScale (4, 6, 8, { 7, 8, 6 });
-    return {{ 0, third, fifth, 10 }};
+    const auto& intervals = chromaticChords[static_cast<size_t> (index)].intervals;
+    return intervals[6] == 21 && intervals[5] == chromaticEleventh;
 }
 
 // Ordre des voicings du Pad (version 3). Le Voicing décrit l'écartement des

@@ -505,7 +505,7 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
         || harmonySettings.root != droneLastHarmonyRoot
         || harmonySettings.scale != droneLastHarmonyScale
         || harmonySettings.degree != droneLastHarmonyDegree
-        || harmonySettings.chordType != droneLastHarmonyChordType;
+        || colourKey (harmonySettings) != droneLastHarmonyChordType;
     const auto divisionPpq = static_cast<double> (getDivisionTicks (division))
                            / static_cast<double> (ppqn);
     const auto grid = divisionPpq;
@@ -735,7 +735,7 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     droneLastHarmonyRoot = harmonySettings.root;
     droneLastHarmonyScale = harmonySettings.scale;
     droneLastHarmonyDegree = harmonySettings.degree;
-    droneLastHarmonyChordType = harmonySettings.chordType;
+    droneLastHarmonyChordType = colourKey (harmonySettings);
 }
 
 void NdlrEngine::processMotif (MotifRuntimeState& runtime,
@@ -1072,125 +1072,153 @@ int NdlrEngine::getPatternValue (int pattern, int motifStep) noexcept
                    [static_cast<size_t> (juce::jlimit (0, 15, motifStep))] + 1;
 }
 
-int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
-                             const MotifSettings& motif, int patternValue) noexcept
+NdlrEngine::ChordTones NdlrEngine::chordTones (const HarmonySettings& harmony) noexcept
 {
+    using namespace ndlr::harmony;
     using Formula = std::array<int, 7>;
     static constexpr int x = -1;
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
 
-    static constexpr std::array<Formula, 18> formulas7 {{
-        {{0,2,4,x,x,x,x}}, {{0,2,4,6,x,x,x}}, {{0,1,4,x,x,x,x}}, {{0,3,4,x,x,x,x}},
-        {{0,2,4,5,x,x,x}}, {{0,1,2,4,x,x,x}}, {{0,2,4,8,x,x,x}}, {{0,2,4,6,8,x,x}},
-        {{0,3,6,x,x,x,x}}, {{0,4,x,x,x,x,x}}, {{0,2,6,x,x,x,x}}, {{0,4,8,x,x,x,x}},
-        {{0,2,4,6,8,10,x}}, {{0,2,4,6,8,10,12}}, {{0,1,2,x,x,x,x}}, {{0,2,6,8,x,x,x}},
-        {{0,4,6,8,x,x,x}}, {{0,3,6,9,11,x,x}}
-    }};
-    static constexpr std::array<Formula, 18> formulas8 {{
-        {{0,2,4,x,x,x,x}}, {{0,2,4,6,x,x,x}}, {{0,1,4,x,x,x,x}}, {{0,3,4,x,x,x,x}},
-        {{0,2,4,5,x,x,x}}, {{0,1,2,4,x,x,x}}, {{0,2,4,7,x,x,x}}, {{0,2,4,6,8,x,x}},
-        {{0,3,6,x,x,x,x}}, {{0,4,x,x,x,x,x}}, {{0,2,6,x,x,x,x}}, {{0,4,8,x,x,x,x}},
-        {{0,2,4,6,8,10,x}}, {{0,2,4,6,8,10,12}}, {{0,1,2,x,x,x,x}}, {{0,2,6,8,x,x,x}},
-        {{0,4,6,8,x,x,x}}, {{0,3,6,9,11,x,x}}
-    }};
-    static constexpr std::array<Formula, 18> formulas6 {{
+    // Formules NDLR-Max (rangs dans la gamme) pour les gammes qui n'ont pas
+    // 7 notes. Types : 0 triade, 1 7e, 2 sus2, 3 sus4, 4 6te, 6 add9, 7 9e,
+    // 12 11e, 13 13e.
+    static constexpr std::array<Formula, 14> formulas6 {{
         {{0,2,4,x,x,x,x}}, {{0,2,4,5,x,x,x}}, {{0,1,4,x,x,x,x}}, {{0,3,4,x,x,x,x}},
         {{0,2,4,5,x,x,x}}, {{0,1,2,4,x,x,x}}, {{0,2,4,7,x,x,x}}, {{0,2,4,5,7,x,x}},
         {{0,3,5,x,x,x,x}}, {{0,3,x,x,x,x,x}}, {{0,2,5,x,x,x,x}}, {{0,3,7,x,x,x,x}},
-        {{0,1,2,3,4,5,x}}, {{0,1,2,3,4,5,7}}, {{0,1,2,x,x,x,x}}, {{0,2,5,7,x,x,x}},
-        {{0,3,5,7,x,x,x}}, {{0,2,4,6,x,x,x}}
+        {{0,1,2,3,4,5,x}}, {{0,1,2,3,4,5,7}}
     }};
-    static constexpr std::array<Formula, 18> formulas5 {{
+    static constexpr std::array<Formula, 14> formulas5 {{
         {{0,1,3,x,x,x,x}}, {{0,1,3,4,x,x,x}}, {{0,1,3,x,x,x,x}}, {{0,2,3,x,x,x,x}},
         {{0,1,3,4,x,x,x}}, {{0,1,2,3,x,x,x}}, {{0,1,3,5,x,x,x}}, {{0,1,3,4,5,x,x}},
         {{0,2,4,x,x,x,x}}, {{0,3,x,x,x,x,x}}, {{0,1,4,x,x,x,x}}, {{0,3,6,x,x,x,x}},
-        {{0,1,2,3,4,x,x}}, {{0,1,2,3,4,5,x}}, {{0,1,2,x,x,x,x}}, {{0,1,4,5,x,x,x}},
-        {{0,3,4,5,x,x,x}}, {{0,2,3,5,x,x,x}}
+        {{0,1,2,3,4,x,x}}, {{0,1,2,3,4,5,x}}
     }};
-    static constexpr Formula formula2 {{ 0, 1, x, x, x, x, x }};
-    static constexpr Formula sixthsAndSevenths {{ 0, 2, 4, 5, 6, x, x }};
-    // Formule diatonique de chaque couleur (couleurs 7 à 9 : non utilisées,
-    // elles sont chromatiques ou dominantes). Sus 4 = type 3, Sus 2 = type 2.
-    static constexpr std::array<int, 11> colourToLegacyType { 0, 1, 7, 12, 13, 3, 4, 0, 0, 0, 2 };
 
-    const auto& scale = ndlr::harmony::scales[static_cast<size_t> (
-        juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
-                      harmony.scale))];
-    const auto colour = juce::jlimit (
-        0, static_cast<int> (ndlr::harmony::colourNames.size()) - 1,
-        harmony.chordType);
+    const auto& scale = scales[static_cast<size_t> (
+        juce::jlimit (0, static_cast<int> (scales.size()) - 1, harmony.scale))];
+    const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
+    const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
+    const auto rootPitch = scale.intervals[static_cast<size_t> (degree)];
 
-    const auto& chromatic = ndlr::harmony::chromaticColourIntervals[static_cast<size_t> (colour)];
-
-    std::array<bool, 12> chordClasses {};
-    if (ndlr::harmony::isDominantColour (colour))
+    ChordTones tones;
+    tones.rootClass = (keyClass + rootPitch) % 12;
+    const auto add = [&tones] (int interval)
     {
-        const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
-        const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
-        const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
-        for (const auto interval : ndlr::harmony::dominantColourIntervals (
-                 scale, keyClass, degree))
-            chordClasses[static_cast<size_t> ((rootClass + interval) % 12)] = true;
-    }
-    else if (chromatic[0] >= 0)
+        for (auto i = 0; i < tones.count; ++i)
+            if (tones.intervals[static_cast<size_t> (i)] % 12 == interval % 12)
+                return;
+        if (tones.count < static_cast<int> (tones.intervals.size()))
+            tones.intervals[static_cast<size_t> (tones.count++)] = interval;
+    };
+
+    if (harmony.colourMode == colourModeChromatic)
     {
-        const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
-        const auto root = 60
-            + keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))]
-            + scale.intervals[static_cast<size_t> (degree)];
-        for (const auto interval : chromatic)
-            if (interval >= 0)
-                chordClasses[static_cast<size_t> ((root + interval) % 12)] = true;
+        const auto index = juce::jlimit (
+            0, static_cast<int> (chromaticChords.size()) - 1, harmony.chromaticType);
+        for (const auto interval : chromaticChords[static_cast<size_t> (index)].intervals)
+        {
+            if (interval < 0)
+                break;
+            if (interval == chromaticEleventh && isChromaticThirteenth (index)
+                && ! harmony.playEleventh)
+                continue;
+            add (interval);
+        }
     }
     else
     {
-        const auto legacyType = colourToLegacyType[static_cast<size_t> (colour)];
-        const Formula* formula = &formulas7[static_cast<size_t> (legacyType)];
-        if (scale.length == 8) formula = &formulas8[static_cast<size_t> (legacyType)];
-        if (scale.length == 6) formula = &formulas6[static_cast<size_t> (legacyType)];
-        if (scale.length == 5) formula = &formulas5[static_cast<size_t> (legacyType)];
-        if (scale.length == 2) formula = &formula2;
-        if (colour == 6 && (scale.length == 7 || scale.length == 8))
-            formula = &sixthsAndSevenths;
-
-        for (const auto formulaIndex : *formula)
+        const auto colour = juce::jlimit (
+            0, static_cast<int> (colourNames.size()) - 1, harmony.chordType);
+        const auto addStep = [&] (int step)
         {
-            if (formulaIndex < 0)
-                break;
+            const auto index = degree + step;
+            add (scale.intervals[static_cast<size_t> (index % scale.length)]
+                 + 12 * (index / scale.length) - rootPitch);
+        };
 
-            const auto rawIndex = juce::jlimit (0, 6, harmony.degree) + formulaIndex;
-            const auto scaleIndex = rawIndex % scale.length;
-            const auto octave = rawIndex / scale.length;
-            const auto note = 60
-                + keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))]
-                + scale.intervals[static_cast<size_t> (scaleIndex)] + octave * 12;
-            chordClasses[static_cast<size_t> (note % 12)] = true;
-        }
-
-        // 11ths et 13ths sur un accord majeur : la 11e juste (qui frotte avec
-        // la tierce) devient une 11e augmentée, ex. C E G B D F# (A).
-        if (colour == ndlr::harmony::colour11ths || colour == ndlr::harmony::colour13ths)
+        if (scale.length == 7)
         {
-            const auto rootClass = (keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))]
-                + scale.intervals[static_cast<size_t> (
-                    juce::jlimit (0, 6, harmony.degree) % scale.length)]) % 12;
-            const auto at = [&] (int interval) -> bool&
-            { return chordClasses[static_cast<size_t> ((rootClass + interval) % 12)]; };
-            if (at (4) && at (5))
+            for (const auto step : diatonicColourSteps[static_cast<size_t> (colour)])
             {
-                at (5) = false;
-                at (6) = true;
+                if (step < 0)
+                    break;
+                if (colour == diatonic13ths && step == 10 && ! harmony.playEleventh)
+                    continue;
+                addStep (step);
             }
-            // 13ths sur un accord mineur : la 13e est majeure (pas de b13),
-            // ex. C Eb G Bb D F A.
-            if (colour == ndlr::harmony::colour13ths
-                && at (3) && ! at (4) && at (7) && at (8))
+        }
+        else if (scale.length == 2)
+        {
+            addStep (0);
+            addStep (1);
+        }
+        else
+        {
+            const auto& formulas = scale.length == 5 ? formulas5 : formulas6;
+            const auto addFormula = [&] (int type, int from = 0, int to = 7)
             {
-                at (8) = false;
-                at (9) = true;
+                const auto& formula = formulas[static_cast<size_t> (type)];
+                for (auto i = from; i < to && formula[static_cast<size_t> (i)] >= 0; ++i)
+                    addStep (formula[static_cast<size_t> (i)]);
+            };
+            switch (colour)
+            {
+                case diatonicTriads: addFormula (0); break;
+                case diatonic7ths:   addFormula (1); break;
+                case diatonic9ths:   addFormula (7); break;
+                case diatonic11ths:  addFormula (12); break;
+                case diatonic13ths:  addFormula (13); break;
+                case diatonicSus2:   addFormula (2); break;
+                case diatonicSus4:   addFormula (3); break;
+                case diatonic6ths:   addFormula (4); break;
+                case diatonicAdd9:   addFormula (6); break;
+                case diatonic6And9:  addFormula (4); addFormula (6); break;
+                case diatonic7Sus4:  addFormula (3); addFormula (1, 3, 4); break;
+                case diatonic9Sus4:  addFormula (3); addFormula (1, 3, 4); addFormula (7, 4, 5); break;
+                default: addFormula (0); break;
+            }
+            if (colour == diatonic13ths && ! harmony.playEleventh)
+            {
+                // 11e : quarte juste, sinon quarte augmentée si la quinte juste est là.
+                const auto find = [&tones] (int interval)
+                {
+                    for (auto i = 0; i < tones.count; ++i)
+                        if (tones.intervals[static_cast<size_t> (i)] % 12 == interval)
+                            return i;
+                    return -1;
+                };
+                auto eleventh = find (5);
+                if (eleventh < 0 && find (7) >= 0)
+                    eleventh = find (6);
+                if (eleventh >= 0)
+                {
+                    for (auto i = eleventh; i + 1 < tones.count; ++i)
+                        tones.intervals[static_cast<size_t> (i)]
+                            = tones.intervals[static_cast<size_t> (i + 1)];
+                    --tones.count;
+                }
             }
         }
     }
+
+    std::sort (tones.intervals.begin(), tones.intervals.begin() + tones.count);
+    return tones;
+}
+
+int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
+                             const MotifSettings& motif, int patternValue) noexcept
+{
+    static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
+    const auto& scale = ndlr::harmony::scales[static_cast<size_t> (
+        juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
+                      harmony.scale))];
+
+    std::array<bool, 12> chordClasses {};
+    const auto tones = chordTones (harmony);
+    for (auto i = 0; i < tones.count; ++i)
+        chordClasses[static_cast<size_t> ((tones.rootClass
+            + tones.intervals[static_cast<size_t> (i)]) % 12)] = true;
 
     static constexpr std::array<std::array<int, 2>, 5> positionRanges {{
         {{12,47}}, {{24,59}}, {{48,71}}, {{60,83}}, {{72,95}}
@@ -1248,82 +1276,40 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
 {
     using namespace ndlr::harmony;
 
-    MotifSettings lookup;
-    lookup.patternType = 0;
-    lookup.position = 2;
-    std::array<bool, 12> chordClasses {};
-    for (auto voice = 1; voice <= 7; ++voice)
-        chordClasses[static_cast<size_t> (getMidiNote (harmony, lookup, voice) % 12)] = true;
-
-    static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
-    const auto& scale = scales[static_cast<size_t> (
-        juce::jlimit (0, static_cast<int> (scales.size()) - 1, harmony.scale))];
-    const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
-    const auto degree = juce::jlimit (0, 6, harmony.degree) % scale.length;
-    const auto rootClass = (keyClass + scale.intervals[static_cast<size_t> (degree)]) % 12;
-    const auto colour = juce::jlimit (
-        0, static_cast<int> (colourNames.size()) - 1, harmony.chordType);
-
-    std::array<bool, 12> upperExtensionClasses {};
-    const auto markScaleExtension = [&] (int degreeOffset)
-    {
-        const auto scaleIndex = (degree + degreeOffset) % scale.length;
-        upperExtensionClasses[static_cast<size_t> (
-            (keyClass + scale.intervals[static_cast<size_t> (scaleIndex)]) % 12)] = true;
-    };
-    // 11e juste, ou augmentée sur un accord majeur (voir getMidiNote).
-    const auto markEleventh = [&]
-    {
-        const auto sharpEleventh = (rootClass + 6) % 12;
-        if (chordClasses[static_cast<size_t> ((rootClass + 4) % 12)]
-            && chordClasses[static_cast<size_t> (sharpEleventh)])
-            upperExtensionClasses[static_cast<size_t> (sharpEleventh)] = true;
-        else
-            markScaleExtension (3);
-    };
-    if (colour == 2 || colour == 3)
-    {
-        markScaleExtension (1); // 9th
-        if (colour == colour11ths) markEleventh();
-    }
-    else if (colour == colour13ths)
-    {
-        // 13ths : 9e, 11e (augmentée sur un accord majeur) et 13e (majeure
-        // sur un accord mineur) au-dessus de l'accord de base.
-        markScaleExtension (1);
-        markEleventh();
-        // 13e majeure sur un accord mineur (voir getMidiNote).
-        const auto thirteenth = (rootClass + 9) % 12;
-        if (chordClasses[static_cast<size_t> ((rootClass + 3) % 12)]
-            && ! chordClasses[static_cast<size_t> ((rootClass + 4) % 12)]
-            && chordClasses[static_cast<size_t> (thirteenth)])
-            upperExtensionClasses[static_cast<size_t> (thirteenth)] = true;
-        else
-            markScaleExtension (5);
-    }
-    else if (colour == 7)
-        upperExtensionClasses[static_cast<size_t> ((rootClass + 2) % 12)] = true;
-
     // Accord de base (fondamentale, tierce, quinte, septième) en position
     // fondamentale dans le registre central (C2 pour C), et extensions
-    // (9e, 11e, 13e) une octave au-dessus de leur classe.
+    // (9e, 11e, 13e) au-dessus de l'accord de base.
+    const auto tones = chordTones (harmony);
+    const auto rootClass = tones.rootClass;
     const auto root = 48 + rootClass;
     std::array<int, 12> base {};
     auto baseCount = 0;
     std::array<int, 12> extensions {};
     auto extensionCount = 0;
-    for (auto interval = 0; interval < 12; ++interval)
+    for (auto i = 0; i < tones.count; ++i)
     {
-        const auto noteClass = (rootClass + interval) % 12;
-        if (! chordClasses[static_cast<size_t> (noteClass)])
-            continue;
-        if (interval != 0 && upperExtensionClasses[static_cast<size_t> (noteClass)])
-            extensions[static_cast<size_t> (extensionCount++)] = root + interval + 12;
+        const auto interval = tones.intervals[static_cast<size_t> (i)];
+        if (interval >= 12)
+            extensions[static_cast<size_t> (extensionCount++)] = root + interval;
         else
             base[static_cast<size_t> (baseCount++)] = root + interval;
     }
     if (baseCount == 0)
         base[static_cast<size_t> (baseCount++)] = root;
+
+    std::array<bool, 12> chordClasses {};
+    std::array<bool, 12> upperExtensionClasses {};
+    for (auto i = 0; i < tones.count; ++i)
+    {
+        const auto interval = tones.intervals[static_cast<size_t> (i)];
+        chordClasses[static_cast<size_t> ((rootClass + interval) % 12)] = true;
+        if (interval >= 12)
+            upperExtensionClasses[static_cast<size_t> ((rootClass + interval) % 12)] = true;
+    }
+    static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
+    const auto& scale = scales[static_cast<size_t> (
+        juce::jlimit (0, static_cast<int> (scales.size()) - 1, harmony.scale))];
+    const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
 
     // L'inversion ne fait tourner que l'accord de base.
     const auto inversion = juce::jlimit (
@@ -1588,12 +1574,11 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
 
 juce::String NdlrEngine::chordName (const HarmonySettings& harmony)
 {
-    MotifSettings lookup;
-    lookup.patternType = 0;
-    lookup.position = 2;
     std::array<bool, 12> classes {};
-    for (auto voice = 1; voice <= 7; ++voice)
-        classes[static_cast<size_t> (getMidiNote (harmony, lookup, voice) % 12)] = true;
+    const auto tones = chordTones (harmony);
+    for (auto i = 0; i < tones.count; ++i)
+        classes[static_cast<size_t> ((tones.rootClass
+            + tones.intervals[static_cast<size_t> (i)]) % 12)] = true;
 
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
     const auto& scale = ndlr::harmony::scales[static_cast<size_t> (juce::jlimit (
@@ -1629,6 +1614,19 @@ juce::String NdlrEngine::chordName (const HarmonySettings& harmony)
     const auto useSharps = sharpRepeats != flatRepeats ? sharpRepeats < flatRepeats
                                                        : (key >= 1 && key <= 5);
     const auto& names = useSharps ? sharpNames : flatNames;
+
+    // Mode chromatique : le nom est celui du type d'accord choisi.
+    if (harmony.colourMode == ndlr::harmony::colourModeChromatic)
+    {
+        const auto index = juce::jlimit (
+            0, static_cast<int> (ndlr::harmony::chromaticChords.size()) - 1,
+            harmony.chromaticType);
+        juce::String name = names[static_cast<size_t> (rootClass)];
+        name << ndlr::harmony::chromaticChords[static_cast<size_t> (index)].symbol;
+        if (ndlr::harmony::isChromaticThirteenth (index) && ! harmony.playEleventh)
+            name << "(no 11)";
+        return name;
+    }
 
     const auto has = [&] (int interval)
     { return classes[static_cast<size_t> ((rootClass + interval) % 12)]; };
@@ -1701,7 +1699,10 @@ juce::String NdlrEngine::chordName (const HarmonySettings& harmony)
     }
     if (! hasSeventh)
     {
-        if (ninth) name << "add9";
+        if (ninth && has (9) && name.endsWith ("6"))
+            name << "/9";
+        else if (ninth)
+            name << (minorThird ? "(add9)" : "add9");
         if (eleventh) name << "add11";
     }
     else

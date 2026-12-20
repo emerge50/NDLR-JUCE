@@ -173,6 +173,9 @@ private:
     std::atomic<float>* harmonyScale = nullptr;
     std::atomic<float>* harmonyDegree = nullptr;
     std::atomic<float>* harmonyType = nullptr;
+    std::atomic<float>* harmonyColourMode = nullptr;
+    std::atomic<float>* harmonyChromaticType = nullptr;
+    std::atomic<float>* harmonyEleventh = nullptr;
     std::atomic<float>* harmonyKeyMidiChannel = nullptr;
     std::atomic<float>* harmonyDegreeMidiChannel = nullptr;
     std::array<MotifParameterRefs, 2> motifParameters {};

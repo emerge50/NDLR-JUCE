@@ -135,9 +135,14 @@ private:
     juce::Label channelLabel;
     juce::ComboBox harmonyScale;
     juce::ComboBox harmonyType;
+    // Mode d'enrichissement : COLORS affiche harmonyType (diatonique) ou
+    // harmonyChromaticType (chromatique), au même emplacement.
+    juce::ComboBox harmonyColourMode, harmonyChromaticType;
+    juce::ToggleButton harmonyEleventh { "11TH" };
     juce::ComboBox harmonyKeyMidiChannel, harmonyDegreeMidiChannel;
     juce::Label harmonyScaleLabel;
     juce::Label harmonyTypeLabel;
+    juce::Label harmonyColourModeLabel;
     juce::Label harmonyKeyMidiChannelLabel, harmonyDegreeMidiChannelLabel;
     juce::ComboBox motif1Channel;
     std::array<juce::TextButton, 3> motif1PatternTypeButtons;
@@ -183,6 +188,8 @@ private:
     std::unique_ptr<ButtonAttachment> transportClockOutAttachment;
     std::unique_ptr<ComboAttachment> harmonyScaleAttachment;
     std::unique_ptr<ComboAttachment> harmonyTypeAttachment;
+    std::unique_ptr<ComboAttachment> harmonyColourModeAttachment, harmonyChromaticTypeAttachment;
+    std::unique_ptr<ButtonAttachment> harmonyEleventhAttachment;
     std::unique_ptr<ComboAttachment> harmonyKeyMidiChannelAttachment, harmonyDegreeMidiChannelAttachment;
     std::unique_ptr<SliderAttachment> motif1LengthAttachment;
     std::unique_ptr<ComboAttachment> motif1VariationAttachment;
