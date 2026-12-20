@@ -522,14 +522,15 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     lfoTabs.setIndent (2);
     lfoTabs.setColour (juce::TabbedComponent::backgroundColourId, ndlr::ui::background);
     lfoTabs.setColour (juce::TabbedComponent::outlineColourId, ndlr::ui::panelEdge);
-    const std::array<juce::Colour, 4> lfoTabAccents {
-        ndlr::ui::green, ndlr::ui::green, ndlr::ui::green, ndlr::ui::green
+    const std::array<juce::Colour, 5> lfoTabAccents {
+        ndlr::ui::green, ndlr::ui::green, ndlr::ui::green, ndlr::ui::green, ndlr::ui::green
     };
     lfoTabs.addTab ("LFO 1", ndlr::ui::panel, &lfoTabPages[0], false);
     lfoTabs.addTab ("LFO 2", ndlr::ui::panel, &lfoTabPages[1], false);
     lfoTabs.addTab ("LFO 3", ndlr::ui::panel, &lfoTabPages[2], false);
     lfoTabs.addTab ("Perlin Noise", ndlr::ui::panel, &perlinTabPage, false);
-    for (auto tabIndex = 0; tabIndex < 4; ++tabIndex)
+    lfoTabs.addTab ("Harmony Seq", ndlr::ui::panel, &harmonySeqTabPage, false);
+    for (auto tabIndex = 0; tabIndex < 5; ++tabIndex)
         if (auto* tab = lfoTabs.getTabbedButtonBar().getTabButton (tabIndex))
         {
             const auto accent = lfoTabAccents[static_cast<size_t> (tabIndex)];
@@ -539,8 +540,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     lfoTabs.setCurrentTabIndex (0, false);
     addAndMakeVisible (lfoTabs);
     layoutDebugOverlay.addTarget (lfoTabs, "LFO Tabs");
-    const std::array<juce::String, 4> lfoTabNames { "LFO 1", "LFO 2", "LFO 3", "Perlin Noise" };
-    for (auto tabIndex = 0; tabIndex < 4; ++tabIndex)
+    const std::array<juce::String, 5> lfoTabNames { "LFO 1", "LFO 2", "LFO 3", "Perlin Noise", "Harmony Seq" };
+    for (auto tabIndex = 0; tabIndex < 5; ++tabIndex)
         if (auto* tab = lfoTabs.getTabbedButtonBar().getTabButton (tabIndex))
             layoutDebugOverlay.addTarget (*tab,
                                           "LFO Tabs / Tab " + lfoTabNames[static_cast<size_t> (tabIndex)]);
@@ -704,6 +705,57 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (perlinOn, "LFO Tabs / Perlin / On");
     layoutDebugOverlay.addTarget (perlinM1, "LFO Tabs / Perlin / M1");
     layoutDebugOverlay.addTarget (perlinM2, "LFO Tabs / Perlin / M2");
+    {
+        // Onglet Harmony Seq.
+        const std::array<juce::String, 8> labelText { "STEPS", "PULSES", "ROT", "TENSION",
+                                                      "VAR", "SEED", "DIV (BARS)", "PHRASE" };
+        const std::array<std::pair<double, double>, 7> ranges {{
+            { 1.0, 16.0 }, { 1.0, 16.0 }, { 0.0, 15.0 }, { 0.0, 100.0 }, { 0.0, 100.0 }, { 1.0, 999.0 },
+            { 1.0, 32.0 }
+        }};
+        harmonySeqTabPage.addAndMakeVisible (harmonySeqView);
+        layoutDebugOverlay.addTarget (harmonySeqView, "LFO Tabs / Harmony Seq / Display");
+        for (auto* toggle : { &harmonySeqOn, &harmonySeqHold, &harmonySeqAutoColour })
+        {
+            toggle->setClickingTogglesState (true);
+            harmonySeqTabPage.addAndMakeVisible (*toggle);
+        }
+        harmonySeqOn.setTooltip ("Le séquenceur fait évoluer le degré selon l'harmonie fonctionnelle. "
+                                 "Un accord joué à la main (MIDI, roue) devient le nouveau point de départ.");
+        harmonySeqHold.setTooltip ("Fige l'accord courant sans arrêter le séquenceur.");
+        harmonySeqAutoColour.setTooltip ("Choisit la couleur diatonique selon la fonction et la tension.");
+        layoutDebugOverlay.addTarget (harmonySeqOn, "LFO Tabs / Harmony Seq / On");
+        layoutDebugOverlay.addTarget (harmonySeqHold, "LFO Tabs / Harmony Seq / Hold");
+        layoutDebugOverlay.addTarget (harmonySeqAutoColour, "LFO Tabs / Harmony Seq / Auto Color");
+        harmonySeqPhrase.addItemList ({ "Off", "2", "4", "8", "16" }, 1);
+        harmonySeqPhrase.setTooltip ("Longueur de phrase : les deux derniers accords forment une cadence (V ou IV, puis I).");
+        harmonySeqTabPage.addAndMakeVisible (harmonySeqPhrase);
+        layoutDebugOverlay.addTarget (harmonySeqPhrase, "LFO Tabs / Harmony Seq / PHRASE");
+        harmonySeqControls[6].setTooltip ("Durée d'un pas du rythme, en mesures.");
+        for (auto i = 0; i < 7; ++i)
+        {
+            auto& slider = harmonySeqControls[static_cast<size_t> (i)];
+            slider.setSliderStyle (juce::Slider::IncDecButtons);
+            slider.setRange (ranges[static_cast<size_t> (i)].first, ranges[static_cast<size_t> (i)].second, 1.0);
+            slider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 34, 18);
+            harmonySeqTabPage.addAndMakeVisible (slider);
+            layoutDebugOverlay.addTarget (slider, "LFO Tabs / Harmony Seq / "
+                                                    + (i == 6 ? juce::String ("DIV") : labelText[static_cast<size_t> (i)]));
+        }
+        harmonySeqControls[3].setTooltip ("0 : enchaînements simples (I IV V). 100 : plus de II, VII, rompues.");
+        harmonySeqControls[4].setTooltip ("Part de hasard ajoutée aux règles fonctionnelles.");
+        for (auto i = 0; i < 8; ++i)
+        {
+            auto& label = harmonySeqLabels[static_cast<size_t> (i)];
+            label.setText (labelText[static_cast<size_t> (i)], juce::dontSendNotification);
+            label.setColour (juce::Label::textColourId, ndlr::ui::muted);
+            label.setFont (juce::FontOptions { 9.0f, juce::Font::bold });
+            label.setJustificationType (juce::Justification::centredLeft);
+            harmonySeqTabPage.addAndMakeVisible (label);
+            layoutDebugOverlay.addTarget (label, "LFO Tabs / Harmony Seq / "
+                                                   + labelText[static_cast<size_t> (i)] + " Label");
+        }
+    }
     perlinDisplay.onPositionChanged = [this] (int newX, int newY)
     {
         auto setParameter = [this] (const juce::String& id, float value)
@@ -1398,6 +1450,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     colourEditable (perlinOn, ndlr::ui::green);
     colourEditable (perlinM1, ndlr::ui::cyan);
     colourEditable (perlinM2, ndlr::ui::orange);
+    for (auto* toggle : { &harmonySeqOn, &harmonySeqHold, &harmonySeqAutoColour })
+        colourEditable (*toggle, ndlr::ui::green);
+    colourEditable (harmonySeqPhrase, ndlr::ui::green);
+    for (auto& control : harmonySeqControls) colourEditable (control, ndlr::ui::green);
     for (auto& control : perlinControls) colourEditable (control, ndlr::ui::green);
     for (auto i = 0; i < 8; ++i)
         for (auto* component : std::array<juce::Component*, 7> {
@@ -1474,6 +1530,21 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     for (auto i = 0; i < 7; ++i)
         perlinControlAttachments[static_cast<size_t> (i)] = std::make_unique<SliderAttachment> (
             parameters, perlinParameterIds[static_cast<size_t> (i)], perlinControls[static_cast<size_t> (i)]);
+
+    harmonySeqOnAttachment = std::make_unique<ButtonAttachment> (parameters, "harmonySeq.on", harmonySeqOn);
+    harmonySeqHoldAttachment = std::make_unique<ButtonAttachment> (parameters, "harmonySeq.hold", harmonySeqHold);
+    harmonySeqAutoColourAttachment = std::make_unique<ButtonAttachment> (parameters, "harmonySeq.autoColour",
+                                                                         harmonySeqAutoColour);
+    harmonySeqPhraseAttachment = std::make_unique<ComboAttachment> (parameters, "harmonySeq.phrase",
+                                                                    harmonySeqPhrase);
+    {
+        const std::array<juce::String, 7> ids { "harmonySeq.steps", "harmonySeq.pulses", "harmonySeq.rotation",
+                                                "harmonySeq.tension", "harmonySeq.variation", "harmonySeq.seed",
+                                                "harmonySeq.bars" };
+        for (auto i = 0; i < 7; ++i)
+            harmonySeqControlAttachments[static_cast<size_t> (i)] = std::make_unique<SliderAttachment> (
+                parameters, ids[static_cast<size_t> (i)], harmonySeqControls[static_cast<size_t> (i)]);
+    }
 
     // Réapplique la sélection maintenant que les attachments existent : les
     // contrôles du Rhythm Editor suivent ainsi immédiatement M1 ou M2.
@@ -2108,6 +2179,34 @@ void NdlrAudioProcessorEditor::layoutLfoTabs()
         perlinLabels[static_cast<size_t> (index)].setBounds (cell.removeFromLeft (38));
         perlinControls[static_cast<size_t> (index)].setBounds (cell.reduced (1, 2));
     }
+
+    // Harmony Seq : affichage en haut, réglages en grille en dessous.
+    auto seqArea = harmonySeqTabPage.getLocalBounds().reduced (10, 8);
+    harmonySeqView.setBounds (seqArea.removeFromTop (juce::jmin (92, seqArea.getHeight() * 2 / 5)));
+    seqArea.removeFromTop (6);
+    auto seqToggleRow = seqArea.removeFromTop (28);
+    const auto seqToggleWidth = seqToggleRow.getWidth() / 4;
+    harmonySeqOn.setBounds (seqToggleRow.removeFromLeft (seqToggleWidth).reduced (2, 2));
+    harmonySeqHold.setBounds (seqToggleRow.removeFromLeft (seqToggleWidth).reduced (2, 2));
+    harmonySeqAutoColour.setBounds (seqToggleRow.removeFromLeft (seqToggleWidth * 2).reduced (2, 2));
+    {
+        // 8 cellules, 4 colonnes x 2 lignes : DIV STEPS PULSES ROT / PHRASE TENSION VAR SEED
+        const std::array<int, 8> order { 6, 0, 1, 2, 7, 3, 4, 5 };
+        const auto rowHeight = juce::jmax (22, seqArea.getHeight() / 2);
+        for (auto cellIndex = 0; cellIndex < 8; ++cellIndex)
+        {
+            const auto item = order[static_cast<size_t> (cellIndex)];
+            auto cell = juce::Rectangle<int> (seqArea.getX() + (cellIndex % 4) * seqArea.getWidth() / 4,
+                                              seqArea.getY() + (cellIndex / 4) * rowHeight,
+                                              seqArea.getWidth() / 4, rowHeight).reduced (2, 1);
+            harmonySeqLabels[static_cast<size_t> (item)].setBounds (cell.removeFromTop (14));
+            auto control = cell.removeFromTop (juce::jmin (24, cell.getHeight()));
+            if (item == 7)
+                harmonySeqPhrase.setBounds (control);
+            else
+                harmonySeqControls[static_cast<size_t> (item)].setBounds (control);
+        }
+    }
 }
 
 void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
@@ -2224,6 +2323,14 @@ void NdlrAudioProcessorEditor::migrateTabsOutOfParentPanelsIfNeeded()
         for (auto* component : std::array<juce::Component*, 5> {
                  &perlinDisplay, &perlinProfiles, &perlinOn, &perlinM1, &perlinM2 })
             layoutDebugOverlay.restoreTargetFromCompiledDefault (*component);
+        for (auto* component : std::array<juce::Component*, 5> {
+                 &harmonySeqView, &harmonySeqOn, &harmonySeqHold, &harmonySeqAutoColour,
+                 &harmonySeqPhrase })
+            layoutDebugOverlay.restoreTargetFromCompiledDefault (*component);
+        for (auto& component : harmonySeqControls)
+            layoutDebugOverlay.restoreTargetFromCompiledDefault (component);
+        for (auto& component : harmonySeqLabels)
+            layoutDebugOverlay.restoreTargetFromCompiledDefault (component);
     }
 
     state.setProperty ("generatorsTabsLayoutVersion", 2, nullptr);
@@ -3014,6 +3121,37 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
                 ? juce::String ("Chromatic") : harmonyScale.getText(),
                                       NdlrEngine::chordName (wheelHarmony)
                                           + "  (" + activeColourName() + ")");
+    }
+    {
+        // Harmony Seq : rythme, pas courant, accord joué et accords à venir.
+        const auto sequencerSettings = owner.getHarmonySequencerSettings();
+        const auto steps = juce::jlimit (1, 16, sequencerSettings.steps);
+        std::array<bool, 16> pulses {};
+        for (auto step = 0; step < steps; ++step)
+            pulses[static_cast<size_t> (step)] = ndlr::sequencer::isPulse (sequencerSettings, step);
+        juce::StringArray chords;
+        if (sequencerSettings.enabled)
+        {
+            NdlrEngine::HarmonySettings chord;
+            chord.root = key;
+            chord.scale = modValue (ndlr::modulation::harmonyMode, rawInt ("harmony.scale"));
+            setColourSettings (chord);
+            const auto diatonic = chord.colourMode == ndlr::harmony::colourModeDiatonic;
+            const auto baseColour = chord.chordType;
+            chord.degree = degree;
+            chords.add (NdlrEngine::chordName (chord));
+            for (auto i = 0; i < ndlr::sequencer::HarmonySequencer::previewLength - 1; ++i)
+            {
+                const auto next = owner.getEngine().getSequencerPreview (i);
+                chord.degree = juce::jlimit (0, 6, next.degree);
+                chord.chordType = diatonic && sequencerSettings.autoColour && next.colour >= 0
+                                ? next.colour : baseColour;
+                chords.add (NdlrEngine::chordName (chord));
+            }
+        }
+        harmonySeqView.setState (steps, pulses, owner.getEngine().getSequencerStep(), chords,
+                                 sequencerSettings.enabled);
+        harmonySeqAutoColour.setEnabled (rawInt ("harmony.colourMode") == ndlr::harmony::colourModeDiatonic);
     }
     auto rhythmLength = juce::roundToInt (parameters.getRawParameterValue (editorPrefix + "rhythmLength")->load());
     const auto rawRhythmMode = rawInt (editorPrefix + "rhythmMode");

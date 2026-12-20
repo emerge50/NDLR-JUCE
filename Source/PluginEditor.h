@@ -11,6 +11,7 @@
 #include "UI/LayoutDebugOverlay.h"
 #include "UI/ModulationScope.h"
 #include "UI/PerlinDisplay.h"
+#include "UI/HarmonySequencerView.h"
 
 class NdlrAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                        private juce::MultiTimer,
@@ -108,6 +109,14 @@ private:
     std::array<juce::Label, 7> perlinLabels;
     std::array<juce::Component, 3> lfoTabPages;
     juce::Component perlinTabPage;
+    // Onglet Harmony Seq : séquenceur harmonique algorithmique.
+    juce::Component harmonySeqTabPage;
+    ndlr::ui::HarmonySequencerView harmonySeqView;
+    juce::ToggleButton harmonySeqOn { "ON" }, harmonySeqHold { "HOLD" },
+                       harmonySeqAutoColour { "AUTO COLOR" };
+    juce::ComboBox harmonySeqPhrase;
+    std::array<juce::Slider, 7> harmonySeqControls; // STEPS, PULSES, ROT, TENSION, VAR, SEED, DIV (mesures)
+    std::array<juce::Label, 8> harmonySeqLabels;    // + PHRASE
     juce::TabbedComponent lfoTabs { juce::TabbedButtonBar::TabsAtTop };
     std::array<juce::Component, 4> generatorTabPages;
     juce::TabbedComponent generatorTabs { juce::TabbedButtonBar::TabsAtTop };
@@ -240,6 +249,10 @@ private:
     std::array<std::unique_ptr<SliderAttachment>,8> modSlotAmountAttachment;
     std::unique_ptr<ButtonAttachment> perlinOnAttachment, perlinM1Attachment, perlinM2Attachment;
     std::array<std::unique_ptr<SliderAttachment>, 7> perlinControlAttachments;
+    std::unique_ptr<ButtonAttachment> harmonySeqOnAttachment, harmonySeqHoldAttachment,
+                                      harmonySeqAutoColourAttachment;
+    std::unique_ptr<ComboAttachment> harmonySeqPhraseAttachment;
+    std::array<std::unique_ptr<SliderAttachment>, 7> harmonySeqControlAttachments;
     std::array<bool, 20> displayedUsedSlots {};
     int displayedUsedMotif = -1;
     std::array<bool, 40> displayedRhythmUsedSlots {};
