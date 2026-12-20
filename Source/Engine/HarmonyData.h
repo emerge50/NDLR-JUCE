@@ -19,27 +19,29 @@ inline constexpr std::array<const char*, 15> scaleNames {{
 
 // Les nouvelles couleurs s'ajoutent à la fin : l'index est sauvegardé dans
 // les états, l'insérer ailleurs imposerait une migration.
-inline constexpr std::array<const char*, 10> colourNames {{
-    "Triads", "7ths", "9ths", "11ths", "13ths", "Suspended",
+inline constexpr std::array<const char*, 11> colourNames {{
+    "Triads", "7ths", "9ths", "11ths", "13ths", "Sus 4",
     "6ths & 7ths", "Minor 7ths & 9ths", "Suspended 4ths, 7ths & 9ths",
-    "Dominant 7ths"
+    "Dominant 7ths", "Sus 2"
 }};
 
 // Couleurs à intervalles fixes depuis la fondamentale du degré, indépendantes
 // de la gamme (-1 = fin, ligne commençant par -1 = couleur non chromatique).
-inline constexpr std::array<std::array<int, 6>, 10> chromaticColourIntervals {{
+inline constexpr std::array<std::array<int, 6>, 11> chromaticColourIntervals {{
     {{ -1, -1, -1, -1, -1, -1 }},  // Triads
     {{ -1, -1, -1, -1, -1, -1 }},  // 7ths
     {{ -1, -1, -1, -1, -1, -1 }},  // 9ths
-    {{ -1, -1, -1, -1, -1, -1 }},  // 11ths
-    {{ -1, -1, -1, -1, -1, -1 }},  // 13ths : 7 notes de la gamme empilées en tierces
-    {{ -1, -1, -1, -1, -1, -1 }},  // Suspended
+    {{ -1, -1, -1, -1, -1, -1 }},  // 11ths : 11e augmentée si la tierce est majeure
+    {{ -1, -1, -1, -1, -1, -1 }},  // 13ths : 7 notes de la gamme empilées en tierces, 11e augmentée si la tierce est majeure, 13e majeure si elle est mineure
+    {{ -1, -1, -1, -1, -1, -1 }},  // Sus 4 : fondamentale, 4e et 5e de la gamme
     {{ -1, -1, -1, -1, -1, -1 }},  // 6ths & 7ths
     {{ 0, 3, 7, 10, 14, -1 }},     // Minor 7ths & 9ths
     {{ 0, 5, 7, 10, 14, -1 }},     // Suspended 4ths, 7ths & 9ths
-    {{ -1, -1, -1, -1, -1, -1 }}   // Dominant 7ths : voir dominantColourIntervals
+    {{ -1, -1, -1, -1, -1, -1 }},  // Dominant 7ths : voir dominantColourIntervals
+    {{ -1, -1, -1, -1, -1, -1 }}   // Sus 2 : fondamentale, 2e et 5e de la gamme
 }};
 
+inline constexpr int colour11ths = 3;
 inline constexpr int colour13ths = 4;
 inline constexpr int colourDominant7ths = 9;
 
@@ -49,11 +51,12 @@ inline constexpr int colourDominant7ths = 9;
 }
 
 // Intervalles (depuis la fondamentale du degré) de la couleur Dominant 7ths.
-// La tierce majeure et la 7e mineure sont imposées ; la quinte est prise dans
-// la gamme : la 5e note de la gamme depuis le degré pour une gamme à 7 notes
-// (C Locrian : Gb), sinon par préférence 5 juste, #5, b5.
-// Une note absente de la gamme retombe sur la quinte juste.
-// Résultat : { 0, 4, quinte, 10 }.
+// Seule la 7e mineure est imposée ; la tierce et la quinte sont prises dans
+// la gamme : 3e et 5e note de la gamme depuis le degré pour une gamme à
+// 7 notes (C Minor : Eb et G ; C Locrian : Eb et Gb), sinon par préférence
+// tierce majeure puis mineure, quinte juste puis #5 puis b5.
+// Une note absente de la gamme retombe sur la tierce majeure / quinte juste.
+// Résultat : { 0, tierce, quinte, 10 }.
 [[nodiscard]] inline std::array<int, 4> dominantColourIntervals (
     const Scale& scale, int keyClass, int degree) noexcept
 {
@@ -63,24 +66,24 @@ inline constexpr int colourDominant7ths = 9;
     for (auto i = 0; i < scale.length; ++i)
         inScale[static_cast<size_t> (((keyClass + scale.intervals[static_cast<size_t> (i)]
                                        - rootClass) % 12 + 12) % 12)] = true;
-    auto fifth = 7;
-    if (scale.length == 7)
+    const auto fromScale = [&] (int steps, int low, int high,
+                                std::initializer_list<int> preferences)
     {
-        const auto interval = ((scale.intervals[static_cast<size_t> ((degree + 4) % 7)]
-                                + keyClass - rootClass) % 12 + 12) % 12;
-        if (interval >= 6 && interval <= 8)
-            fifth = interval;
-    }
-    else
-    {
-        for (const auto candidate : { 7, 8, 6 })
+        if (scale.length == 7)
+        {
+            const auto interval = ((scale.intervals[static_cast<size_t> ((degree + steps) % 7)]
+                                    + keyClass - rootClass) % 12 + 12) % 12;
+            if (interval >= low && interval <= high)
+                return interval;
+        }
+        for (const auto candidate : preferences)
             if (inScale[static_cast<size_t> (candidate)])
-            {
-                fifth = candidate;
-                break;
-            }
-    }
-    return {{ 0, 4, fifth, 10 }};
+                return candidate;
+        return *preferences.begin();
+    };
+    const auto third = fromScale (2, 3, 4, { 4, 3 });
+    const auto fifth = fromScale (4, 6, 8, { 7, 8, 6 });
+    return {{ 0, third, fifth, 10 }};
 }
 
 // Ordre des voicings du Pad (version 3). Le Voicing décrit l'écartement des
