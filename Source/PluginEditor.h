@@ -219,7 +219,6 @@ private:
     std::unique_ptr<ButtonAttachment> droneOnAttachment;
     std::unique_ptr<ComboAttachment> dronePositionAttachment, droneTypeAttachment;
     std::unique_ptr<ComboAttachment> droneDivisionAttachment, droneChannelAttachment;
-    std::unique_ptr<ComboAttachment> dronePatternSlotAttachment;
     std::unique_ptr<SliderAttachment> droneVelocityAttachment, dronePatternLengthAttachment;
     std::unique_ptr<ButtonAttachment> padOnAttachment, padStrumAttachment, padGroupAttachment,
         padVoiceLeadingAttachment;
