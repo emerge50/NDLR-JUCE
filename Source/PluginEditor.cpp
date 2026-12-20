@@ -1569,6 +1569,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateDronePatternGridIfNeeded();
     migratePadToCompactLayoutIfNeeded();
     migratePadVoiceLeadingButtonIfNeeded();
+    migrateHarmonySeqColoursIfNeeded();
     migratePatternEditorIntoGeneratorsIfNeeded();
     ensureGeneratorContainersAreVisible();
 
@@ -2512,6 +2513,28 @@ void NdlrAudioProcessorEditor::migrateAllNotesOffColourIfNeeded()
     panicButton.setColour (juce::TextButton::buttonOnColourId, panicRed);
     panicButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
     panicButton.setColour (juce::TextButton::textColourOnId, juce::Colours::white);
+    state.setProperty (migrationProperty, 1, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+    exportLayoutForNextBuild (state);
+}
+
+void NdlrAudioProcessorEditor::migrateHarmonySeqColoursIfNeeded()
+{
+    // Les premiers layouts de l'onglet Harmony Seq ont enregistré des
+    // contrôles bleus ou blancs. Comme pour Drone, tous les contrôles passent
+    // une seule fois en vert ; les libellés restent gris.
+    constexpr auto migrationProperty = "harmonySeqGreenVersion";
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
+        return;
+
+    for (auto* toggle : { &harmonySeqOn, &harmonySeqHold, &harmonySeqAutoColour })
+        colourEditable (*toggle, ndlr::ui::green);
+    colourEditable (harmonySeqPhrase, ndlr::ui::green);
+    for (auto& control : harmonySeqControls)
+        colourEditable (control, ndlr::ui::green);
+    for (auto& label : harmonySeqLabels)
+        label.setColour (juce::Label::textColourId, ndlr::ui::muted);
     state.setProperty (migrationProperty, 1, nullptr);
     layoutDebugOverlay.saveLayout (state);
     exportLayoutForNextBuild (state);

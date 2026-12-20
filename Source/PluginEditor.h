@@ -45,6 +45,7 @@ private:
     void migrateHarmonyMidiChannelsToHeaderIfNeeded();
     void migrateMidiClockControlsToHeaderIfNeeded();
     void migrateAllNotesOffColourIfNeeded();
+    void migrateHarmonySeqColoursIfNeeded();
     void migrateMotifSourceButtonsIfNeeded();
     void migrateMotifRegisterButtonsIfNeeded();
     void migrateRhythmModeButtonsIfNeeded();
