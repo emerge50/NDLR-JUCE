@@ -501,11 +501,13 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     const auto patternLength = juce::jlimit (1, 16, droneSettings.patternLength);
     const auto timingChanged = droneLastBoundary >= 0
         && (division != droneLastDivision || patternLength != droneLastPatternLength);
+    // Un nouvel accord (tonalité, degré, déclenchement MIDI) relance le Drone.
+    // La gamme et la couleur ne le relancent que si elles changent ses notes
+    // (voir voicingChanged) : une modulation de Colors ou de Scales, appliquée
+    // au bloc suivant le pas du Drone, le ferait sinon sonner deux fois.
     const auto harmonyChanged = harmonyRetrigger
         || harmonySettings.root != droneLastHarmonyRoot
-        || effectiveScale (harmonySettings) != droneLastHarmonyScale
-        || harmonySettings.degree != droneLastHarmonyDegree
-        || colourKey (harmonySettings) != droneLastHarmonyChordType;
+        || harmonySettings.degree != droneLastHarmonyDegree;
     const auto divisionPpq = static_cast<double> (getDivisionTicks (division))
                            / static_cast<double> (ppqn);
     const auto grid = divisionPpq;

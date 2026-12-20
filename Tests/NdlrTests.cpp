@@ -301,6 +301,54 @@ void testDronePositionMatchesDisplayedRegister()
     }
 }
 
+void testDroneIgnoresColourChanges()
+{
+    // Une modulation de Colors (LFO synchronisé) arrive un bloc après le pas
+    // du Drone : elle ne doit pas redéclencher un Drone dont les notes ne
+    // changent pas.
+    const auto noteOns = [] (const juce::MidiBuffer& midi)
+    {
+        auto count = 0;
+        for (const auto metadata : midi)
+            count += metadata.getMessage().isNoteOn() ? 1 : 0;
+        return count;
+    };
+    NdlrEngine::MotifSettings motif1, motif2;
+    motif1.enabled = motif2.enabled = false;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = true;
+    drone.type = 0;
+    drone.patternState.fill (0);
+    drone.patternState[0] = 1;
+    drone.patternGate.fill (127);
+    drone.patternLength = 4;
+
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    NdlrEngine::HarmonySettings harmony;
+    harmony.chordType = 1;
+    juce::MidiBuffer step;
+    engine.process (step, 512, hostPosition (0.0), true, {}, harmony, motif1, motif2, drone, {});
+    expect (noteOns (step) == 1, "the Drone step must fire once");
+
+    harmony.chordType = 4;
+    juce::MidiBuffer colourChange;
+    engine.process (colourChange, 512, hostPosition (0.0107), true, {}, harmony, motif1, motif2, drone, {});
+    expect (noteOns (colourChange) == 0, "a Colors change must not retrigger the Drone");
+
+    harmony.colourMode = ndlr::harmony::colourModeChromatic;
+    harmony.chromaticType = 25;
+    harmony.playEleventh = false;
+    juce::MidiBuffer modeChange;
+    engine.process (modeChange, 512, hostPosition (0.0214), true, {}, harmony, motif1, motif2, drone, {});
+    expect (noteOns (modeChange) == 0, "a Color Mode or 11th change must not retrigger the Drone");
+
+    harmony.degree = 4;
+    juce::MidiBuffer degreeChange;
+    engine.process (degreeChange, 512, hostPosition (0.0321), true, {}, harmony, motif1, motif2, drone, {});
+    expect (noteOns (degreeChange) == 1, "a new degree must still retrigger the Drone");
+}
+
 void testDroneTriggersAreSampleAccurate()
 {
     const auto firstNoteOn = [] (const juce::MidiBuffer& midi)
@@ -1600,6 +1648,7 @@ int main()
     testPatternStepGatesControlNoteLengths();
     testDronePositionMatchesDisplayedRegister();
     testDroneTriggersAreSampleAccurate();
+    testDroneIgnoresColourChanges();
     testDroneTempoDivision();
     testDroneStepModifiers();
     testMotifAccentsMatchNdlrMax();
