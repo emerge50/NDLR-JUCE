@@ -1018,6 +1018,37 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     {
         setParameter ("drone.patternLength", static_cast<float> (length));
     };
+    // Pattern Drone par défaut : un seul pas long, valeurs initiales.
+    auto resetDronePattern = [setParameter]
+    {
+        setParameter ("drone.source", 1.0f);
+        setParameter ("drone.division", 7.0f);
+        setParameter ("drone.patternLength", 16.0f);
+        for (auto step = 0; step < 16; ++step)
+        {
+            const auto number = juce::String (step + 1);
+            setParameter ("drone.patternState" + number, step == 0 ? 1.0f : 0.0f);
+            setParameter ("drone.patternVelocity" + number, 90.0f);
+            setParameter ("drone.patternGate" + number, 127.0f);
+            setParameter ("drone.patternExtension" + number, step == 0 ? 15.0f : 0.0f);
+            setParameter ("drone.patternModifier" + number, 0.0f);
+        }
+    };
+    // Choisir un emplacement vide dans le menu réinitialise la grille et ses
+    // valeurs ; un emplacement utilisé se charge toujours avec LOAD. Pas
+    // d'attachement APVTS ici : seul un choix de l'utilisateur doit agir
+    // (le timer recopie le paramètre dans le menu sans notification).
+    dronePatternSlot.onChange = [this, &parameters, setParameter, resetDronePattern]
+    {
+        const auto slot = dronePatternSlot.getSelectedId();
+        if (slot < 1 || slot > 20)
+            return;
+        setParameter ("drone.patternSlot", static_cast<float> (slot));
+        const auto memory = parameters.state.getChildWithName ("DronePatternMemories")
+                                .getChildWithName ("User" + juce::String (slot));
+        if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
+            resetDronePattern();
+    };
     dronePatternSave.onClick = [this, &parameters, setParameter]
     {
         const auto slot = dronePatternSlot.getSelectedId();
@@ -1048,7 +1079,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter ("drone.patternSlot", static_cast<float> (slot));
         displayedDronePatternSlotsValid = false;
     };
-    dronePatternLoad.onClick = [this, &parameters, setParameter]
+    dronePatternLoad.onClick = [this, &parameters, setParameter, resetDronePattern]
     {
         const auto slot = juce::jlimit (1, 20, dronePatternSlot.getSelectedId());
         const auto memories = parameters.state.getChildWithName ("DronePatternMemories");
@@ -1056,18 +1087,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter ("drone.patternSlot", static_cast<float> (slot));
         if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
         {
-            setParameter ("drone.source", 1.0f);
-            setParameter ("drone.division", 7.0f);
-            setParameter ("drone.patternLength", 16.0f);
-            for (auto step = 0; step < 16; ++step)
-            {
-                const auto number = juce::String (step + 1);
-                setParameter ("drone.patternState" + number, step == 0 ? 1.0f : 0.0f);
-                setParameter ("drone.patternVelocity" + number, 90.0f);
-                setParameter ("drone.patternGate" + number, 127.0f);
-                setParameter ("drone.patternExtension" + number, step == 0 ? 15.0f : 0.0f);
-                setParameter ("drone.patternModifier" + number, 0.0f);
-            }
+            resetDronePattern();
             return;
         }
 
@@ -1455,7 +1475,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     dronePositionAttachment = std::make_unique<ComboAttachment> (parameters, "drone.position", dronePosition);
     droneTypeAttachment = std::make_unique<ComboAttachment> (parameters, "drone.type", droneType);
     droneDivisionAttachment = std::make_unique<ComboAttachment> (parameters, "drone.division", droneDivision);
-    dronePatternSlotAttachment = std::make_unique<ComboAttachment> (parameters, "drone.patternSlot", dronePatternSlot);
     dronePatternLengthAttachment = std::make_unique<SliderAttachment> (parameters, "drone.patternLength", dronePatternLength);
     droneVelocityAttachment = std::make_unique<SliderAttachment> (parameters, "drone.velocity", droneVelocity);
     droneChannelAttachment = std::make_unique<ComboAttachment> (parameters, "drone.channel", droneChannel);
@@ -2864,6 +2883,10 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         displayedDronePatternUsedSlots = droneUsedSlots;
         displayedDronePatternSlotsValid = true;
     }
+    // Le menu suit le paramètre (session chargée, SAVE/LOAD) sans déclencher onChange.
+    if (const auto savedSlot = juce::jlimit (1, 20, rawInt ("drone.patternSlot"));
+        ! dronePatternSlot.isPopupActive() && dronePatternSlot.getSelectedId() != savedSlot)
+        dronePatternSlot.setSelectedId (savedSlot, juce::dontSendNotification);
     showToggle (motif1On, ndlr::modulation::motif1On, "motif1.on");
     showRegisterButtons (motif1RegisterButtons, ndlr::modulation::motif1Position,
                          "motif1.position");
