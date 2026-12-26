@@ -1653,6 +1653,11 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     const auto bpm = juce::jlimit (20.0, 300.0,
         hostTransportPlaying && hostBpm
             ? *hostBpm : static_cast<double> (transportSettings.internalTempo));
+    // Les LFO SYNC lisent la même position que les motifs : ils restent calés sur
+    // les mesures même si SYNC, la division ou le tempo changent en cours de jeu.
+    const auto syncStartPpq = hostTransportPlaying ? *hostPpq : engine.getNextInternalPpq();
+    const auto blockLengthPpq = static_cast<double> (audio.getNumSamples()) * bpm
+                              / (60.0 * juce::jmax (1.0, getSampleRate()));
     for (auto i=0; i<3; ++i)
     {
         const auto index = static_cast<size_t> (i);
@@ -1662,34 +1667,35 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         const auto rate = refs.rate->load();
         const auto div = juce::jlimit (0, static_cast<int> (syncedQuarters.size()) - 1, juce::roundToInt (refs.division->load()));
         const auto periodInQuarters = syncedQuarters[static_cast<size_t> (div)];
-        if (sync && hostTransportPlaying)
+        if (sync)
         {
-            const auto timing = ndlr::timing::phaseFromPpq (*hostPpq, periodInQuarters);
-            modulationPhase[index] = timing.phase;
-            modulationCycle[index] = static_cast<uint64_t> (timing.cycle);
-            modulationRandom[index] = static_cast<float> (
-                (modulationCycle[index] * 1103515245u + 12345u) % 10000u) / 9999.0f;
-            if (hostTransportStarted)
+            // À l'arrêt, le LFO garde sa dernière position.
+            if (syncTransportPlaying)
+            {
+                const auto timing = ndlr::timing::phaseForBlock (
+                    syncStartPpq, blockLengthPpq, periodInQuarters);
+                modulationPhase[index] = timing.phase;
+                modulationCycle[index] = static_cast<uint64_t> (timing.cycle);
+                modulationRandom[index] = ! hostTransportPlaying && timing.cycle == 0
+                    ? 0.5f
+                    : static_cast<float> (
+                        (modulationCycle[index] * 1103515245u + 12345u) % 10000u) / 9999.0f;
+            }
+            if (syncTransportStarted)
                 modulationRestartCount[index].fetch_add (1);
         }
         else
         {
-            const auto cyclesPerSecond = sync
-                ? bpm / (periodInQuarters * 60.0)
-                : static_cast<double> (rate);
-            const auto resetOnPlay = sync
-                ? syncTransportStarted
-                : retrigger && retriggerTransportStarted;
-            if (resetOnPlay)
+            if (retrigger && retriggerTransportStarted)
             {
                 modulationPhase[index] = 0.0;
                 modulationCycle[index] = 0;
                 modulationRandom[index] = 0.5f;
                 modulationRestartCount[index].fetch_add (1);
             }
-            else if (! sync || syncTransportPlaying)
+            else
             {
-                modulationPhase[index] += audio.getNumSamples() * cyclesPerSecond
+                modulationPhase[index] += audio.getNumSamples() * static_cast<double> (rate)
                     / getSampleRate();
             }
             if (modulationPhase[index] >= 1.0)

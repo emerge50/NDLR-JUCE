@@ -57,6 +57,13 @@ void testTimingUtilities()
     const auto positive = ndlr::timing::phaseFromPpq (35.0, 32.0);
     expect (positive.cycle == 1 && std::abs (positive.phase - 0.09375) < 1.0e-12,
             "host-synced phase must follow PPQ");
+    // Mesure 2 à 4.0 : elle commence pendant le premier bloc, pas pendant le second.
+    expect (ndlr::timing::phaseForBlock (3.99, 0.02, 4.0).cycle == 1,
+            "a cycle starting inside a block must apply to that block");
+    expect (ndlr::timing::phaseForBlock (3.98, 0.02, 4.0).cycle == 0
+                && ndlr::timing::phaseForBlock (4.0, 0.02, 4.0).cycle == 1,
+            "a cycle starting on a block edge must belong to the next block");
+
     const auto negative = ndlr::timing::phaseFromPpq (-0.25, 1.0);
     expect (negative.cycle == -1 && std::abs (negative.phase - 0.75) < 1.0e-12,
             "host-synced phase must remain normalized during preroll");
