@@ -13,6 +13,7 @@
 #include "UI/PerlinDisplay.h"
 #include "UI/HarmonySequencerView.h"
 #include "UI/HarmonyStepGrid.h"
+#include "Engine/ChordSelection.h"
 
 class NdlrAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                        private juce::MultiTimer,
@@ -57,13 +58,14 @@ private:
     void layoutHarmonicEngineGrid();
     void showHarmonicMemoryMenu();
     void migrateHarmonyStepLayoutIfNeeded();
+    void migrateIncDecButtonsIfNeeded();
     void layoutHarmonyStepSequencer();
+    void layoutHarmonyDisplay();
     void selectHarmonyStep (int step);
     void writeSelectedHarmonyStep (int degree);
     void writeSelectedHarmonyTonality (int root, int scale);
     void updateHarmonyScaleTarget();
     void copyHarmonySteps();
-    void copyHarmonicEngineChords();
     void pasteHarmonySteps();
     void showClearHarmonyStepsMenu();
     [[nodiscard]] ndlr::sequencer::PanelChord panelChord() const;
@@ -138,17 +140,20 @@ private:
     juce::ToggleButton harmonySeqOn { "ON" }, harmonySeqHold { "HOLD" };
     std::array<juce::Slider, 4> harmonySeqControls; // DIV (mesures), STEPS, PULSES, ROT
     std::array<juce::Label, 4> harmonySeqLabels;
-    // Step Sequencer : pas, sélection et presse-papiers d'accords.
+    // Chords Sequencer : pas, sélection et presse-papiers d'accords.
     ndlr::ui::HarmonyStepGrid harmonyStepGrid;
     juce::TextButton harmonyStepCopy { "COPY" }, harmonyStepPaste { "PASTE" }, harmonyStepClear { "CLEAR" };
     std::vector<int> harmonyClipboard;
+    ndlr::sequencer::ChordSelection harmonicSelection; // Maj+clic dans Harmonic Engine 2
+    void updateHarmonicSelection();
     int selectedHarmonyStep = -1;
     int editedHarmonyColour = 0; // couleur du panneau déjà prise en compte
     // Harmonic Engine 2.
+    static constexpr int harmonySeqTopRowY = 20; // laisse la place du libellé LOOP
     static constexpr int harmonicControlCount = 13, harmonicLoopIndex = 12;
     int harmonicMode = 0; // 0 majeur, 1 mineur : mode proposé pour l'apprentissage
     juce::ComboBox harmonySeqAlgorithm;
-    juce::TextButton harmonicLike { "LIKE" }, harmonicDislike { "DISLIKE" }, harmonicMemory { "MEMORY" }, harmonicCopy { "COPY" };
+    juce::TextButton harmonicLike { "LIKE" }, harmonicDislike { "DISLIKE" }, harmonicMemory { "MEMORY" };
     std::array<juce::Slider, harmonicControlCount> harmonicControls;
     std::array<juce::Label, harmonicControlCount> harmonicLabels;
     std::unique_ptr<juce::FileChooser> harmonicProfileChooser;

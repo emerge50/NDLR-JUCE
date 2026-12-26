@@ -1,6 +1,7 @@
 #include <JuceHeader.h>
 #include <set>
 
+#include "Engine/ChordSelection.h"
 #include "Engine/HarmonicProfile.h"
 #include "Engine/HarmonyData.h"
 #include "Engine/DronePattern.h"
@@ -359,6 +360,33 @@ void testDroneIgnoresColourChanges()
     expect (noteOns (degreeChange) == 1, "a new degree must still retrigger the Drone");
 }
 
+void testHarmonicChordSelection()
+{
+    ndlr::sequencer::ChordSelection selection;
+    const auto is = [&] (std::vector<int> expected) { return selection.codes() == expected; };
+    selection.update ({ 10, 20, 30, 40 }, 5, false);
+    selection.toggle (2);
+    selection.toggle (0);
+    expect (is ({ 10, 30 }) && selection.contains (0) && ! selection.contains (1),
+            "selected chords must be copied in progression order");
+    selection.update ({ 20, 30, 40, 50 }, 6, false);
+    selection.update ({ 20, 30, 40, 50 }, 6, false);
+    expect (is ({ 10, 30 }) && selection.contains (1) && ! selection.contains (0),
+            "the selection must follow its chords when the progression advances");
+    selection.toggle (1);
+    expect (is ({ 10 }), "a second click must remove the chord");
+    selection.toggle (3);
+    selection.update ({ 20, 30, 40, 60 }, 6, false);
+    expect (is ({ 10, 50 }), "one inconsistent reading must not lose the selection");
+    selection.update ({ 20, 30, 40, 60 }, 6, false);
+    expect (is ({ 10 }), "a replaced chord must leave the selection");
+    selection.toggle (9);
+    selection.toggle (-1);
+    expect (selection.size() == 1, "clicks outside the chords must be ignored");
+    selection.update ({ 20, 30 }, 0, true);
+    expect (selection.size() == 0, "locking the progression must clear the selection");
+}
+
 void testHarmonyStepChords()
 {
     using namespace ndlr::sequencer;
@@ -492,11 +520,9 @@ void testHarmonyStepSequencerInEngine()
     expect (engine.getSoundingStep() == 3, "the sequence must resume on the next filled step");
 
     settings.hold = true;
-    playBar (9);
-    expect (engine.getSoundingStep() == 3, "HOLD must keep the current chord");
-    settings.hold = false;
     playBar (12);
-    expect (engine.getSoundingStep() == 0, "releasing HOLD must resume the sequence");
+    expect (engine.getSoundingStep() == 0, "HOLD must not stop the chords sequencer");
+    settings.hold = false;
 
     // Tonalité propre : seul ce pas change ; les autres suivent le panneau (index 1 = G).
     const auto one = encodePanelChord ({ 0, 0, 0, true });
@@ -798,7 +824,7 @@ void testHarmonySequencerFollowsDivisionAndLoops()
         settings.enabled = true;
         settings.useHarmonicEngine = useHarmonicEngine;
         settings.chords.fill (ndlr::sequencer::encodePanelChord ({}));
-        // Le Step Sequencer joue aussi son premier pas au démarrage.
+        // Le Chords Sequencer joue aussi son premier pas au démarrage.
         const auto first = useHarmonicEngine ? 0 : 1;
         NdlrEngine engine;
         engine.prepare (48000.0);
@@ -2375,6 +2401,7 @@ int main()
     testDronePositionMatchesDisplayedRegister();
     testDroneTriggersAreSampleAccurate();
     testDroneIgnoresColourChanges();
+    testHarmonicChordSelection();
     testHarmonyStepChords();
     testChromaticMotifScaleFollowsChord();
     testHarmonyStepSequencerInEngine();

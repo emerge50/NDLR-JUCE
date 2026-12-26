@@ -61,7 +61,7 @@ public:
     [[nodiscard]] NdlrEngine& getEngine() noexcept { return engine; }
     // Réglages courants du séquenceur harmonique (paramètres harmonySeq.*).
     [[nodiscard]] ndlr::sequencer::Settings getHarmonySequencerSettings() const noexcept;
-    // Accords du Step Sequencer, enregistrés avec le projet.
+    // Accords du Chords Sequencer, enregistrés avec le projet.
     void setHarmonySteps (const ndlr::sequencer::StepChords& chords);
     // Pas que modifie le degré en train d'être choisi sur la roue, -1 : aucun.
     void setEditedHarmonyStep (int step) noexcept { editedHarmonyStep.store (step); }

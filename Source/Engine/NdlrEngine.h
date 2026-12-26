@@ -203,7 +203,7 @@ public:
         return sequencerPreviewChords[static_cast<size_t> (
             juce::jlimit (0, ndlr::sequencer::previewLength - 1, index))].load();
     }
-    // Pas du Step Sequencer dont l'accord sonne, -1 si l'accord vient du panneau.
+    // Pas du Chords Sequencer dont l'accord sonne, -1 si l'accord vient du panneau.
     [[nodiscard]] int getSoundingStep() const noexcept { return soundingStepDisplay.load(); }
     // Remplace le degré, la couleur et la tonalité par ceux d'un pas ou d'un accord du moteur.
     static void applyStepChord (int code, HarmonySettings& harmony) noexcept

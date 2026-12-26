@@ -41,8 +41,7 @@ inline juce::Rectangle<int> getIncDecValueBounds (juce::Slider& slider)
                                                 slider.getTextBoxWidth())));
     const auto valueWidth = juce::jmin (configuredValueWidth,
                                        juce::jmax (0, bounds.getWidth() - 2 * minimumButtonWidth));
-    const auto valueHeight = juce::jmin (slider.getTextBoxHeight(), bounds.getHeight());
-    return juce::Rectangle<int> (valueWidth, valueHeight).withCentre (bounds.getCentre());
+    return juce::Rectangle<int> (valueWidth, bounds.getHeight()).withCentre (bounds.getCentre());
 }
 
 // Écrit un nom d'accord en entier dans sa zone : la police se réduit à la
@@ -490,6 +489,40 @@ inline void configureIncDecSliders (juce::Component& component)
 
     for (auto i = 0; i < component.getNumChildComponents(); ++i)
         configureIncDecSliders (*component.getChildComponent (i));
+}
+
+// Taille commune à tous les boutons +/- : la largeur du contrôle ne change que
+// la zone de la valeur.
+inline constexpr int incDecButtonSize = 20;
+
+inline void standardiseIncDecSliders (juce::Component& component)
+{
+    if (auto* slider = dynamic_cast<juce::Slider*> (&component);
+        slider != nullptr && slider->getSliderStyle() == juce::Slider::IncDecButtons)
+    {
+        // Un contrôle plus haut reste centré, un contrôle plus bas descend pour
+        // ne pas recouvrir son libellé.
+        const auto bounds = slider->getBounds();
+        if (! bounds.isEmpty())
+            slider->setBounds (bounds.withY (bounds.getY() + juce::jmax (0, (bounds.getHeight() - incDecButtonSize) / 2))
+                                     .withHeight (incDecButtonSize));
+        const auto valueWidth = juce::jmax (12, slider->getWidth() - 2 * incDecButtonSize);
+        auto& properties = slider->getProperties();
+        properties.set (incDecValueWidthProperty, valueWidth);
+        properties.set (incDecButtonWidthProperty, incDecButtonSize);
+        properties.set (incDecCornerRadiusProperty, 3.0);
+        properties.set (incDecFillAlphaProperty, 0.11);
+        properties.set (incDecOutlineAlphaProperty, 0.72);
+        properties.set (incDecGlyphScaleProperty, 0.24);
+        properties.set (incDecLineWidthProperty, 1.6);
+        slider->setTextBoxStyle (slider->getTextBoxPosition(), ! slider->isTextBoxEditable(),
+                                 valueWidth, incDecButtonSize);
+        slider->resized();
+        slider->repaint();
+    }
+
+    for (auto i = 0; i < component.getNumChildComponents(); ++i)
+        standardiseIncDecSliders (*component.getChildComponent (i));
 }
 
 class SectionPanel final : public juce::Component

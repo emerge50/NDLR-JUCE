@@ -788,7 +788,7 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
     const auto inputDegree = juce::jlimit (0, 6, sequencerInputDegree);
     // Départ : activation, début de lecture ou nouvelle graine. Un accord joué
     // à la main (MIDI, roue) fait repartir Harmonic Engine 2 de cet accord ; en
-    // mode Step Sequencer, il sonne jusqu'au prochain pas joué.
+    // mode Chords Sequencer, il sonne jusqu'au prochain pas joué.
     const auto rewound = ! sequencerActive || (isPlaying && ! sequencerWasPlaying)
                       || settings.useHarmonicEngine != sequencerUsedHarmonicEngine;
     const auto started = rewound || settings.seed != sequencerSeed;
@@ -858,7 +858,7 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
             soundingStep = isPlaying && ! manualTrigger
                 ? juce::jlimit (-1, ndlr::sequencer::maxSteps - 1, settings.manualStep) : -1;
         // La lecture peut démarrer au milieu de la séquence, ou sur le premier pas.
-        if (isPlaying && rewound && ! settings.hold)
+        if (isPlaying && rewound)
         {
             soundingStep = ndlr::sequencer::soundingStep (settings, sequencerLastBoundary);
             changed = soundingStep >= 0;
@@ -887,7 +887,7 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
                 harmonicPreviewValid = false;
                 changed = true;
             }
-            else if (! settings.hold && ! settings.useHarmonicEngine
+            else if (! settings.useHarmonicEngine
                      && ndlr::sequencer::changesChord (settings, boundary))
             {
                 soundingStep = ndlr::sequencer::stepAt (settings, boundary);
