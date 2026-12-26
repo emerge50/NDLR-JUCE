@@ -50,11 +50,24 @@ struct OffsetPhase
     return { shifted - static_cast<double> (cycleOffset), cycleOffset };
 }
 
-[[nodiscard]] constexpr bool probabilityGate (uint64_t cycle, int probabilityPercent) noexcept
+// Valeur de la forme Random, de 0 à 1, pour un cycle donné. Elle ne dépend que du
+// cycle et du LFO : la suite est reproductible, sans motif audible (SplitMix64).
+[[nodiscard]] constexpr float randomValue (uint64_t cycle, uint64_t lfo) noexcept
+{
+    auto z = cycle * 0x9e3779b97f4a7c15ull + (lfo + 1u) * 0xd1b54a32d192ed03ull;
+    z = (z ^ (z >> 30)) * 0xbf58476d1ce4e5b9ull;
+    z = (z ^ (z >> 27)) * 0x94d049bb133111ebull;
+    z ^= z >> 31;
+    return static_cast<float> (z >> 40) / 16777215.0f;
+}
+
+[[nodiscard]] constexpr bool probabilityGate (uint64_t cycle, uint64_t lfo,
+                                              int probabilityPercent) noexcept
 {
     if (probabilityPercent <= 0) return false;
     if (probabilityPercent >= 100) return true;
-    return (cycle * 2654435761u) % 100u < static_cast<uint64_t> (probabilityPercent);
+    // Suite distincte de celle de la forme Random du même LFO.
+    return randomValue (cycle, lfo + 16u) * 100.0f < static_cast<float> (probabilityPercent);
 }
 
 [[nodiscard]] inline int patternStepFromPhase (double phase, int length) noexcept

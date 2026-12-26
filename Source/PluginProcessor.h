@@ -269,7 +269,6 @@ private:
     std::array<int, 16> incomingAftertouchValues {};
     int incomingMidiVelocity = 0;
     std::array<double, 3> modulationPhase {};
-    std::array<float, 3> modulationRandom { 0.5f, 0.5f, 0.5f };
     std::array<uint64_t, 3> modulationCycle {};
     bool modulationHostTransportWasPlaying = false;
     bool modulationInternalTransportWasPlaying = false;

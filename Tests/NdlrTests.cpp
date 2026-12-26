@@ -87,9 +87,9 @@ void testTimingUtilities()
 
     for (uint64_t cycle = 0; cycle < 256; ++cycle)
     {
-        expect (! ndlr::timing::probabilityGate (cycle, 0),
+        expect (! ndlr::timing::probabilityGate (cycle, 0, 0),
                 "zero-percent probability must always be closed");
-        expect (ndlr::timing::probabilityGate (cycle, 100),
+        expect (ndlr::timing::probabilityGate (cycle, 0, 100),
                 "hundred-percent probability must always be open");
     }
 }
@@ -2021,6 +2021,66 @@ void testPerlinResolutionChangesTheCurve()
     }
 }
 
+void testRandomLfoHasNoPattern()
+{
+    constexpr auto count = 4000;
+    for (auto lfo = 0u; lfo < 3u; ++lfo)
+    {
+        std::array<int, 10> histogram {};
+        auto turns = 0, sameAsNextLfo = 0;
+        auto correlation1 = 0.0, correlation2 = 0.0;
+        for (auto cycle = 0u; cycle < count; ++cycle)
+        {
+            const auto value = [lfo] (uint64_t c) { return ndlr::timing::randomValue (c, lfo); };
+            const auto a = value (cycle), b = value (cycle + 1u), c = value (cycle + 2u);
+            expect (a >= 0.0f && a <= 1.0f, "Random LFO must stay between 0 and 1");
+            ++histogram[static_cast<size_t> (std::min (9, static_cast<int> (a * 10.0f)))];
+            turns += (b > a) != (c > b) ? 1 : 0;
+            sameAsNextLfo += std::abs (a - ndlr::timing::randomValue (cycle, (lfo + 1u) % 3u)) < 0.001f ? 1 : 0;
+            correlation1 += (a - 0.5) * (b - 0.5) * 12.0 / count;
+            correlation2 += (a - 0.5) * (c - 0.5) * 12.0 / count;
+        }
+        for (const auto bucket : histogram)
+            expect (bucket > 320 && bucket < 480, "Random LFO must cover its range evenly");
+        // Une suite aléatoire change de sens deux fois sur trois, pas à chaque cycle.
+        expect (turns > count * 0.62 && turns < count * 0.71,
+                "Random LFO must not alternate between high and low values");
+        expect (std::abs (correlation1) < 0.08 && std::abs (correlation2) < 0.08,
+                "Random LFO values must not depend on the previous ones");
+        expect (sameAsNextLfo < 40, "each LFO must have its own random sequence");
+    }
+}
+
+void testProbabilityGateHasNoPattern()
+{
+    constexpr auto count = 4000;
+    for (auto lfo = 0u; lfo < 3u; ++lfo)
+        for (const auto percent : { 10, 25, 50, 75, 90 })
+        {
+            const auto p = percent / 100.0;
+            auto open = 0, pairs = 0, sameAsNextLfo = 0;
+            auto openRandomSum = 0.0;
+            for (auto cycle = 0u; cycle < count; ++cycle)
+            {
+                const auto gate = ndlr::timing::probabilityGate (cycle, lfo, percent);
+                open += gate ? 1 : 0;
+                pairs += gate && ndlr::timing::probabilityGate (cycle + 1u, lfo, percent) ? 1 : 0;
+                sameAsNextLfo += gate == ndlr::timing::probabilityGate (
+                    cycle, (lfo + 1u) % 3u, percent) ? 1 : 0;
+                if (gate) openRandomSum += ndlr::timing::randomValue (cycle, lfo);
+            }
+            expect (std::abs (open / static_cast<double> (count) - p) < 0.03,
+                    "PROBABILITY must play the requested share of cycles");
+            expect (std::abs (pairs / static_cast<double> (count) - p * p) < 0.03,
+                    "PROBABILITY must not depend on the previous cycle");
+            expect (std::abs (sameAsNextLfo / static_cast<double> (count)
+                              - (p * p + (1.0 - p) * (1.0 - p))) < 0.03,
+                    "each LFO must draw its own PROBABILITY");
+            expect (std::abs (openRandomSum / open - 0.5) < 0.05,
+                    "PROBABILITY must not favour some Random values");
+        }
+}
+
 void testActivePatternAmplitude()
 {
     expect (NdlrEngine::applyPatternAmplitude (9, 50, 20) == 9,
@@ -2303,6 +2363,8 @@ int main()
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
     testPerlinResolutionChangesTheCurve();
+    testRandomLfoHasNoPattern();
+    testProbabilityGateHasNoPattern();
     testStartupMidiInputsAvoidFeedback();
     testActivePatternAmplitude();
     testExternalMidiClockTransport();

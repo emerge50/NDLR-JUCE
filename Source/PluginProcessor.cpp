@@ -1302,7 +1302,6 @@ void NdlrAudioProcessor::prepareToPlay (double sampleRate, int)
     engine.prepare (sampleRate);
     midiClockTransport.prepare (sampleRate);
     modulationPhase.fill (0.0);
-    modulationRandom.fill (0.5f);
     modulationCycle.fill (0);
     modulationHostTransportWasPlaying = false;
     modulationInternalTransportWasPlaying = false;
@@ -1676,10 +1675,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
                     syncStartPpq, blockLengthPpq, periodInQuarters);
                 modulationPhase[index] = timing.phase;
                 modulationCycle[index] = static_cast<uint64_t> (timing.cycle);
-                modulationRandom[index] = ! hostTransportPlaying && timing.cycle == 0
-                    ? 0.5f
-                    : static_cast<float> (
-                        (modulationCycle[index] * 1103515245u + 12345u) % 10000u) / 9999.0f;
             }
             if (syncTransportStarted)
                 modulationRestartCount[index].fetch_add (1);
@@ -1690,7 +1685,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             {
                 modulationPhase[index] = 0.0;
                 modulationCycle[index] = 0;
-                modulationRandom[index] = 0.5f;
                 modulationRestartCount[index].fetch_add (1);
             }
             else
@@ -1702,12 +1696,10 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             {
                 modulationPhase[index] -= std::floor (modulationPhase[index]);
                 ++modulationCycle[index];
-                modulationRandom[index] = static_cast<float> (
-                    (modulationCycle[index] * 1103515245u + 12345u) % 10000u) / 9999.0f;
             }
         }
         const auto probability = juce::roundToInt (refs.probability->load());
-        const auto gate = ndlr::timing::probabilityGate (modulationCycle[index], probability);
+        const auto gate = ndlr::timing::probabilityGate (modulationCycle[index], index, probability);
         const auto phase = static_cast<float> (modulationPhase[index]);
         const auto shape = juce::roundToInt (refs.shape->load());
         lfoIsBipolar[index] = shape == 0;
@@ -1717,7 +1709,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         else if(shape==1) v=phase<0.5f?phase*2.0f:2.0f-phase*2.0f;
         else if(shape==2) v=phase; else if(shape==3) v=1.0f-phase;
         else if(shape==4) v=phase<0.5f?1.0f:0.0f; else if(shape==5) v=phase<pw?1.0f:0.0f;
-        else if(shape==6) v=modulationRandom[index];
+        else if(shape==6) v=ndlr::timing::randomValue (modulationCycle[index], index);
         else
             v = patternValueAtPhase (refs, shape, phase);
         lfoValues[static_cast<size_t>(i)]=gate?v:0.0f;
@@ -1741,7 +1733,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         const auto shiftedCycle = modulationCycle[sourceIndex]
             + static_cast<uint64_t> (juce::jmax<int64_t> (0, shiftedTiming.cycleOffset));
         const auto probability = juce::roundToInt (sourceRefs.probability->load());
-        if (! ndlr::timing::probabilityGate (shiftedCycle, probability))
+        if (! ndlr::timing::probabilityGate (shiftedCycle, sourceIndex, probability))
             return 0.0f;
 
         const auto phase = static_cast<float> (shiftedTiming.phase);
@@ -1754,10 +1746,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         if (shape == 4) return phase < 0.5f ? 1.0f : 0.0f;
         if (shape == 5) return phase < pulseWidth ? 1.0f : 0.0f;
         if (shape == 6)
-            return shiftedTiming.cycleOffset == 0
-                ? modulationRandom[sourceIndex]
-                : static_cast<float> ((shiftedCycle * 1103515245u + 12345u) % 10000u)
-                    / 9999.0f;
+            return ndlr::timing::randomValue (shiftedCycle, sourceIndex);
 
         return patternValueAtPhase (sourceRefs, shape, phase);
     };
