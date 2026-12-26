@@ -60,6 +60,13 @@ public:
     [[nodiscard]] NdlrEngine& getEngine() noexcept { return engine; }
     // Réglages courants du séquenceur harmonique (paramètres harmonySeq.*).
     [[nodiscard]] ndlr::sequencer::Settings getHarmonySequencerSettings() const noexcept;
+    // Mémoire de Harmonic Engine 2 : chaque modification est recopiée dans
+    // l'état sauvegardé. À appeler depuis le thread de l'interface.
+    bool rateHarmonicTransition (bool liked);
+    [[nodiscard]] bool teachHarmonicProgression (const juce::String& degrees, int mode);
+    [[nodiscard]] bool loadHarmonicProfile (const juce::File& file);
+    [[nodiscard]] bool saveHarmonicProfile (const juce::File& file);
+    void clearHarmonicMemory();
     [[nodiscard]] juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
     [[nodiscard]] float getModulationValue (int slot) const noexcept
     { return modulationVisualization[static_cast<size_t> (juce::jlimit (0, 7, slot))].load(); }
@@ -242,6 +249,18 @@ private:
         std::atomic<float>* variation = nullptr; std::atomic<float>* phrase = nullptr;
         std::atomic<float>* seed = nullptr;
     } harmonySequencer;
+    struct HarmonicEngineRefs
+    {
+        std::atomic<float>* algorithm = nullptr; std::atomic<float>* tension = nullptr;
+        std::atomic<float>* chroma = nullptr; std::atomic<float>* complexity = nullptr;
+        std::atomic<float>* predict = nullptr; std::atomic<float>* voiceLeading = nullptr;
+        std::atomic<float>* adapt = nullptr; std::atomic<float>* diversity = nullptr;
+        std::atomic<float>* phrase = nullptr; std::atomic<float>* influence = nullptr;
+        std::atomic<float>* learnRate = nullptr; std::atomic<float>* forget = nullptr;
+        std::atomic<float>* loop = nullptr;
+    } harmonicEngine;
+    int lastStoredHarmonicLoop = 0;
+    void storeHarmonicMemory();
     std::atomic<int> latestMidiHarmonyKey { 0 }, latestMidiHarmonyDegree { 0 };
     std::atomic<uint64_t> midiHarmonyGeneration { 0 };
     std::array<std::array<int, 128>, 16> incomingCcValues {};

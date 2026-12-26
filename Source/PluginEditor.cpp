@@ -129,7 +129,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     generatorTabs.setColour (juce::TabbedComponent::backgroundColourId, ndlr::ui::background);
     generatorTabs.setColour (juce::TabbedComponent::outlineColourId, ndlr::ui::panelEdge);
     const std::array<juce::String, 4> generatorNames {
-        "MOTIF 1", "MOTIF 2", "DRONE", "PAD"
+        "MOTIF 1", "MOTIF 2", "BASS", "PAD"
     };
     const std::array<juce::Colour, 4> generatorAccents {
         ndlr::ui::cyan, ndlr::ui::orange, ndlr::ui::green, ndlr::ui::green
@@ -172,8 +172,11 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (generatorTabs, "Generator Tabs");
     for (auto index = 0; index < 4; ++index)
         if (auto* tab = generatorTabs.getTabbedButtonBar().getTabButton (index))
+            // BASS s'appelait DRONE : les layouts et les paramètres sauvegardés
+            // gardent l'ancien identifiant.
             layoutDebugOverlay.addTarget (
-                *tab, "Generator Tabs / Tab " + generatorNames[static_cast<size_t> (index)]);
+                *tab, "Generator Tabs / Tab " + (index == 2 ? juce::String ("DRONE")
+                                                            : generatorNames[static_cast<size_t> (index)]));
     layoutDebugOverlay.addTarget (pad, "Pad");
     layoutDebugOverlay.addTarget (padVoicingMiniView, "Pad / Voicing Map");
     layoutDebugOverlay.addTarget (padOn, "Pad / On");
@@ -478,7 +481,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         "None",
         "Key", "Scales", "Degree", "Colors",
         "Pad On", "Pad Register", "Pad Inversion", "Pad Voicing", "Pad Strum", "Pad Velocity",
-        "Drone On", "Drone Position", "Drone Type", "Drone Pattern Length", "Drone Velocity",
+        "Bass On", "Bass Position", "Bass Type", "Bass Pattern Length", "Bass Velocity",
         "M1 On", "M1 Register", "M1 Pattern", "M1 Active Pattern Pitch", "M1 Length", "M1 Variation",
         "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
         "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
@@ -754,6 +757,63 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             harmonySeqTabPage.addAndMakeVisible (label);
             layoutDebugOverlay.addTarget (label, "LFO Tabs / Harmony Seq / "
                                                    + labelText[static_cast<size_t> (i)] + " Label");
+        }
+    }
+    {
+        // Harmonic Engine 2 : choix de l'algorithme, évaluation et réglages.
+        harmonySeqAlgorithm.addItemList ({ "Functional", "Harmonic Engine 2" }, 1);
+        harmonySeqAlgorithm.setTooltip (juce::String::fromUTF8 ("Functional : degrés de la gamme. Harmonic Engine 2 : accords complets, "
+                                        "emprunts, dominantes secondaires et apprentissage."));
+        harmonySeqTabPage.addAndMakeVisible (harmonySeqAlgorithm);
+        layoutDebugOverlay.addTarget (harmonySeqAlgorithm, "LFO Tabs / Harmony Seq / Algorithm");
+
+        harmonicLike.setTooltip (juce::String::fromUTF8 ("Favorise la transition qui vient d'être jouée (une évaluation par transition)."));
+        harmonicDislike.setTooltip (juce::String::fromUTF8 ("Pénalise la transition qui vient d'être jouée (une évaluation par transition)."));
+        harmonicMemory.setTooltip (juce::String::fromUTF8 ("Transitions apprises : enseigner une progression, charger, sauvegarder, effacer."));
+        harmonicLike.onClick = [this] { owner.rateHarmonicTransition (true); };
+        harmonicDislike.onClick = [this] { owner.rateHarmonicTransition (false); };
+        harmonicMemory.onClick = [this] { showHarmonicMemoryMenu(); };
+        for (auto* button : { &harmonicLike, &harmonicDislike, &harmonicMemory })
+        {
+            harmonySeqTabPage.addChildComponent (*button);
+            colourActionButton (*button, ndlr::ui::green);
+            layoutDebugOverlay.addTarget (*button, "LFO Tabs / Harmony Seq / HE2 " + button->getButtonText());
+        }
+
+        const std::array<const char*, harmonicControlCount> names {
+            "TENSION", "CHROMA", "COMPLEX", "PREDICT", "VOICE LD", "ADAPT",
+            "DIVERSITY", "PHRASE", "INFLUENCE", "LEARN", "FORGET", "SEED", "LOOP" };
+        const std::array<const char*, harmonicControlCount> tips {
+            "Tension harmonique visée.",
+            "Part d'accords hors gamme : emprunts, dominantes secondaires, subV. 0 : aucun.",
+            "Richesse des accords : 7e, puis 9e, puis 11e et 13e.",
+            "Haut : suit les enchaînements usuels. Bas : plus aventureux.",
+            "Préfère les accords ayant des notes communes. Le placement des voix reste réglé dans Pad.",
+            "Influence de la phrase : montée de tension, cadence, notes communes.",
+            "Pénalise les degrés entendus récemment.",
+            "Longueur de phrase, en accords.",
+            "Poids des préférences apprises. 0 : mémoire ignorée, sans être effacée.",
+            "Effet d'un LIKE, d'un DISLIKE ou d'une progression enseignée. 0 : n'apprend plus.",
+            "Part des anciennes préférences oubliée à chaque apprentissage.",
+            "Graine : la même graine redonne la même suite. Commune aux deux algorithmes.",
+            "Verrouille l'accord en cours et les suivants, et les joue en boucle (2 à 8 accords)." };
+        for (auto i = 0; i < harmonicControlCount; ++i)
+        {
+            const auto n = static_cast<size_t> (i);
+            auto& slider = harmonicControls[n];
+            slider.setSliderStyle (juce::Slider::IncDecButtons);
+            slider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 34, 18);
+            slider.setTooltip (juce::String::fromUTF8 (tips[n]));
+            harmonySeqTabPage.addChildComponent (slider);
+            layoutDebugOverlay.addTarget (slider, "LFO Tabs / Harmony Seq / HE2 " + juce::String (names[n]));
+            auto& label = harmonicLabels[n];
+            label.setText (names[n], juce::dontSendNotification);
+            label.setColour (juce::Label::textColourId, ndlr::ui::muted);
+            label.setFont (juce::FontOptions { 9.0f, juce::Font::bold });
+            label.setJustificationType (juce::Justification::centredLeft);
+            harmonySeqTabPage.addChildComponent (label);
+            layoutDebugOverlay.addTarget (label, "LFO Tabs / Harmony Seq / HE2 "
+                                                     + juce::String (names[n]) + " Label");
         }
     }
     perlinDisplay.onPositionChanged = [this] (int newX, int newY)
@@ -1454,6 +1514,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         colourEditable (*toggle, ndlr::ui::green);
     colourEditable (harmonySeqPhrase, ndlr::ui::green);
     for (auto& control : harmonySeqControls) colourEditable (control, ndlr::ui::green);
+    colourEditable (harmonySeqAlgorithm, ndlr::ui::green);
+    for (auto& control : harmonicControls) colourEditable (control, ndlr::ui::green);
     for (auto& control : perlinControls) colourEditable (control, ndlr::ui::green);
     for (auto i = 0; i < 8; ++i)
         for (auto* component : std::array<juce::Component*, 7> {
@@ -1545,6 +1607,19 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             harmonySeqControlAttachments[static_cast<size_t> (i)] = std::make_unique<SliderAttachment> (
                 parameters, ids[static_cast<size_t> (i)], harmonySeqControls[static_cast<size_t> (i)]);
     }
+    harmonySeqAlgorithmAttachment = std::make_unique<ComboAttachment> (parameters, "harmonySeq.algorithm",
+                                                                       harmonySeqAlgorithm);
+    {
+        const std::array<juce::String, harmonicControlCount> ids {
+            "harmonicEngine.tension", "harmonicEngine.chroma", "harmonicEngine.complexity",
+            "harmonicEngine.predict", "harmonicEngine.voiceLeading", "harmonicEngine.adapt",
+            "harmonicEngine.diversity", "harmonicEngine.phrase", "harmonicEngine.influence",
+            "harmonicEngine.learnRate", "harmonicEngine.forget", "harmonySeq.seed",
+            "harmonicEngine.loop" };
+        for (size_t i = 0; i < ids.size(); ++i)
+            harmonicControlAttachments[i] = std::make_unique<SliderAttachment> (
+                parameters, ids[i], harmonicControls[i]);
+    }
 
     // Réapplique la sélection maintenant que les attachments existent : les
     // contrôles du Rhythm Editor suivent ainsi immédiatement M1 ou M2.
@@ -1570,6 +1645,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migratePadToCompactLayoutIfNeeded();
     migratePadVoiceLeadingButtonIfNeeded();
     migrateHarmonySeqColoursIfNeeded();
+    migrateHarmonicEngineLayoutIfNeeded();
     migratePatternEditorIntoGeneratorsIfNeeded();
     ensureGeneratorContainersAreVisible();
 
@@ -2208,6 +2284,122 @@ void NdlrAudioProcessorEditor::layoutLfoTabs()
                 harmonySeqControls[static_cast<size_t> (item)].setBounds (control);
         }
     }
+    layoutHarmonicEngineTopRow();
+    layoutHarmonicEngineGrid();
+}
+
+void NdlrAudioProcessorEditor::layoutHarmonicEngineTopRow()
+{
+    // ON, HOLD, LOOP, LIKE, DISLIKE, MEMORY et le menu d'algorithme.
+    const auto y = harmonySeqOn.getY();
+    const auto height = harmonySeqOn.getHeight();
+    harmonySeqOn.setSize (56, height);
+    harmonySeqHold.setBounds (harmonySeqOn.getRight(), y, 64, height);
+    auto row = juce::Rectangle<int> (harmonySeqHold.getRight() + 2, y, 0, height)
+                   .withRight (harmonySeqView.getRight());
+    harmonicLabels[harmonicLoopIndex].setBounds (row.removeFromLeft (32));
+    harmonicControls[harmonicLoopIndex].setBounds (row.removeFromLeft (72));
+    row.removeFromLeft (4);
+    harmonySeqAlgorithm.setBounds (row.removeFromRight (128));
+    row.removeFromRight (2);
+    // Largeurs selon la longueur des textes : LIKE est le plus court.
+    const auto available = row.getWidth();
+    harmonicLike.setBounds (row.removeFromLeft (available * 26 / 100).reduced (1, 0));
+    harmonicDislike.setBounds (row.removeFromLeft (available * 34 / 100).reduced (1, 0));
+    harmonicMemory.setBounds (row.reduced (1, 0));
+}
+
+void NdlrAudioProcessorEditor::layoutHarmonicEngineGrid()
+{
+    // Deux rangées pleines de six réglages, à la place de la ligne PHRASE /
+    // TENSION / VAR / SEED et alignées sur la ligne DIV .. ROT. En haut, le
+    // choix des accords ; en bas, la structure puis l'apprentissage.
+    constexpr auto columns = 6, gap = 8, labelHeight = 14;
+    static constexpr std::array<int, 12> order {
+        0, 1, 2, 3, 4, 5,       // TENSION CHROMA COMPLEX PREDICT VOICE LD ADAPT
+        6, 7, 11, 8, 9, 10 };   // DIVERSITY PHRASE SEED INFLUENCE LEARN FORGET
+    const auto left = harmonySeqControls[6].getX();
+    const auto width = juce::jmax (harmonySeqControls[2].getRight(),
+                                   harmonySeqView.getRight() - 2) - left;
+    const auto firstRow = harmonySeqLabels[3].getY();
+    const auto rowHeight = juce::jlimit (30, 40, (harmonySeqTabPage.getHeight() - 4 - firstRow) / 2);
+    for (auto cell = 0; cell < static_cast<int> (order.size()); ++cell)
+    {
+        const auto n = static_cast<size_t> (order[static_cast<size_t> (cell)]);
+        const auto x = left + (cell % columns) * (width + gap) / columns;
+        const auto right = left + (cell % columns + 1) * (width + gap) / columns - gap;
+        const auto y = firstRow + (cell / columns) * rowHeight;
+        harmonicLabels[n].setBounds (x, y, right - x, labelHeight);
+        harmonicControls[n].getProperties().set (ndlr::ui::incDecButtonWidthProperty, 20);
+        harmonicControls[n].setBounds (x, y + labelHeight, right - x,
+                                       juce::jmin (22, rowHeight - labelHeight - 2));
+        harmonicControls[n].resized();
+    }
+}
+
+void NdlrAudioProcessorEditor::showHarmonicMemoryMenu()
+{
+    const auto count = owner.getEngine().getHarmonicMemory().count();
+    juce::PopupMenu menu;
+    menu.addSectionHeader (juce::String (count) + (count == 1 ? " learned transition" : " learned transitions"));
+    menu.addItem ("Teach a progression...", [this] { teachHarmonicProgression(); });
+    menu.addSeparator();
+    menu.addItem ("Load profile (JSON)...", [this] { chooseHarmonicProfile (false); });
+    menu.addItem ("Save profile (JSON)...", count > 0, false, [this] { chooseHarmonicProfile (true); });
+    menu.addSeparator();
+    menu.addItem ("Clear memory", count > 0, false, [this] { owner.clearHarmonicMemory(); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (harmonicMemory));
+}
+
+void NdlrAudioProcessorEditor::teachHarmonicProgression()
+{
+    juce::StringArray lines;
+    for (auto mode = 0; mode < 2; ++mode)
+    {
+        juce::StringArray ids;
+        for (auto index = 0; index < ndlr::harmonic::degreeCount (mode); ++index)
+            ids.add (ndlr::harmonic::pools[static_cast<size_t> (mode)][static_cast<size_t> (index)].id);
+        lines.add ((mode == 0 ? "Major: " : "Minor: ") + ids.joinIntoString ("  "));
+    }
+    auto* window = new juce::AlertWindow ("Teach a progression",
+        "Degrees separated by spaces, for example: I vi ii V I\n\n" + lines.joinIntoString ("\n"),
+        juce::MessageBoxIconType::NoIcon, this);
+    window->addTextEditor ("degrees", {}, "Degrees");
+    window->addComboBox ("mode", { "Major", "Minor" }, "Mode");
+    window->getComboBoxComponent ("mode")->setSelectedItemIndex (harmonicMode, juce::dontSendNotification);
+    window->addButton ("Teach", 1, juce::KeyPress { juce::KeyPress::returnKey });
+    window->addButton ("Cancel", 0, juce::KeyPress { juce::KeyPress::escapeKey });
+    const juce::Component::SafePointer<NdlrAudioProcessorEditor> safeThis { this };
+    window->enterModalState (true, juce::ModalCallbackFunction::create ([safeThis, window] (int result)
+    {
+        if (result == 0 || safeThis == nullptr)
+            return;
+        if (! safeThis->owner.teachHarmonicProgression (window->getTextEditorContents ("degrees"),
+                window->getComboBoxComponent ("mode")->getSelectedItemIndex()))
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Teach a progression",
+                "Nothing was learned: use at least two degrees of the chosen mode, with the exact spelling.");
+    }), true);
+}
+
+void NdlrAudioProcessorEditor::chooseHarmonicProfile (bool save)
+{
+    harmonicProfileChooser = std::make_unique<juce::FileChooser> (
+        save ? "Save the learned profile" : "Load a learned profile",
+        juce::File::getSpecialLocation (juce::File::userDocumentsDirectory)
+            .getChildFile (save ? "NDLR harmonic profile.json" : ""), "*.json");
+    const auto flags = save ? juce::FileBrowserComponent::saveMode | juce::FileBrowserComponent::canSelectFiles
+                                  | juce::FileBrowserComponent::warnAboutOverwriting
+                            : juce::FileBrowserComponent::openMode | juce::FileBrowserComponent::canSelectFiles;
+    harmonicProfileChooser->launchAsync (flags, [this, save] (const juce::FileChooser& chooser)
+    {
+        const auto file = chooser.getResult();
+        if (file == juce::File {})
+            return;
+        if (! (save ? owner.saveHarmonicProfile (file) : owner.loadHarmonicProfile (file)))
+            juce::AlertWindow::showMessageBoxAsync (juce::MessageBoxIconType::WarningIcon, "Harmonic Engine 2",
+                save ? "The profile could not be saved."
+                     : "This file is not a valid Harmonic Engine profile. The memory was not changed.");
+    });
 }
 
 void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
@@ -2538,6 +2730,24 @@ void NdlrAudioProcessorEditor::migrateHarmonySeqColoursIfNeeded()
     state.setProperty (migrationProperty, 1, nullptr);
     layoutDebugOverlay.saveLayout (state);
     exportLayoutForNextBuild (state);
+}
+
+void NdlrAudioProcessorEditor::migrateHarmonicEngineLayoutIfNeeded()
+{
+    // Version 1 : place les contrôles que les layouts antérieurs ne
+    // connaissent pas. Version 3 : range seulement les deux rangées de
+    // réglages ; la rangée du haut a pu être arrangée en mode Layout.
+    constexpr auto migrationProperty = "harmonicEngineLayoutVersion";
+    auto& state = owner.getParameters().state;
+    const auto previousVersion = static_cast<int> (state.getProperty (migrationProperty, 0));
+    if (previousVersion >= 3)
+        return;
+
+    if (previousVersion == 0)
+        layoutHarmonicEngineTopRow();
+    layoutHarmonicEngineGrid();
+    state.setProperty (migrationProperty, 3, nullptr);
+    layoutDebugOverlay.saveLayout (state);
 }
 
 void NdlrAudioProcessorEditor::migrateMotifSourceButtonsIfNeeded()
@@ -2886,8 +3096,13 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
             settings.chordType = modValue (ndlr::modulation::harmonyChordType,
                                            settings.chordType);
     };
+    // Accord de Harmonic Engine 2 en cours, -1 si l'algorithme n'est pas actif.
+    const auto engineChord = owner.getEngine().getSequencerEngineChord();
+    const auto engineIsPlaying = ndlr::harmonic::isValidChord (engineChord);
     const auto activeColourName = [&]
     {
+        if (engineIsPlaying)
+            return juce::String (ndlr::harmonic::degreeOf (engineChord).id);
         return rawInt ("harmony.colourMode") == ndlr::harmony::colourModeChromatic
             ? harmonyChromaticType.getText() : harmonyType.getText();
     };
@@ -2936,12 +3151,16 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         else
             showCombo (harmonyType, 4, "harmony.type");
 
+        // Harmonic Engine 2 choisit lui-même la couleur de ses accords.
+        harmonyType.setEnabled (! engineIsPlaying);
+        harmonyChromaticType.setEnabled (! engineIsPlaying);
+
         // 11TH ne concerne que les accords de 13e.
-        harmonyEleventh.setEnabled (chromatic
+        harmonyEleventh.setEnabled (! engineIsPlaying && (chromatic
             ? ndlr::harmony::isChromaticThirteenth (juce::jlimit (
                   0, static_cast<int> (ndlr::harmony::chromaticChords.size()) - 1,
                   harmonyChromaticType.getSelectedItemIndex()))
-            : harmonyType.getSelectedItemIndex() == ndlr::harmony::diatonic13ths);
+            : harmonyType.getSelectedItemIndex() == ndlr::harmony::diatonic13ths));
     }
     showSourceButtons (motif1PatternTypeButtons, "motif1.patternType");
     showSourceButtons (motif2PatternTypeButtons, "motif2.patternType");
@@ -3139,6 +3358,7 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         wheelHarmony.scale = modValue (ndlr::modulation::harmonyMode, rawInt ("harmony.scale"));
         wheelHarmony.degree = degree;
         setColourSettings (wheelHarmony);
+        wheelHarmony.engineChord = engineChord;
         harmonyWheel.setHarmonyNames (
             wheelHarmony.colourMode == ndlr::harmony::colourModeChromatic
                 ? juce::String ("Chromatic") : harmonyScale.getText(),
@@ -3162,19 +3382,68 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
             const auto diatonic = chord.colourMode == ndlr::harmony::colourModeDiatonic;
             const auto baseColour = chord.chordType;
             chord.degree = degree;
-            chords.add (NdlrEngine::chordName (chord));
+            // Harmonic Engine 2 : le degré s'affiche sous le nom de l'accord.
+            const auto describe = [&chord]
+            {
+                auto name = NdlrEngine::chordName (chord);
+                if (ndlr::harmonic::isValidChord (chord.engineChord))
+                    name << "\n" << ndlr::harmonic::degreeOf (chord.engineChord).id;
+                return name;
+            };
+            chord.engineChord = engineChord;
+            chords.add (describe());
             for (auto i = 0; i < ndlr::sequencer::HarmonySequencer::previewLength - 1; ++i)
             {
                 const auto next = owner.getEngine().getSequencerPreview (i);
                 chord.degree = juce::jlimit (0, 6, next.degree);
                 chord.chordType = diatonic && sequencerSettings.autoColour && next.colour >= 0
                                 ? next.colour : baseColour;
-                chords.add (NdlrEngine::chordName (chord));
+                chord.engineChord = next.engineChord;
+                chords.add (describe());
             }
         }
+        auto currentChord = 0;
+        if (const auto position = owner.getEngine().getHarmonicLoopPosition();
+            sequencerSettings.enabled && position >= 0 && position < sequencerSettings.harmonicLoop)
+        {
+            // Progression verrouillée : les accords restent en place, seul le
+            // repère de l'accord en cours se déplace.
+            const auto loop = owner.getEngine().getHarmonicLoop();
+            NdlrEngine::HarmonySettings chord;
+            chord.root = key;
+            chord.scale = modValue (ndlr::modulation::harmonyMode, rawInt ("harmony.scale"));
+            setColourSettings (chord);
+            chords.clear();
+            for (auto i = 0; i < sequencerSettings.harmonicLoop; ++i)
+            {
+                chord.engineChord = loop[static_cast<size_t> (i)];
+                chords.add (NdlrEngine::chordName (chord) + "\n"
+                            + ndlr::harmonic::degreeOf (chord.engineChord).id);
+            }
+            currentChord = position;
+        }
         harmonySeqView.setState (steps, pulses, owner.getEngine().getSequencerStep(), chords,
-                                 sequencerSettings.enabled);
+                                 sequencerSettings.enabled, currentChord);
         harmonySeqAutoColour.setEnabled (rawInt ("harmony.colourMode") == ndlr::harmony::colourModeDiatonic);
+
+        // Chaque algorithme montre ses propres réglages.
+        const auto useHarmonicEngine = sequencerSettings.useHarmonicEngine;
+        harmonySeqAutoColour.setVisible (! useHarmonicEngine);
+        harmonySeqPhrase.setVisible (! useHarmonicEngine);
+        for (const auto i : { 3, 4, 5 })
+            harmonySeqControls[static_cast<size_t> (i)].setVisible (! useHarmonicEngine);
+        for (const auto i : { 3, 4, 5, 7 })
+            harmonySeqLabels[static_cast<size_t> (i)].setVisible (! useHarmonicEngine);
+        for (auto* button : { &harmonicLike, &harmonicDislike, &harmonicMemory })
+            button->setVisible (useHarmonicEngine);
+        for (auto& control : harmonicControls) control.setVisible (useHarmonicEngine);
+        for (auto& label : harmonicLabels) label.setVisible (useHarmonicEngine);
+        const auto canRate = owner.getEngine().canRateHarmonicTransition()
+                          && rawInt ("harmonicEngine.learnRate") > 0;
+        harmonicLike.setEnabled (canRate);
+        harmonicDislike.setEnabled (canRate);
+        if (engineIsPlaying)
+            harmonicMode = engineChord / 64;
     }
     auto rhythmLength = juce::roundToInt (parameters.getRawParameterValue (editorPrefix + "rhythmLength")->load());
     const auto rawRhythmMode = rawInt (editorPrefix + "rhythmMode");
@@ -3372,6 +3641,7 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         0, 0
     };
     setColourSettings (previewHarmony);
+    previewHarmony.engineChord = engineChord;
     NdlrEngine::PadSettings previewPad;
     previewPad.voicing = modValue (ndlr::modulation::padVoicing,
                                    rawInt ("pad.voicing"));

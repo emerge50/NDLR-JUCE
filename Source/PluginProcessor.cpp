@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "Engine/HarmonicProfile.h"
 #include "Engine/HarmonyData.h"
 #include "Engine/DronePattern.h"
 #include "Engine/PatternUtilities.h"
@@ -126,7 +127,75 @@ ndlr::sequencer::Settings NdlrAudioProcessor::getHarmonySequencerSettings() cons
     settings.phrase = phraseLengths[static_cast<size_t> (
         juce::jlimit (0, 4, juce::roundToInt (refs.phrase->load())))];
     settings.seed = juce::roundToInt (refs.seed->load());
+    settings.useHarmonicEngine = harmonicEngine.algorithm->load() >= 0.5f;
+    settings.harmonic.tension = juce::roundToInt (harmonicEngine.tension->load());
+    settings.harmonic.chromaticism = juce::roundToInt (harmonicEngine.chroma->load());
+    settings.harmonic.complexity = juce::roundToInt (harmonicEngine.complexity->load());
+    settings.harmonic.predictability = juce::roundToInt (harmonicEngine.predict->load());
+    settings.harmonic.voiceLeading = juce::roundToInt (harmonicEngine.voiceLeading->load());
+    settings.harmonic.adaptation = juce::roundToInt (harmonicEngine.adapt->load());
+    settings.harmonic.diversity = juce::roundToInt (harmonicEngine.diversity->load());
+    settings.harmonic.phrase = juce::roundToInt (harmonicEngine.phrase->load());
+    settings.harmonic.influence = juce::roundToInt (harmonicEngine.influence->load());
+    const auto loop = juce::roundToInt (harmonicEngine.loop->load());
+    settings.harmonicLoop = loop > 0 ? loop + 1 : 0;
     return settings;
+}
+
+namespace
+{
+const juce::Identifier harmonicMemoryProperty { "harmonicEngineMemory" };
+const juce::Identifier harmonicLoopProperty { "harmonicEngineLoop" }; // huit codes d'accords
+}
+
+void NdlrAudioProcessor::storeHarmonicMemory()
+{
+    auto& memory = engine.getHarmonicMemory();
+    if (memory.count() == 0)
+        parameters.state.removeProperty (harmonicMemoryProperty, nullptr);
+    else
+        parameters.state.setProperty (harmonicMemoryProperty,
+                                      ndlr::harmonic::profileToJson (memory), nullptr);
+}
+
+bool NdlrAudioProcessor::rateHarmonicTransition (bool liked)
+{
+    if (! engine.rateHarmonicTransition (liked ? 1.0 : -1.0,
+                                         harmonicEngine.learnRate->load() / 100.0,
+                                         harmonicEngine.forget->load() / 100.0))
+        return false;
+    storeHarmonicMemory();
+    return true;
+}
+
+bool NdlrAudioProcessor::teachHarmonicProgression (const juce::String& degrees, int mode)
+{
+    if (! ndlr::harmonic::learnProgression (degrees, mode,
+                                            harmonicEngine.learnRate->load() / 100.0,
+                                            harmonicEngine.forget->load() / 100.0,
+                                            engine.getHarmonicMemory()))
+        return false;
+    storeHarmonicMemory();
+    return true;
+}
+
+bool NdlrAudioProcessor::loadHarmonicProfile (const juce::File& file)
+{
+    if (! ndlr::harmonic::profileFromJson (file.loadFileAsString(), engine.getHarmonicMemory()))
+        return false;
+    storeHarmonicMemory();
+    return true;
+}
+
+bool NdlrAudioProcessor::saveHarmonicProfile (const juce::File& file)
+{
+    return file.replaceWithText (ndlr::harmonic::profileToJson (engine.getHarmonicMemory()));
+}
+
+void NdlrAudioProcessor::clearHarmonicMemory()
+{
+    engine.getHarmonicMemory().clear();
+    storeHarmonicMemory();
 }
 
 void NdlrAudioProcessor::parameterChanged (const juce::String&, float)
@@ -443,46 +512,46 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         juce::ParameterID { "motif2.gate", 1 }, "Motif 2 Gate", 5, 127, 102));
     layout.add (std::make_unique<juce::AudioParameterInt> (
         juce::ParameterID { "motif2.channel", 1 }, "Motif 2 MIDI Channel", 1, 16, 2));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "drone.on", 1 }, "Drone On", false));
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "drone.position", 1 }, "Drone Position",
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "drone.on", 1 }, "Bass On", false));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "drone.position", 1 }, "Bass Position",
         juce::StringArray { "C1-B2", "C2-B3", "C3-B4", "C4-B5" }, 1));
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "drone.type", 1 }, "Drone Type",
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "drone.type", 1 }, "Bass Type",
         juce::StringArray { "Root", "Root+Oct", "Root+5", "Root+5+Oct" }, 1));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.trigger", 1 }, "Drone Trigger", 1, 19, 9));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.trigger", 1 }, "Bass Trigger", 1, 19, 9));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID { "drone.source", 1 }, "Drone Source",
+        juce::ParameterID { "drone.source", 1 }, "Bass Source",
         juce::StringArray { "Key", "Chord" }, 1));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
-        juce::ParameterID { "drone.division", 1 }, "Drone Division",
+        juce::ParameterID { "drone.division", 1 }, "Bass Division",
         juce::StringArray { "1nd","1n","1nt","2nd","2n","2nt","4nd","4n","4nt",
                             "8nd","8n","8nt","16nd","16n","16nt","32nd","32n",
                             "32nt","64nd","64n","128n" }, 7));
     layout.add (std::make_unique<juce::AudioParameterInt> (
-        juce::ParameterID { "drone.patternLength", 1 }, "Drone Pattern Length", 1, 16, 16));
+        juce::ParameterID { "drone.patternLength", 1 }, "Bass Pattern Length", 1, 16, 16));
     layout.add (std::make_unique<juce::AudioParameterInt> (
-        juce::ParameterID { "drone.patternSlot", 1 }, "Drone Pattern Slot", 1, 20, 1));
+        juce::ParameterID { "drone.patternSlot", 1 }, "Bass Pattern Slot", 1, 20, 1));
     for (auto step = 0; step < 16; ++step)
     {
         const auto number = juce::String (step + 1);
         layout.add (std::make_unique<juce::AudioParameterChoice> (
             juce::ParameterID { "drone.patternState" + number, 1 },
-            "Drone Pattern State " + number,
+            "Bass Pattern State " + number,
             juce::StringArray { "OFF", "ON", "LEGACY TIE" }, step == 0 ? 1 : 0));
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { "drone.patternVelocity" + number, 1 },
-            "Drone Pattern Velocity " + number, 1, 127, 90));
+            "Bass Pattern Velocity " + number, 1, 127, 90));
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { "drone.patternGate" + number, 1 },
-            "Drone Pattern Gate " + number, 5, 127, 127));
+            "Bass Pattern Gate " + number, 5, 127, 127));
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { "drone.patternExtension" + number, 1 },
-            "Drone Pattern Extension " + number, 0, 15, step == 0 ? 15 : 0));
+            "Bass Pattern Extension " + number, 0, 15, step == 0 ? 15 : 0));
         layout.add (std::make_unique<juce::AudioParameterChoice> (
             juce::ParameterID { "drone.patternModifier" + number, 1 },
-            "Drone Pattern Modifier " + number, droneModifierNames, ndlr::drone::none));
+            "Bass Pattern Modifier " + number, droneModifierNames, ndlr::drone::none));
     }
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.velocity", 1 }, "Drone Velocity", 1, 127, 90));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.channel", 1 }, "Drone MIDI Channel", 1, 16, 2));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.velocity", 1 }, "Bass Velocity", 1, 127, 90));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.channel", 1 }, "Bass MIDI Channel", 1, 16, 2));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "pad.on", 1 }, "Pad On", false));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "pad.voicing", 1 }, "Pad Voicing", padVoicingNames, 0));
@@ -525,6 +594,22 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.phrase", 1 }, "Harmony Seq Phrase",
         juce::StringArray { "Off", "2", "4", "8", "16" }, 3));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.seed", 1 }, "Harmony Seq Seed", 1, 999, 1));
+    // Harmonic Engine 2 (portage du patch Max) : mêmes valeurs par défaut.
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.algorithm", 1 }, "Harmony Seq Algorithm",
+        juce::StringArray { "Functional", "Harmonic Engine 2" }, 0));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.tension", 1 }, "Harmonic Engine Tension", 0, 100, 45));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.chroma", 1 }, "Harmonic Engine Chromaticism", 0, 100, 35));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.complexity", 1 }, "Harmonic Engine Complexity", 0, 100, 55));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.predict", 1 }, "Harmonic Engine Predictability", 0, 100, 65));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.voiceLeading", 1 }, "Harmonic Engine Voice Leading", 0, 100, 80));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.adapt", 1 }, "Harmonic Engine Adaptation", 0, 100, 70));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.diversity", 1 }, "Harmonic Engine Diversity", 0, 100, 60));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.phrase", 1 }, "Harmonic Engine Phrase", 2, 16, 8));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.influence", 1 }, "Harmonic Engine Memory Influence", 0, 100, 80));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.learnRate", 1 }, "Harmonic Engine Learning Rate", 0, 100, 35));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.forget", 1 }, "Harmonic Engine Forget", 0, 100, 1));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonicEngine.loop", 1 }, "Harmonic Engine Loop",
+        juce::StringArray { "Off", "2", "3", "4", "5", "6", "7", "8" }, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "perlin.previousM1Pattern", 1 }, "Perlin Previous M1 Pattern", 0, 39, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "perlin.previousM2Pattern", 1 }, "Perlin Previous M2 Pattern", 0, 39, 0));
     juce::StringArray modShapes { "Sine", "Triangle", "Ramp", "Saw", "Square", "Pulse", "Random",
@@ -570,7 +655,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         "None",
         "Key", "Scales", "Degree", "Colors",
         "Pad On", "Pad Register", "Pad Inversion", "Pad Voicing", "Pad Strum", "Pad Velocity",
-        "Drone On", "Drone Position", "Drone Type", "Drone Pattern Length", "Drone Velocity",
+        "Bass On", "Bass Position", "Bass Type", "Bass Pattern Length", "Bass Velocity",
         "M1 On", "M1 Register", "M1 Pattern", "M1 Active Pattern Pitch", "M1 Length", "M1 Variation",
         "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
         "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
@@ -618,6 +703,19 @@ void NdlrAudioProcessor::cacheParameterPointers()
                          get ("harmonySeq.bars"), get ("harmonySeq.steps"), get ("harmonySeq.pulses"),
                          get ("harmonySeq.rotation"), get ("harmonySeq.tension"),
                          get ("harmonySeq.variation"), get ("harmonySeq.phrase"), get ("harmonySeq.seed") };
+    harmonicEngine = { get ("harmonySeq.algorithm"),
+                       get ("harmonicEngine.tension"),
+                       get ("harmonicEngine.chroma"),
+                       get ("harmonicEngine.complexity"),
+                       get ("harmonicEngine.predict"),
+                       get ("harmonicEngine.voiceLeading"),
+                       get ("harmonicEngine.adapt"),
+                       get ("harmonicEngine.diversity"),
+                       get ("harmonicEngine.phrase"),
+                       get ("harmonicEngine.influence"),
+                       get ("harmonicEngine.learnRate"),
+                       get ("harmonicEngine.forget"),
+                       get ("harmonicEngine.loop") };
     harmonyKeyMidiChannel = get ("harmony.keyMidiChannel");
     harmonyDegreeMidiChannel = get ("harmony.degreeMidiChannel");
 
@@ -750,6 +848,16 @@ void NdlrAudioProcessor::timerCallback()
 
     commit ("harmony.root", pendingMidiKey, 0);
     commit ("harmony.degree", pendingMidiDegree, 1);
+
+    // Nouvelle progression verrouillée : gardée avec le projet.
+    if (const auto version = engine.getHarmonicLoopVersion(); version != lastStoredHarmonicLoop)
+    {
+        lastStoredHarmonicLoop = version;
+        juce::StringArray codes;
+        for (const auto code : engine.getHarmonicLoop())
+            codes.add (juce::String (code));
+        parameters.state.setProperty (harmonicLoopProperty, codes.joinIntoString (" "), nullptr);
+    }
 
     // Accord choisi par le séquenceur harmonique : recopié dans les paramètres
     // (roue, sauvegarde) sans compter comme un accord joué à la main.
@@ -1969,6 +2077,19 @@ void NdlrAudioProcessor::setStateInformation (const void* data, int size)
             auto restoredState = juce::ValueTree::fromXml (*xml);
             migrateStateTree (restoredState);
             parameters.replaceState (restoredState);
+            // Chaque projet a sa mémoire ; absente ou invalide, elle est vide.
+            if (! ndlr::harmonic::profileFromJson (restoredState[harmonicMemoryProperty].toString(),
+                                                   engine.getHarmonicMemory()))
+                engine.getHarmonicMemory().clear();
+            {
+                const auto codes = juce::StringArray::fromTokens (
+                    restoredState[harmonicLoopProperty].toString(), " ", {});
+                NdlrEngine::HarmonicLoop loop {};
+                const auto complete = codes.size() == static_cast<int> (loop.size());
+                for (auto i = 0; complete && i < codes.size(); ++i)
+                    loop[static_cast<size_t> (i)] = codes[i].getIntValue();
+                engine.restoreHarmonicLoop (complete ? &loop : nullptr);
+            }
             pendingMidiKey.store (-1);
             pendingMidiDegree.store (-1);
             latestMidiHarmonyKey.store (juce::roundToInt (harmonyRoot->load()));

@@ -11,16 +11,18 @@ class HarmonySequencerView final : public juce::Component
 {
 public:
     void setState (int newSteps, const std::array<bool, 16>& newPulses, int newCurrentStep,
-                   const juce::StringArray& newChords, bool newActive)
+                   const juce::StringArray& newChords, bool newActive,
+                   int newCurrentChord = 0)
     {
         if (newSteps == steps && newPulses == pulses && newCurrentStep == currentStep
-            && newChords == chords && newActive == active)
+            && newChords == chords && newActive == active && newCurrentChord == currentChord)
             return;
         steps = juce::jlimit (1, 16, newSteps);
         pulses = newPulses;
         currentStep = newCurrentStep;
         chords = newChords;
         active = newActive;
+        currentChord = newCurrentChord;
         repaint();
     }
 
@@ -61,7 +63,7 @@ public:
         {
             const auto box = juce::Rectangle<float> (area.getX() + static_cast<float> (i) * (boxWidth + gap),
                                                      area.getY(), boxWidth, area.getHeight());
-            const auto isNow = i == 0;
+            const auto isNow = i == currentChord;
             g.setColour (isNow ? green.withAlpha (active ? 0.28f : 0.12f) : panel.brighter (0.08f));
             g.fillRoundedRectangle (box, 3.0f);
             g.setColour (isNow ? green : panelEdge);
@@ -79,5 +81,6 @@ private:
     int currentStep = -1;
     juce::StringArray chords;
     bool active = false;
+    int currentChord = 0; // 0, sauf dans une progression verrouillée
 };
 }
