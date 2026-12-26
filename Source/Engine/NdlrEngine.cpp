@@ -315,12 +315,11 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
 
     const auto source = juce::jlimit (0, 1, droneSettings.source);
     const auto chordMode = source == 1;
-    MotifSettings rootLookup;
-    rootLookup.patternType = 1;
-    rootLookup.position = 2;
+    static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
     const auto chordRootClass = chordTones (harmonySettings).rootClass;
     const auto rootClass = chordMode ? chordRootClass
-                                     : getMidiNote (harmonySettings, rootLookup, 1) % 12;
+                                     : keyMidi[static_cast<size_t> (
+                                           juce::jlimit (0, 11, harmonySettings.root))];
     auto base = 12 * (juce::jlimit (0, 3, droneSettings.position) + 2) + rootClass;
     std::array<int, 22> wanted { base, base + 12, base + 7 };
     auto wantedCount = 1;
@@ -1434,9 +1433,6 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
                              const MotifSettings& motif, int patternValue) noexcept
 {
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
-    const auto& scale = ndlr::harmony::scales[static_cast<size_t> (
-        juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
-                      effectiveScale (harmony)))];
 
     std::array<bool, 12> chordClasses {};
     const auto tones = chordTones (harmony);
@@ -1456,12 +1452,25 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
         // happens to fit below the current register ceiling. Keeping a fixed
         // tonic anchor means 1..7 always plays a complete seven-note scale;
         // higher values continue naturally into following octaves.
+        // En mode chromatique, la gamme suit l'accord et part de sa
+        // fondamentale ; sinon c'est la gamme choisie, depuis la tonique.
+        auto scale = ndlr::harmony::scales[static_cast<size_t> (
+            juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
+                          effectiveScale (harmony)))];
+        auto rootClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
+        if (harmony.colourMode == ndlr::harmony::colourModeChromatic)
+        {
+            auto chordMask = 0u;
+            for (auto i = 0; i < tones.count; ++i)
+                chordMask |= 1u << (tones.intervals[static_cast<size_t> (i)] % 12);
+            scale = ndlr::harmony::chordScale (chordMask, (tones.rootClass - rootClass + 12) % 12);
+            rootClass = tones.rootClass;
+        }
         const auto degreeIndex = value - 1;
         const auto scaleIndex = degreeIndex % scale.length;
         const auto octave = degreeIndex / scale.length;
         const auto registerRoot = 36 + juce::jlimit (0, 4, motif.position) * 12
-                                + keyMidi[static_cast<size_t> (
-                                    juce::jlimit (0, 11, harmony.root))];
+                                + rootClass;
         return juce::jlimit (0, 127,
             registerRoot + scale.intervals[static_cast<size_t> (scaleIndex)]
                          + octave * 12);
