@@ -32,7 +32,10 @@ NDLR ne produit pas de son : il envoie des notes MIDI à un synthétiseur, un
 logiciel ou un appareil externe.
 
 1. Dans `Options` > `Audio/MIDI Settings...`, choisir la sortie MIDI et, si
-   besoin, les entrées.
+   besoin, les entrées. Si un port dont le nom contient `NDLR` et finit par `IN`
+   existe (par exemple un bus IAC `NDLR Midi IN`), il est la seule entrée active
+   à chaque lancement. Sinon, NDLR désactive seulement le bus IAC qui lui sert
+   déjà de sortie, pour éviter une boucle.
 2. Régler le canal `MIDI CH` de chaque partie sur celui de l'instrument.
 3. Activer `ON` dans Motif 1, Motif 2, Bass ou Pad.
 4. Cocher `PLAY`, puis changer de tonalité et de degré sur la roue Harmony.

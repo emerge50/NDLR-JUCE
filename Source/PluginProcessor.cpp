@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "StandaloneMidiInputs.h"
 #include "Engine/HarmonicProfile.h"
 #include "Engine/HarmonyData.h"
 #include "Engine/DronePattern.h"
@@ -84,6 +85,7 @@ NdlrAudioProcessor::NdlrAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parameters (*this, nullptr, "NDLRState", createParameterLayout())
 {
+    ndlr::standalone::prepareMidiInputs();
     incomingPitchBendValues.fill (8192);
     parameters.state.setProperty (modDestinationOrderProperty,
                                   currentModDestinationOrderVersion, nullptr);

@@ -59,6 +59,8 @@ endif()
 target_sources(NDLR PRIVATE
     Source/PluginProcessor.cpp
     Source/PluginProcessor.h
+    Source/StandaloneMidiInputs.cpp
+    Source/StandaloneMidiInputs.h
     Source/PluginEditor.cpp
     Source/PluginEditor.h
     Source/UI/NdlrLookAndFeel.h
@@ -79,6 +81,7 @@ target_sources(NDLR PRIVATE
     Source/Engine/DronePattern.h
     Source/Engine/MidiClockTransport.cpp
     Source/Engine/MidiClockTransport.h
+    Source/Engine/MidiInputSelection.h
     Source/Engine/HarmonyData.h
     Source/Engine/RhythmUtilities.h
     Source/Engine/TimingUtilities.h

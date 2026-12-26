@@ -7,6 +7,7 @@
 #include "Engine/NdlrEngine.h"
 #include "Engine/PatternUtilities.h"
 #include "Engine/PerlinNoise.h"
+#include "Engine/MidiInputSelection.h"
 #include "Engine/TimingUtilities.h"
 
 #include <cmath>
@@ -1937,6 +1938,55 @@ void testPerlinPatternLengthTrimsFromTheRight()
                     "reducing Perlin pattlen must preserve the left-hand values");
 }
 
+void testStartupMidiInputsAvoidFeedback()
+{
+    const juce::MidiDeviceInfo ndlrIn { "Gestionnaire IAC NDLR Midi IN", "in-1" };
+    const juce::MidiDeviceInfo ndlrOutSource { "Gestionnaire IAC NDLR Midi OUT", "in-2" };
+    const juce::MidiDeviceInfo keyboard { "Keyboard", "in-3" };
+    const juce::Array<juce::MidiDeviceInfo> outputs {
+        juce::MidiDeviceInfo { "Gestionnaire IAC NDLR Midi OUT", "out-2" },
+        juce::MidiDeviceInfo { "Keyboard", "out-3" } };
+
+    const auto makeSetup = [] (const char* outputName, const char* outputIdentifier)
+    {
+        // « Bus 1 » est l'ancien nom du bus de sortie : même identifiant.
+        auto setup = std::make_unique<juce::XmlElement> ("DEVICESETUP");
+        setup->setAttribute ("defaultMidiOutput", outputName);
+        setup->setAttribute ("defaultMidiOutputDevice", outputIdentifier);
+        for (const auto& saved : { juce::MidiDeviceInfo { "Gestionnaire IAC Bus 1", "in-2" },
+                                   juce::MidiDeviceInfo { "Keyboard", "in-3" } })
+        {
+            auto* child = setup->createNewChildElement ("MIDIINPUT");
+            child->setAttribute ("name", saved.name);
+            child->setAttribute ("identifier", saved.identifier);
+        }
+        return setup;
+    };
+    const auto identifiers = [] (const juce::XmlElement& setup)
+    {
+        juce::StringArray result;
+        for (auto* child : setup.getChildWithTagNameIterator ("MIDIINPUT"))
+            result.add (child->getStringAttribute ("identifier"));
+        return result.joinIntoString (",");
+    };
+
+    auto setup = makeSetup ("Gestionnaire IAC Bus 1", "out-2");
+    ndlr::midi::selectStartupInputs (*setup, { ndlrOutSource, ndlrIn, keyboard }, outputs);
+    expect (identifiers (*setup) == "in-1", "NDLR IN must be the only startup MIDI input");
+    expect (setup->getStringAttribute ("defaultMidiOutputDevice") == "out-2",
+            "selecting the startup inputs must keep the MIDI output");
+
+    setup = makeSetup ("Gestionnaire IAC Bus 1", "out-2");
+    ndlr::midi::selectStartupInputs (*setup, { ndlrOutSource, keyboard }, outputs);
+    expect (identifiers (*setup) == "in-3",
+            "without NDLR IN, only the IAC bus used as output must be removed");
+
+    setup = makeSetup ("Keyboard", "out-3");
+    ndlr::midi::selectStartupInputs (*setup, { ndlrOutSource, keyboard }, outputs);
+    expect (identifiers (*setup) == "in-2,in-3",
+            "a hardware device used both ways must stay enabled");
+}
+
 void testPerlinResolutionChangesTheCurve()
 {
     ndlr::PerlinNoise noise;
@@ -2246,6 +2296,7 @@ int main()
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
     testPerlinResolutionChangesTheCurve();
+    testStartupMidiInputsAvoidFeedback();
     testActivePatternAmplitude();
     testExternalMidiClockTransport();
     testMidiClockOutput();
