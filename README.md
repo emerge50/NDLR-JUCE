@@ -10,6 +10,340 @@ Les binaires macOS Universal 2 pour Apple Silicon et Intel (application
 autonome) sont disponibles dans la
 [dernière release GitHub](https://github.com/emerge50/NDLR-JUCE/releases/latest).
 
+## Sommaire
+
+- [Démarrer](#démarrer)
+- [En-tête](#en-tête) : lecture, tempo, horloge et entrées MIDI
+- [Harmony](#harmony) : tonalité, gamme et accord
+- [Motif 1 et Motif 2](#motif-1-et-motif-2) : deux mélodies indépendantes
+- [Pattern Editor](#pattern-editor) : les notes des motifs
+- [Rhythm Editor](#rhythm-editor) : le rythme des motifs
+- [Bass](#bass) : ligne de basse sur 16 pas
+- [Pad](#pad) : accords tenus ou arpégés
+- [Mod Matrix](#mod-matrix) et [LFO](#lfo-1-2-et-3) : modulations
+- [Perlin Noise](#perlin-noise) : patterns générés
+- [Harmony Seq](#harmony-seq) : progressions d'accords automatiques
+- [Mode Layout](#mode-layout) : disposition de l'interface
+- [Compiler](#compiler)
+
+## Démarrer
+
+NDLR ne produit pas de son : il envoie des notes MIDI à un synthétiseur, un
+logiciel ou un appareil externe.
+
+1. Dans `Options` > `Audio/MIDI Settings...`, choisir la sortie MIDI et, si
+   besoin, les entrées.
+2. Régler le canal `MIDI CH` de chaque partie sur celui de l'instrument.
+3. Activer `ON` dans Motif 1, Motif 2, Bass ou Pad.
+4. Cocher `PLAY`, puis changer de tonalité et de degré sur la roue Harmony.
+
+Toutes les parties suivent le même accord. Les réglages sont conservés d'une
+session à l'autre ; `Options` permet aussi d'enregistrer et de recharger un état
+complet dans un fichier.
+
+Pour changer une valeur numérique : boutons `-` et `+`, glisser verticalement sur
+le nombre (`Maj` pour plus de précision), ou cliquer dessus et saisir la valeur.
+
+Les divisions rythmiques s'écrivent `4n` (noire), `8n` (croche), `16n` (double
+croche), etc. Le suffixe `d` indique une valeur pointée et `t` un triolet :
+`8nd`, `8nt`.
+
+## En-tête
+
+| Commande | Rôle |
+|---|---|
+| `PLAY` | Démarre ou arrête la lecture avec l'horloge interne |
+| BPM | Tempo interne, de 20 à 300 |
+| `INT` / `EXT` | Horloge interne, ou synchronisation sur une horloge MIDI reçue |
+| `CLOCK OUT` | Envoie l'horloge MIDI et les messages Start, Continue et Stop. Seulement en `INT`. |
+| `LAYOUT` | Ouvre le [mode Layout](#mode-layout) |
+| `KEY MIDI CH` | Les notes reçues sur ce canal choisissent la tonalité |
+| `DEG MIDI CH` | Les touches blanches reçues sur ce canal choisissent le degré : do = I, ré = II, jusqu'à si = VII |
+| `ALL NOTES OFF` | Coupe toutes les notes en cours |
+
+À droite s'affichent la position (mesure, temps, double croche), l'état de la
+lecture et le pas en cours de chaque motif. `EXT WAIT` signifie qu'aucune horloge
+externe n'est reçue.
+
+## Harmony
+
+L'anneau extérieur de la roue choisit la tonalité (cycle des quintes) et l'anneau
+intérieur le degré, de I à VII. L'accord joué est écrit sous la roue.
+
+| Commande | Rôle |
+|---|---|
+| `MODE` | `Diatonic` : l'accord est construit avec les notes de la gamme. `Chromatic` : son type est fixe, quelle que soit la gamme. |
+| `SCALES` | Gamme du mode Diatonic. Ignorée en Chromatic, où la tonalité est majeure. |
+| `COLORS` | Richesse ou type de l'accord |
+| `11TH` | Ajoute ou retire la 11e des accords de 13e |
+
+- **Gammes** : Major, Dorian, Phrygian, Lydian, Mixolydian, Minor (Aeolian),
+  Locrian, Gypsy Min, Harmonic Minor, Minor Pentatonic, Whole Tone, Tonic 2nds,
+  Tonic 3rds, Tonic 4ths, Tonic 6ths. Les quatre dernières n'ont que deux notes.
+- **Couleurs en Diatonic** : Triads, 7ths, 9ths, 11ths, 13ths, Sus 2, Sus 4, 6ths,
+  Add 9, 6/9, 7sus4, 9sus4.
+- **Couleurs en Chromatic** : 34 types d'accords, classés en accords de base,
+  septièmes et sixtes, extensions et altérations.
+
+Quand [Harmony Seq](#harmony-seq) est actif, il choisit le degré. Avec Harmonic
+Engine 2, il choisit aussi le type d'accord et `COLORS` est désactivé.
+
+## Motif 1 et Motif 2
+
+Chaque motif joue une note à la fois, en combinant un
+[pattern](#pattern-editor) (quelles notes) et un [rythme](#rhythm-editor)
+(quand). Le Pattern Editor et le Rhythm Editor montrent le motif de l'onglet
+ouvert : bleu pour Motif 1, orange pour Motif 2.
+
+| Commande | Rôle |
+|---|---|
+| `ON` | Active le motif |
+| `MIDI CH` | Canal de sortie |
+| `VARIATION` | Ordre de lecture du pattern |
+| `VELOCITY` | Vélocité générale, de 1 à 127 |
+| `ACCENT` | Façon de calculer la vélocité de chaque note |
+| `HUMANIZE` | Variation aléatoire de la vélocité. Agit seulement avec l'accent `Humanized`. |
+| `SOURCE` | Notes disponibles, voir [Notes des motifs](#notes-des-motifs) |
+| `REGISTER` | Hauteur générale, de -2 à 2 |
+
+| `VARIATION` | Lecture |
+|---|---|
+| `Forward` | Du premier au dernier pas |
+| `Reverse` | Du dernier au premier |
+| `Ping-pong` | Aller-retour |
+| `Ping-pong hold` | Aller-retour en répétant le premier et le dernier pas |
+| `Odds / evens` | Un pas sur deux à partir du 2e, puis les autres |
+| `Random` | Ordre aléatoire |
+
+| `ACCENT` | Vélocité |
+|---|---|
+| `Rhythm` | Celle de chaque pas du Rhythm Editor, dosée par `VELOCITY` |
+| `Humanized` | Comme `Rhythm`, avec la variation de `HUMANIZE` |
+| `Motif fixed` | Toujours `VELOCITY` |
+| `H-L (2)` à `H-L-H-L-H-L-L-L (8)` | Cycle d'accents : `H` = `VELOCITY`, `L` = 55 % de `VELOCITY` |
+
+### Notes des motifs
+
+`SOURCE` choisit les notes dans lesquelles Motif 1 et Motif 2 piochent. Elles
+dépendent aussi du `MODE` choisi dans Harmony :
+
+| `SOURCE` | `MODE` Diatonic | `MODE` Chromatic |
+|---|---|---|
+| `CHORD` | Notes de l'accord | Notes de l'accord |
+| `SCALE` | Gamme choisie, à partir de la tonique | Gamme qui suit l'accord, à partir de sa fondamentale |
+| `CHROMATIC` | Les 12 demi-tons, à partir de la note de l'accord la plus basse du registre | Identique |
+
+#### Gamme qui suit l'accord
+
+En mode Chromatic, le menu de gamme est ignoré et la tonalité est majeure. Avec
+la source `SCALE`, la gamme jouée contient toujours toutes les notes de l'accord :
+
+- **Accord de la tonalité** : le motif garde les notes de la tonalité. En do
+  majeur, `Em7` donne mi phrygien, donc toujours do ré mi fa sol la si.
+- **Accord hors de la tonalité** : le motif prend une gamme propre à l'accord.
+
+| Accord hors tonalité | Gamme |
+|---|---|
+| Majeur, `maj7`, `6`, `maj9` | Majeure |
+| `7`, `9`, `13`, `9sus4` | Mixolydienne |
+| Mineur, `m7`, `m6`, `m9`, `m11` | Dorienne |
+| `m(maj7)` | Mineure mélodique |
+| `maj7(#11)` | Lydienne |
+| `7(b5)` | Lydienne dominante |
+| `aug` | Lydienne augmentée |
+| `dim`, `m7(b5)` | Locrienne |
+| `dim7` | 7e mode du mineur harmonique |
+| `7(b9)` | Phrygienne dominante |
+| `7(#9)` | Majeure hongroise |
+| `7(#5)` | Altérée |
+
+La valeur 1 du pattern joue la fondamentale de l'accord et la valeur 8 son
+octave : le motif se transpose donc avec le degré.
+
+Avec Harmonic Engine 2, `SCALE` ne suit ses accords qu'en mode Chromatic. En
+mode Diatonic, les emprunts et les dominantes secondaires peuvent frotter avec
+la gamme : choisir `CHORD` ou passer en mode Chromatic.
+
+## Pattern Editor
+
+Chaque barre est un pas : sa hauteur choisit la note parmi celles de `SOURCE`, sa
+largeur la durée (gate). Le pas en cours est jaune.
+
+| Action | Effet |
+|---|---|
+| Glisser verticalement | Change la note |
+| Glisser horizontalement | Change la durée. `Maj` ou le bord droit de la barre règle directement la durée. |
+| Menu | Charge un pattern : 20 patterns d'usine, puis User 21 à 40 |
+| `LENGTH` | Nombre de pas joués, de 1 à 16 |
+| `SAVE` | Enregistre l'emplacement User choisi. Inactif sur un pattern d'usine. |
+
+La hauteur maximale dépend de la source : 20 pour `CHORD`, 40 pour `SCALE` et 60
+pour `CHROMATIC`. Les emplacements User sont communs aux deux motifs et leurs
+modifications y sont écrites directement.
+
+Le pattern n'avance que sur les notes jouées. Avec un pattern et un rythme de
+longueurs différentes, la combinaison évolue avant de se répéter.
+
+## Rhythm Editor
+
+La roue montre les pas du rythme, dans le sens horaire à partir du haut. La
+longueur d'un rayon est la vélocité du pas.
+
+| Action | Effet |
+|---|---|
+| Glisser depuis un pas vers le centre | Règle sa vélocité |
+| `Maj` + clic sur un pas | Alterne note, liaison et silence. Une liaison prolonge la note précédente. |
+| `Option` + clic sur un pas | Répète la note 1 à 4 fois dans le pas (ratchet) |
+| Clic à gauche ou à droite du centre, ou molette | Change `DIVISION`, la durée d'un pas |
+| `Option` + clic au centre | Vélocité des répétitions : égale (`=`), montante (`UP`) ou descendante (`DN`) |
+
+| Commande | Rôle |
+|---|---|
+| `NORMAL` | Rythme dessiné à la main |
+| `EUCLIDEAN` | Répartit `BEATS` notes le plus régulièrement possible sur `LENGTH` pas |
+| `ROTATE` | Tourne le rythme : positif dans le sens horaire, négatif dans l'autre |
+| `BEATS` | Nombre de notes du mode Euclidean |
+| `LENGTH` | Nombre de pas, de 4 à 32 |
+| Menu | Charge aussitôt un des 40 rythmes, communs aux deux motifs |
+| `SAVE` | Enregistre le rythme dans l'emplacement choisi |
+
+Repasser de `EUCLIDEAN` à `NORMAL` garde le rythme calculé, pour le retoucher.
+
+`[USED]` signale un emplacement enregistré et `[----]` un emplacement vide, qui
+remet l'éditeur à ses valeurs de départ. Choisir un autre emplacement remplace
+les modifications en cours : utiliser `SAVE` avant pour les garder.
+
+## Bass
+
+![Module Bass](docs/images/bass.png)
+
+| Commande | Rôle |
+|---|---|
+| `ON` | Active la basse |
+| Menu et `SAVE` | 20 emplacements, qui fonctionnent comme ceux du Rhythm Editor |
+| `MIDI CH` | Canal de sortie |
+| `POSITION` | Registre, de C1-B2 à C4-B5 |
+| `TYPE` | Notes jouées : fondamentale seule (`Root`), avec l'octave, la quinte, ou les deux |
+| `SOURCE` | `KEY` : reste sur la tonique. `CHORD` : suit la fondamentale de l'accord. |
+| `DIV` | Durée d'un pas |
+
+Dans la grille :
+
+| Zone | Action |
+|---|---|
+| Case numérotée | Clic : active ou coupe le pas |
+| Barre | Glisser verticalement : vélocité. Glisser le bord droit : durée, jusque sur les pas suivants. Double-clic : valeurs initiales. |
+| Rangée du haut | Clic : choisit un modificateur. Clic droit ou double-clic : le retire. |
+| Ligne du bas | Glisser la poignée : longueur du pattern, de 1 à 16 pas |
+
+| Modificateur | Effet sur le pas |
+|---|---|
+| Transpose | Décale les notes de -24 à +24 demi-tons |
+| Slide | Glisse de -24 à +24 demi-tons par pitch bend. L'instrument doit être réglé sur ±24 demi-tons. |
+| Chord | Joue l'accord entier, une moitié de ses notes (`Voicing`) ou un renversement |
+| Lowest / Highest | Joue seulement la note la plus basse ou la plus haute de l'accord |
+| Step Divider | Répète la note 2, 3 ou 4 fois, à vélocité égale, montante (`Rise`) ou descendante (`Fall`) |
+| Down / Up | Égrène l'accord vers l'aigu ou vers le grave. `Lo` et `Hi` n'en gardent qu'une moitié, `Inv` le renverse. |
+
+## Pad
+
+![Module Pad](docs/images/pad.png)
+
+Le Pad tient l'accord et le rejoue quand il change. Le clavier montre les notes
+jouées.
+
+| Commande | Rôle |
+|---|---|
+| `ON` | Active le Pad |
+| `VOICE LEADING` | Choisit le renversement qui déplace le moins les voix depuis l'accord précédent. `INVERSION` est alors ignoré. |
+| `MIDI CH` | Canal de sortie |
+| `VOICING` | Disposition des notes de l'accord |
+| `INVERSION` | Note de basse : position fondamentale, puis 1er, 2e et 3e renversement |
+| `REGISTER` | Décalage de -2 à +2 octaves |
+| `STRUM` | Joue les notes l'une après l'autre, du grave à l'aigu |
+| `GROUP` | Avec `STRUM`, joue d'abord trois notes ensemble, puis les autres une à une |
+| `DIV` | Temps entre deux notes de `STRUM` |
+| `QUANTIZE` | Attend la noire (`1/4`) ou la croche (`1/8`) suivante pour changer d'accord |
+| `VELOCITY` | Vélocité, de 1 à 127 |
+
+| `VOICING` | Disposition |
+|---|---|
+| `Close` | Notes serrées |
+| `Spread` | Basse une octave plus bas, reste de l'accord étalé |
+| `Open` | Tierce et septième montées d'une octave |
+| `Drop 2`, `Drop 3`, `Drop 2 & 3` | 2e et/ou 3e voix en partant du haut descendues d'une octave |
+| `Shell` | Fondamentale, septième et tierce, sans la quinte |
+| `Rootless A`, `Rootless B` | Sans fondamentale à partir de l'accord de 7e ; commence sur la tierce (A) ou la septième (B) |
+| `Quartal` | Quartes empilées |
+| `Guitar` | Accord jouable sur une guitare en accordage standard |
+
+Les 9e, 11e et 13e sont en général placées au-dessus de l'accord.
+
+## Mod Matrix
+
+Huit lignes relient une source à une destination.
+
+| Colonne | Rôle |
+|---|---|
+| `SLOT` | Active la ligne |
+| `SOURCE` | LFO 1 à 3, vélocité MIDI reçue, pitch bend, MIDI CC ou aftertouch |
+| `DESTINATION` | Réglage modulé |
+| `MIDI CC`, `MIDI CH` | Numéro et canal du contrôleur, affichés si la source ou la destination est `MIDI CC` |
+| `AMOUNT` | Force : à 0 le réglage ne bouge pas, à 100 il suit entièrement la source |
+| `RANGE %` | Limites basse et haute, en pourcentage de l'étendue du réglage |
+| `SCOPE` | Signal en cours |
+
+| Module | Destinations |
+|---|---|
+| Harmony | Key, Scales, Degree, Colors |
+| Pad | On, Register, Inversion, Voicing, Strum (durée entre les notes), Velocity |
+| Bass | On, Position, Type, Pattern Length, Velocity |
+| M1 et M2 | On, Register, Pattern, Active Pattern Pitch, Length, Variation, Division, Velocity, Active Pattern Gate, Accent, Rhythm |
+| Perlin | Zoom, Spacing, Roughness, Persistence, Seed, Resolution, Brightness |
+| Externe | MIDI CC, envoyé sur la sortie MIDI |
+
+`Active Pattern Pitch` pousse les notes du pattern vers le grave ou l'aigu, et
+`Active Pattern Gate` change leur durée. `Rhythm` parcourt les 40 rythmes ; un
+emplacement vide laisse le rythme en cours.
+
+## LFO 1, 2 et 3
+
+![Module LFO](docs/images/lfo.png)
+
+Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
+
+| Commande | Rôle |
+|---|---|
+| `SHAPE` | Sine, Triangle, Ramp, Saw, Square, Pulse, Random, ou un des 40 patterns du Pattern Editor |
+| `PULSE WIDTH %` | Largeur de l'impulsion, pour la forme Pulse |
+| `LENGTH` | Remplace `PULSE WIDTH` quand la forme est un pattern : nombre de pas lus |
+| `MODE` | `FREE` : continu. `RETRIGGER` : repart au début à chaque `PLAY`. `SYNC` : calé sur le tempo, arrêté avec la lecture. |
+| Vitesse | De 0,01 à 20 Hz, ou de 16 mesures à 1/16 de mesure en `SYNC` |
+| `PROBABILITY %` | Chance que chaque cycle soit joué |
+| `MOD SOURCE` | Source qui module l'amplitude de ce LFO : un autre LFO ou un contrôle MIDI |
+| `AMPLITUDE %` | Force de cette modulation |
+| `MOD PHASE %` | Décalage de phase, si la source est un autre LFO |
+
+## Perlin Noise
+
+![Module Perlin Noise](docs/images/perlin.png)
+
+Remplace les notes des patterns par des courbes tirées d'une image de bruit, plus
+continues qu'un tirage au hasard. Glisser dans l'image pour s'y déplacer : la
+ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
+
+| Commande | Rôle |
+|---|---|
+| `ON` | Active le module |
+| `M1`, `M2` | Motifs concernés. Choisir un pattern dans le Pattern Editor désactive celui du motif affiché. |
+| `ZOOM` | Bas : courbes douces. Haut : grands écarts entre les pas. |
+| `SPC` | Écart entre les deux lignes. À 0, les deux motifs lisent la même courbe. |
+| `RUFF` | Contraste entre les notes graves et aiguës |
+| `PER` | Quantité de petits détails |
+| `LUM` | Luminosité : plus elle est basse, plus les notes sont graves |
+| `SEED` | Change l'image, de 0 à 999 |
+| `RES` | Finesse de l'affichage, sans effet sur les notes |
+
 ## Harmony Seq
 
 L'onglet **Harmony Seq** fait évoluer les accords pendant la lecture. Le menu à
@@ -21,6 +355,8 @@ droite choisit l'algorithme :
   préférences. C'est un portage du patch Max for v8 du même nom.
 
 `ON` active le séquenceur et `HOLD` fige l'accord en cours.
+L'affichage montre l'accord en cours et les suivants. Un degré joué à la main (roue
+ou MIDI) devient le nouveau point de départ.
 
 ### Quand l'accord change
 
@@ -47,6 +383,16 @@ vide le garde et le point blanc est le pas actuel. Un cycle dure
 
 Si `PULSES` est égal ou supérieur à `STEPS`, l'accord change à chaque pas et
 `ROT` n'a aucun effet.
+
+### Quel accord est joué (Functional)
+
+| Réglage | Défaut | Rôle |
+|---|---|---|
+| `TENSION` | 30 | Bas : enchaînements simples (I, IV, V). Haut : davantage de II, de VII et de cadences rompues. |
+| `VAR` | 10 | Part de hasard ajoutée à ces règles. |
+| `PHRASE` | 8 | Longueur d'une phrase, en accords (Off, 2, 4, 8, 16). Les deux derniers forment une cadence : V ou IV, puis I. |
+| `SEED` | 1 | Même graine et mêmes réglages : même suite. |
+| `AUTO COLOR` | Off | Choisit la couleur de l'accord selon sa fonction et la tension. Seulement en mode Diatonic. |
 
 ### Quel accord est joué (Harmonic Engine 2)
 
@@ -104,47 +450,20 @@ espaces, en respectant les majuscules (par exemple `I vi ii V I`) :
 Changer `SEED` jusqu'à ce que les accords affichés plaisent, puis les
 verrouiller avec `LOOP`.
 
-## Notes des motifs
+## Mode Layout
 
-`SOURCE` choisit les notes dans lesquelles Motif 1 et Motif 2 piochent. Elles
-dépendent aussi du `MODE` choisi dans Harmony :
+`LAYOUT` permet de réorganiser l'interface. La disposition est enregistrée avec
+les réglages.
 
-| `SOURCE` | `MODE` Diatonic | `MODE` Chromatic |
-|---|---|---|
-| `CHORD` | Notes de l'accord | Notes de l'accord |
-| `SCALE` | Gamme choisie, à partir de la tonique | Gamme qui suit l'accord, à partir de sa fondamentale |
-| `CHROMATIC` | Les 12 demi-tons, à partir de la note de l'accord la plus basse du registre | Identique |
-
-### Gamme qui suit l'accord
-
-En mode Chromatic, le menu de gamme est ignoré et la tonalité est majeure. Avec
-la source `SCALE`, la gamme jouée contient toujours toutes les notes de l'accord :
-
-- **Accord de la tonalité** : le motif garde les notes de la tonalité. En do
-  majeur, `Em7` donne mi phrygien, donc toujours do ré mi fa sol la si.
-- **Accord hors de la tonalité** : le motif prend une gamme propre à l'accord.
-
-| Accord hors tonalité | Gamme |
+| Action | Effet |
 |---|---|
-| Majeur, `maj7`, `6`, `maj9` | Majeure |
-| `7`, `9`, `13`, `9sus4` | Mixolydienne |
-| Mineur, `m7`, `m6`, `m9`, `m11` | Dorienne |
-| `m(maj7)` | Mineure mélodique |
-| `maj7(#11)` | Lydienne |
-| `7(b5)` | Lydienne dominante |
-| `aug` | Lydienne augmentée |
-| `dim`, `m7(b5)` | Locrienne |
-| `dim7` | 7e mode du mineur harmonique |
-| `7(b9)` | Phrygienne dominante |
-| `7(#9)` | Majeure hongroise |
-| `7(#5)` | Altérée |
+| Glisser un élément | Le déplace, aligné sur une grille de 8 pixels |
+| Glisser son coin inférieur droit | Le redimensionne |
+| `Option` pendant le glissement | Ignore la grille |
+| Clic droit | Change sa couleur |
+| Panneau d'attributs | Règle précisément la position, la taille, la couleur et l'aspect des boutons `-` et `+` |
 
-La valeur 1 du pattern joue la fondamentale de l'accord et la valeur 8 son
-octave : le motif se transpose donc avec le degré.
-
-Avec Harmonic Engine 2, `SCALE` ne suit ses accords qu'en mode Chromatic. En
-mode Diatonic, les emprunts et les dominantes secondaires peuvent frotter avec
-la gamme : choisir `CHORD` ou passer en mode Chromatic.
+Décocher `LAYOUT` pour revenir à l'utilisation normale.
 
 ## Configuration
 
