@@ -1,4 +1,5 @@
 #include <JuceHeader.h>
+#include <set>
 
 #include "Engine/HarmonicProfile.h"
 #include "Engine/HarmonyData.h"
@@ -358,159 +359,168 @@ void testDroneIgnoresColourChanges()
     expect (noteOns (degreeChange) == 1, "a new degree must still retrigger the Drone");
 }
 
-void testHarmonySequencerAlgorithm()
+void testHarmonyStepChords()
 {
-    using ndlr::sequencer::HarmonySequencer;
-    ndlr::sequencer::Settings settings;
-    settings.enabled = true;
-    settings.phrase = 4;
-    settings.tension = 40;
-    settings.variation = 20;
+    using namespace ndlr::sequencer;
+    // Un accord du panneau survit à l'encodage, sans se confondre avec ceux du moteur.
+    for (auto mode = 0; mode < 2; ++mode)
+        for (auto type = 0; type < (mode == 0 ? 12 : 34); ++type)
+            for (auto degree = 0; degree < 7; ++degree)
+                for (const auto eleventh : { false, true })
+                {
+                    const auto code = encodePanelChord ({ degree, mode, type, eleventh });
+                    const auto chord = panelChordOf (code);
+                    expect (isPanelChord (code) && ! ndlr::harmonic::isValidChord (code)
+                                && chord.degree == degree && chord.colourMode == mode
+                                && chord.type == type && chord.eleventh == eleventh,
+                            "a step must keep the degree and colour of the Harmony panel");
+                }
+    expect (! isStepChord (emptyStep) && ! isStepChord (encodePanelChord ({ 7, 0, 0, true }))
+                && ! isStepChord (encodePanelChord ({ 0, 0, 12, true })),
+            "invalid step chords must be rejected");
 
-    HarmonySequencer a, b, c;
-    a.restart (0, 7);
-    b.restart (0, 7);
-    c.restart (0, 8);
-    const auto first = a.preview (settings);
-    const auto same = b.preview (settings);
-    const auto other = c.preview (settings);
-    auto identical = true, different = false;
-    for (size_t i = 0; i < first.size(); ++i)
-    {
-        identical = identical && first[i].degree == same[i].degree;
-        different = different || first[i].degree != other[i].degree;
-    }
-    expect (identical, "the same seed must give the same progression");
-    expect (different, "another seed must give another progression");
+    // Un pas peut avoir sa propre tonalité et sa propre gamme.
+    for (const auto base : { ndlr::harmonic::encodeChord (0, 15, 0), encodePanelChord ({ 6, 1, 33, true }) })
+        for (auto root = 0; root < 12; ++root)
+            for (auto scale = 0; scale < 15; ++scale)
+            {
+                const auto code = withTonality (withTonality (base, 3, 2), root, scale);
+                expect (isStepChord (code) && baseChord (code) == base && hasOwnTonality (code)
+                            && stepRoot (code) == root && stepScale (code) == scale
+                            && isEngineChord (code) == isEngineChord (base)
+                            && stepDegree (code) == stepDegree (base),
+                        "a step must keep its chord with its own key and scale");
+            }
+    expect (! hasOwnTonality (encodePanelChord ({ 6, 1, 33, true })) && ! hasOwnTonality (emptyStep)
+                && ! isStepChord (withTonality (0, 0, 15)),
+            "a step without its own key must follow the Harmony panel");
 
-    // PHRASE 4 : chaque 4e accord est I, précédé de V (ou IV, cadence plagale).
-    HarmonySequencer phrase;
-    phrase.restart (0, 3);
-    auto previous = 0;
-    for (auto chord = 1; chord <= 64; ++chord)
-    {
-        const auto degree = phrase.advance (settings).degree;
-        expect (degree >= 0 && degree <= 6, "degrees must stay between I and VII");
-        if (chord % 4 == 0)
-            expect (degree == 0, "a phrase must end on I");
-        else if (chord % 4 == 3)
-            expect (degree == 4 || degree == 3, "a phrase cadence must go through V or IV");
-        else
-            expect (degree != previous, "free chords must not repeat the previous chord");
-        previous = degree;
-    }
-
-    // AUTO COLOR : la couleur dépend de la fonction et de la tension.
-    settings.autoColour = true;
-    settings.variation = 0;
-    settings.phrase = 2; // un accord libre, puis I
-    settings.tension = 0;
-    HarmonySequencer calm;
-    calm.restart (4, 1);
-    const auto calmCadence = calm.advance (settings);
-    expect (calmCadence.degree == 0 || calmCadence.degree == 3 || calmCadence.degree == 4,
-            "PHRASE 2 alternates a cadence chord and I");
-    HarmonySequencer colours;
-    colours.restart (0, 1);
-    settings.phrase = 0;
-    for (auto chord = 0; chord < 32; ++chord)
-    {
-        const auto next = colours.advance (settings);
-        const auto expectedColour = (next.degree == 4 || next.degree == 6) ? HarmonySequencer::sevenths
-                                  : (next.degree == 1 || next.degree == 3) ? HarmonySequencer::sevenths
-                                                                           : HarmonySequencer::triads;
-        expect (next.colour == expectedColour,
-                "calm AUTO COLOR: triads on rest chords, 7ths elsewhere");
-    }
-    settings.tension = 100;
-    HarmonySequencer tense;
-    tense.restart (0, 1);
-    for (auto chord = 0; chord < 32; ++chord)
-    {
-        const auto next = tense.advance (settings);
-        const auto expectedColour = (next.degree == 4 || next.degree == 6) ? HarmonySequencer::thirteenths
-                                  : (next.degree == 1 || next.degree == 3) ? HarmonySequencer::elevenths
-                                                                           : HarmonySequencer::ninths;
-        expect (next.colour == expectedColour,
-                "tense AUTO COLOR: 9ths on rest, 11ths on preparation, 13ths on tension");
-    }
-
-    // Rythme propre : 2 impulsions sur 4 pas.
+    Settings settings;
     settings.steps = 4;
     settings.pulses = 2;
-    settings.rotation = 0;
     auto pulses = 0;
     for (auto boundary = 0; boundary < 8; ++boundary)
-        pulses += ndlr::sequencer::isPulse (settings, boundary) ? 1 : 0;
-    expect (pulses == 4 && ndlr::sequencer::isPulse (settings, 0)
-                && ! ndlr::sequencer::isPulse (settings, 1),
+        pulses += isPulse (settings, boundary) ? 1 : 0;
+    expect (pulses == 4 && isPulse (settings, 0) && ! isPulse (settings, 1),
             "the sequencer must follow its own euclidean rhythm");
+
+    settings.chords[0] = encodePanelChord ({ 3, 0, 0, true });
+    settings.chords[1] = encodePanelChord ({ 4, 0, 0, true });
+    expect (soundingStep (settings, 1) == 0 && soundingStep (settings, 2) == 0,
+            "a step without pulse or without chord must hold the previous chord");
+    settings.pulses = 4;
+    expect (soundingStep (settings, 1) == 1 && soundingStep (settings, 3) == 1,
+            "each filled step must play its own chord");
+    settings.chords[0] = emptyStep;
+    expect (soundingStep (settings, 0) == -1 && soundingStep (settings, 4) == 1,
+            "nothing plays before the first filled step, then the cycle holds");
 }
 
-void testHarmonySequencerInEngine()
+void testHarmonyStepSequencerInEngine()
 {
+    using namespace ndlr::sequencer;
     NdlrEngine::MotifSettings motif1, motif2;
     motif1.enabled = motif2.enabled = false;
     NdlrEngine::DroneSettings drone;
     drone.enabled = false;
-    NdlrEngine::HarmonySettings harmony;
+    NdlrEngine::PadSettings pad;
+    pad.enabled = true;
+    NdlrEngine::HarmonySettings harmony; // C majeur, I, triade
 
-    ndlr::sequencer::Settings settings;
+    Settings settings;
     settings.enabled = true;
-    settings.gridBars = 1;
-    settings.steps = 4;
-    settings.pulses = 4;
-    settings.phrase = 0;
-    settings.seed = 5;
-
-    ndlr::sequencer::HarmonySequencer expected;
-    expected.restart (0, 5);
-    const auto upcoming = expected.preview (settings);
+    settings.chords[0] = encodePanelChord ({ 3, 0, ndlr::harmony::diatonic7ths, true });  // Fmaj7
+    settings.chords[1] = ndlr::harmonic::encodeChord (0, 15, 0);                          // subV : Db7
+    settings.chords[3] = encodePanelChord ({ 4, 1, 0, true });                            // G majeur
 
     NdlrEngine engine;
     engine.prepare (48000.0);
-    engine.setHarmonySequencer (settings, 0, 0);
-    // 120 BPM, 48 kHz : 24000 échantillons par noire, blocs de 1000.
     auto ppq = 0.0;
+    auto manualChanges = 0;
+    // Classes de hauteur attaquées par le Pad pendant le bloc.
     const auto block = [&]
     {
         juce::MidiBuffer midi;
-        engine.process (midi, 1000, hostPosition (ppq), true, {}, harmony,
-                        motif1, motif2, drone, {});
+        engine.setHarmonySequencer (settings, harmony.degree, manualChanges);
+        engine.process (midi, 1000, hostPosition (ppq), true, {}, harmony, motif1, motif2, drone, pad);
         ppq += 1000.0 / 24000.0;
+        std::set<int> notes;
+        auto count = 0;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+            {
+                notes.insert (metadata.getMessage().getNoteNumber() % 12);
+                ++count;
+            }
+        expect (count <= 4, "a step must trigger the Pad only once");
+        return notes;
     };
-    block();
-    expect (engine.getSequencerOutput().counter == 0,
-            "the starting chord must play the first step");
-    while (ppq < 11.9)
-        block();
-    const auto output = engine.getSequencerOutput();
-    expect (output.counter == 2 && output.degree == upcoming[1].degree,
-            "each pulse must move to the next chord of the progression");
+    // Joue jusqu'au milieu de la mesure ; renvoie la dernière attaque.
+    const auto playBar = [&] (int bar)
+    {
+        std::set<int> last;
+        while (ppq < bar * 4.0 + 2.0)
+            if (const auto notes = block(); ! notes.empty())
+                last = notes;
+        return last;
+    };
 
-    // Accord joué à la main : le séquenceur en repart.
-    // Même un degré déjà joué par le séquenceur compte comme accord manuel.
-    const auto manualDegree = upcoming[0].degree;
-    harmony.degree = manualDegree;
-    engine.setHarmonySequencer (settings, manualDegree, 1);
-    block();
-    ndlr::sequencer::HarmonySequencer fromManual;
-    fromManual.restart (manualDegree, 5);
-    const auto next = fromManual.preview (settings)[0].degree;
-    expect (engine.getSequencerPreview (0).degree == next,
-            "a manual chord must restart the progression from that chord");
-    while (ppq < 15.9)
-        block();
-    const auto own = engine.getSequencerOutput();
-    expect (own.degree == next, "the next pulse must continue from the manual chord");
+    expect (playBar (0) == std::set<int> { 5, 9, 0, 4 } && engine.getSoundingStep() == 0,
+            "PLAY must start on the chord of step 1");
+    expect (playBar (1) == std::set<int> { 1, 5, 8, 11 } && engine.getSequencerEngineChord() == settings.chords[1],
+            "a pasted Harmonic Engine 2 chord must play as it was");
+    expect (playBar (2).empty() && engine.getSoundingStep() == 1, "an empty step must hold the chord");
+    expect (playBar (3) == std::set<int> { 7, 11, 2 } && engine.getSequencerEngineChord() == -1,
+            "a chromatic step must play its own chord type");
+    expect (engine.getSequencerPreview (0) == settings.chords[0]
+                && engine.getSequencerPreview (1) == settings.chords[1],
+            "the preview must show the next filled steps");
+    expect (playBar (4) == std::set<int> { 5, 9, 0, 4 }, "the sequence must loop");
 
-    // Notre propre accord, revenu par les paramètres, ne relance pas le séquenceur.
-    harmony.degree = own.degree;
-    engine.setHarmonySequencer (settings, own.degree, 1);
-    const auto previewBefore = engine.getSequencerPreview (0).degree;
+    // Modifier le pas en cours s'entend sans attendre.
+    settings.chords[0] = encodePanelChord ({ 1, 0, 0, true });
     block();
-    expect (engine.getSequencerPreview (0).degree == previewBefore,
-            "the sequencer's own chord coming back must not restart it");
+    expect (engine.getSoundingStep() == 0 && ! playBar (5).empty() && engine.getSoundingStep() == 1,
+            "editing the current step must not break the sequence");
+
+    // Accord joué à la main : jusqu'au prochain pas rempli.
+    harmony.degree = 5;
+    ++manualChanges;
+    block();
+    expect (engine.getSoundingStep() == -1, "a manual chord must replace the current step");
+    playBar (7);
+    expect (engine.getSoundingStep() == 3, "the sequence must resume on the next filled step");
+
+    settings.hold = true;
+    playBar (9);
+    expect (engine.getSoundingStep() == 3, "HOLD must keep the current chord");
+    settings.hold = false;
+    playBar (12);
+    expect (engine.getSoundingStep() == 0, "releasing HOLD must resume the sequence");
+
+    // Tonalité propre : seul ce pas change ; les autres suivent le panneau (index 1 = G).
+    const auto one = encodePanelChord ({ 0, 0, 0, true });
+    settings.chords = emptySteps();
+    settings.chords[0] = one;
+    settings.chords[1] = withTonality (one, 2, 0);  // D majeur
+    settings.chords[2] = withTonality (one, 0, 5);  // C mineur
+    settings.chords[3] = withTonality (ndlr::harmonic::encodeChord (0, 15, 0), 1, 0); // subV de G : Ab7
+    harmony.root = 1;
+    expect (playBar (16) == std::set<int> { 7, 11, 2 }, "a step without its own key must follow the panel");
+    expect (playBar (17) == std::set<int> { 2, 6, 9 }, "a step must play in its own key");
+    expect (playBar (18) == std::set<int> { 0, 3, 7 }, "a step must play in its own scale");
+    expect (playBar (19) == std::set<int> { 8, 0, 3, 6 }, "an engine chord must follow the key of its step");
+
+    // Un degré choisi sur la roue pour un pas s'entend dans la tonalité de ce pas.
+    settings.manualStep = 1;
+    ++manualChanges;
+    expect (block() == std::set<int> { 2, 6, 9 } && engine.getSoundingStep() == 1,
+            "editing a step by hand must sound that step");
+    settings.manualStep = -1;
+
+    settings.chords = emptySteps();
+    block();
+    expect (engine.getSoundingStep() == -1, "an empty sequence must leave the Harmony panel in charge");
 }
 
 // Suites produites par le script Max original (harmonic_engine_v2.js, exécuté
@@ -522,7 +532,7 @@ void testHarmonicEngineMatchesMaxScript()
                              const char* expected)
     {
         Engine engine;
-        engine.restart (0, mode, ndlr::sequencer::HarmonySequencer::seedState (seed), settings);
+        engine.restart (0, mode, ndlr::sequencer::seedState (seed), settings);
         juce::StringArray chords;
         chords.add (juce::String (degreeOf (engine.chord()).id) + ":" + voicingOf (engine.chord()).symbol);
         for (auto i = 0; i < 32; ++i)
@@ -690,7 +700,7 @@ void testHarmonicEngineInNdlr()
     block();
     expect (engine.getSequencerEngineChord() == encodeChord (0, 0, 1) && ! engine.canRateHarmonicTransition(),
             "the engine must start on its I chord, with nothing to rate");
-    const auto next = engine.getSequencerPreview (0).engineChord;
+    const auto next = engine.getSequencerPreview (0);
     while (ppq < 4.1)
         block();
     expect (engine.getSequencerEngineChord() == next
@@ -707,7 +717,7 @@ void testHarmonicEngineInNdlr()
     settings.useHarmonicEngine = false;
     engine.setHarmonySequencer (settings, 0, 0);
     block();
-    expect (engine.getSequencerEngineChord() == -1, "the functional algorithm must not leave an engine chord");
+    expect (engine.getSequencerEngineChord() == -1, "the step sequencer must not keep an engine chord");
 }
 
 void testHarmonicEngineLoop()
@@ -740,7 +750,7 @@ void testHarmonicEngineLoop()
     std::array<int, 4> locked {};
     locked[0] = chordAtBar (engine, 5);
     for (size_t i = 1; i < locked.size(); ++i)
-        locked[i] = engine.getSequencerPreview (static_cast<int> (i) - 1).engineChord;
+        locked[i] = engine.getSequencerPreview (static_cast<int> (i) - 1);
 
     settings.harmonicLoop = 4;
     auto loops = true;
@@ -787,6 +797,9 @@ void testHarmonySequencerFollowsDivisionAndLoops()
         ndlr::sequencer::Settings settings;
         settings.enabled = true;
         settings.useHarmonicEngine = useHarmonicEngine;
+        settings.chords.fill (ndlr::sequencer::encodePanelChord ({}));
+        // Le Step Sequencer joue aussi son premier pas au démarrage.
+        const auto first = useHarmonicEngine ? 0 : 1;
         NdlrEngine engine;
         engine.prepare (48000.0);
         auto ppq = 0.0;
@@ -802,7 +815,7 @@ void testHarmonySequencerFollowsDivisionAndLoops()
             }
             return engine.getSequencerOutput().counter - before;
         };
-        expect (playUntilBar (10.5) == 10, "DIV 1 must change chord on every bar");
+        expect (playUntilBar (10.5) == 10 + first, "DIV 1 must change chord on every bar");
         settings.gridBars = 4;
         expect (playUntilBar (20.5) == 3, "raising DIV while playing must not block the progression");
         settings.gridBars = 1;
@@ -1994,14 +2007,35 @@ void testStartupMidiInputsAvoidFeedback()
             "a hardware device used both ways must stay enabled");
 }
 
+void testPerlinSpacingStaysInsideTheImage()
+{
+    // Le bord bas de l'image carrée est à RES / 2 cellules de la rangée centrale.
+    for (const auto zoom : { 1.0f, 28.0f, 100.0f })
+        for (const auto resolution : { 10.0f, 52.0f, 80.0f })
+        {
+            const auto cells = [&] (float spacing)
+            {
+                return ndlr::PerlinNoise::motif2Offset (spacing, zoom, resolution)
+                    / ndlr::PerlinNoise::cellSize (zoom);
+            };
+            expect (std::abs (cells (0.0f)) < 0.001f, "Perlin SPC 0 must overlay both curves");
+            expect (std::abs (cells (50.0f) * 2.0f - cells (100.0f)) < 0.001f,
+                    "Perlin SPC 50 must be halfway to SPC 100");
+            expect (cells (100.0f) > resolution * 0.4f && cells (100.0f) < resolution * 0.5f,
+                    "Perlin SPC 100 must reach the bottom of the image without leaving it");
+        }
+}
+
 void testPerlinResolutionChangesTheCurve()
 {
     ndlr::PerlinNoise noise;
     noise.setSeed (73);
     const auto value = [&noise] (int step, float resolution, int motif)
     {
+        // SPC suit la hauteur de l'image, donc RES : à 0, seule la largeur change.
+        const auto spacing = motif == 0 ? 19.0f : 0.0f;
         return noise.patternValue (step, 16, motif, 60, 241.0f, 617.0f, 12.0f,
-                                   resolution, 19.0f, 2.1f, 0.47f, 0.86f);
+                                   resolution, spacing, 2.1f, 0.47f, 0.86f);
     };
 
     for (auto motif = 0; motif < 2; ++motif)
@@ -2341,9 +2375,9 @@ int main()
     testDronePositionMatchesDisplayedRegister();
     testDroneTriggersAreSampleAccurate();
     testDroneIgnoresColourChanges();
-    testHarmonySequencerAlgorithm();
+    testHarmonyStepChords();
     testChromaticMotifScaleFollowsChord();
-    testHarmonySequencerInEngine();
+    testHarmonyStepSequencerInEngine();
     testHarmonicEngineMatchesMaxScript();
     testHarmonicEngineRulesAndMemory();
     testHarmonicEngineInNdlr();
@@ -2362,6 +2396,7 @@ int main()
     testPadAutoInversionRespectsPositionRegister();
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
+    testPerlinSpacingStaysInsideTheImage();
     testPerlinResolutionChangesTheCurve();
     testRandomLfoHasNoPattern();
     testProbabilityGateHasNoPattern();

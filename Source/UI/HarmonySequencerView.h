@@ -69,9 +69,16 @@ public:
             g.setColour (isNow ? green : panelEdge);
             g.drawRoundedRectangle (box, 3.0f, 1.0f);
             g.setColour (isNow ? text : muted);
-            g.setFont (juce::FontOptions { isNow ? 12.0f : 10.5f, juce::Font::bold });
-            g.drawFittedText (chords[i], box.toNearestInt().reduced (2, 1),
-                              juce::Justification::centred, 2, 0.7f);
+            auto content = box.reduced (3.0f, 2.0f);
+            const auto degree = chords[i].fromFirstOccurrenceOf ("\n", false, false);
+            if (degree.isNotEmpty())
+            {
+                g.setFont (juce::FontOptions { 10.5f, juce::Font::bold });
+                g.drawText (degree, content.removeFromBottom (content.getHeight() * 0.45f),
+                            juce::Justification::centred, false);
+            }
+            drawChordName (g, chords[i].upToFirstOccurrenceOf ("\n", false, false),
+                           content, isNow ? 12.0f : 10.5f);
         }
     }
 

@@ -193,24 +193,44 @@ public:
     }
     // Dernier accord choisi par le séquenceur (counter change à chaque accord),
     // à recopier dans les paramètres hors du thread audio.
-    struct SequencerOutput { int counter = 0; int degree = -1; int colour = -1; };
+    struct SequencerOutput { int counter = 0; int degree = -1; };
     [[nodiscard]] SequencerOutput getSequencerOutput() const noexcept
-    {
-        return { sequencerOutputCounter.load(), sequencerOutputDegree.load(),
-                 sequencerOutputColour.load() };
-    }
+    { return { sequencerOutputCounter.load(), sequencerOutputDegree.load() }; }
     [[nodiscard]] int getSequencerStep() const noexcept { return sequencerStep.load(); }
-    [[nodiscard]] ndlr::sequencer::Chord getSequencerPreview (int index) const noexcept
+    // Prochains accords (code de ndlr::sequencer), emptyStep = aucun.
+    [[nodiscard]] int getSequencerPreview (int index) const noexcept
     {
-        const auto i = static_cast<size_t> (juce::jlimit (0, ndlr::sequencer::HarmonySequencer::previewLength - 1, index));
-        return { sequencerPreviewDegrees[i].load(), sequencerPreviewColours[i].load(),
-                 sequencerPreviewChords[i].load() };
+        return sequencerPreviewChords[static_cast<size_t> (
+            juce::jlimit (0, ndlr::sequencer::previewLength - 1, index))].load();
+    }
+    // Pas du Step Sequencer dont l'accord sonne, -1 si l'accord vient du panneau.
+    [[nodiscard]] int getSoundingStep() const noexcept { return soundingStepDisplay.load(); }
+    // Remplace le degré, la couleur et la tonalité par ceux d'un pas ou d'un accord du moteur.
+    static void applyStepChord (int code, HarmonySettings& harmony) noexcept
+    {
+        harmony.engineChord = ndlr::sequencer::isEngineChord (code)
+            ? ndlr::sequencer::baseChord (code) : -1;
+        if (! ndlr::sequencer::isStepChord (code))
+            return;
+        if (ndlr::sequencer::hasOwnTonality (code))
+        {
+            harmony.root = ndlr::sequencer::stepRoot (code);
+            harmony.scale = ndlr::sequencer::stepScale (code);
+        }
+        harmony.degree = ndlr::sequencer::stepDegree (code);
+        if (! ndlr::sequencer::isPanelChord (code))
+            return;
+        const auto chord = ndlr::sequencer::panelChordOf (code);
+        harmony.colourMode = chord.colourMode;
+        (chord.colourMode == ndlr::harmony::colourModeChromatic
+            ? harmony.chromaticType : harmony.chordType) = chord.type;
+        harmony.playEleventh = chord.eleventh;
     }
     // Accord joué par Harmonic Engine 2, -1 si cet algorithme n'est pas actif.
     [[nodiscard]] int getSequencerEngineChord() const noexcept { return sequencerEngineChord.load(); }
     // Progression verrouillée (LOOP) : huit accords retenus au verrouillage,
     // dont les harmonicLoop premiers tournent en boucle.
-    using HarmonicLoop = std::array<int, ndlr::sequencer::HarmonySequencer::previewLength>;
+    using HarmonicLoop = std::array<int, ndlr::sequencer::previewLength>;
     [[nodiscard]] HarmonicLoop getHarmonicLoop() const noexcept
     {
         HarmonicLoop result {};
@@ -340,27 +360,27 @@ private:
                                 double currentPpq, double endPpq, double quartersPerBar,
                                 bool isPlaying) noexcept;
 
-    ndlr::sequencer::HarmonySequencer sequencer;
     ndlr::sequencer::Settings sequencerSettings;
     ndlr::harmonic::Engine harmonicEngine;
     ndlr::harmonic::Memory harmonicMemory;
     ndlr::harmonic::Settings harmonicPreviewSettings;
     uint32_t harmonicPreviewVersion = 0;
     bool harmonicPreviewValid = false, sequencerUsedHarmonicEngine = false;
-    std::array<std::atomic<int>, ndlr::sequencer::HarmonySequencer::previewLength> harmonicLoopChords {};
+    std::array<std::atomic<int>, ndlr::sequencer::previewLength> harmonicLoopChords {};
     std::atomic<bool> harmonicLoopValid { false }, harmonicLoopRewind { false };
     std::atomic<int> harmonicLoopVersion { 0 }, harmonicLoopDisplay { -1 };
     int harmonicLoopPosition = 0, harmonicPreviewLoop = 0;
     std::atomic<int> harmonicTransition { -1 }, sequencerEngineChord { -1 };
     int sequencerInputDegree = 0, sequencerSeed = -1;
     int sequencerManualChanges = 0, sequencerLastManualChanges = 0;
+    int soundingStep = -1;
     bool sequencerActive = false, sequencerWasPlaying = false;
     int64_t sequencerLastBoundary = 0;
     double sequencerLastGrid = 0.0;
     std::atomic<int> sequencerOutputCounter { 0 }, sequencerOutputDegree { -1 },
-                     sequencerOutputColour { -1 }, sequencerStep { -1 };
-    std::array<std::atomic<int>, ndlr::sequencer::HarmonySequencer::previewLength>
-        sequencerPreviewDegrees {}, sequencerPreviewColours {}, sequencerPreviewChords {};
+                     sequencerStep { -1 }, soundingStepDisplay { -1 };
+    std::array<std::atomic<int>, ndlr::sequencer::previewLength>
+        sequencerPreviewChords {};
 
     double sampleRate = 44100.0;
     std::atomic<double> tempo { 120.0 };

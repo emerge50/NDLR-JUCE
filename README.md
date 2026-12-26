@@ -88,8 +88,8 @@ intérieur le degré, de I à VII. L'accord joué est écrit sous la roue.
 - **Couleurs en Chromatic** : 34 types d'accords, classés en accords de base,
   septièmes et sixtes, extensions et altérations.
 
-Quand [Harmony Seq](#harmony-seq) est actif, il choisit le degré. Avec Harmonic
-Engine 2, il choisit aussi le type d'accord et `COLORS` est désactivé.
+Quand [Harmony Seq](#harmony-seq) joue un accord, il choisit le degré et le type
+d'accord. `COLORS` est alors désactivé, sauf si un pas est sélectionné.
 
 ## Motif 1 et Motif 2
 
@@ -294,7 +294,6 @@ Huit lignes relient une source à une destination.
 | `MIDI CC`, `MIDI CH` | Numéro et canal du contrôleur, affichés si la source ou la destination est `MIDI CC` |
 | `AMOUNT` | Force : à 0 le réglage ne bouge pas, à 100 il suit entièrement la source |
 | `RANGE %` | Limites basse et haute, en pourcentage de l'étendue du réglage |
-| `SCOPE` | Signal en cours |
 
 | Module | Destinations |
 |---|---|
@@ -315,6 +314,12 @@ emplacement vide laisse le rythme en cours.
 
 Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 
+Le scope à droite montre la forme sur un cycle, de 0 à 100 %, avec sa durée. La
+ligne blanche suit la lecture et le point indique le niveau réel. La courbe tient
+compte de `PROBABILITY %` et de `MOD SOURCE` ; la forme d'origine reste en
+filigrane. Le scope affiche plusieurs cycles, 8 au plus, si la forme est `Random`,
+si `PROBABILITY %` est entre 1 et 99, ou si `MOD SOURCE` est un LFO plus lent.
+
 | Commande | Rôle |
 |---|---|
 | `SHAPE` | Sine, Triangle, Ramp, Saw, Square, Pulse, Random, ou un des 40 patterns du Pattern Editor |
@@ -326,6 +331,7 @@ Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 | `MOD SOURCE` | Source qui module l'amplitude de ce LFO : un autre LFO ou un contrôle MIDI |
 | `AMPLITUDE %` | Force de cette modulation |
 | `MOD PHASE %` | Décalage de phase, si la source est un autre LFO |
+| `MIDI CC`, `MIDI CH` | Remplacent `MOD PHASE %` si la source est MIDI : numéro et canal du contrôleur |
 
 ## Perlin Noise
 
@@ -333,16 +339,14 @@ Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 
 Remplace les notes des patterns par des courbes tirées d'une image de bruit, plus
 continues qu'un tirage au hasard. Glisser dans l'image pour s'y déplacer : la
-ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2. Orange
-et en pointillés au bord inférieur, elle indique que Motif 2 lit plus bas que la
-zone affichée : baisser `SPC`, ou monter `ZOOM` ou `RES`, pour la faire revenir.
+ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
 
 | Commande | Rôle |
 |---|---|
 | `ON` | Active le module |
 | `M1`, `M2` | Motifs concernés. Choisir un pattern dans le Pattern Editor désactive celui du motif affiché. |
 | `ZOOM` | Bas : courbes douces. Haut : grands écarts entre les pas. |
-| `SPC` | Écart entre les deux lignes. À 0, les deux motifs lisent la même courbe. |
+| `SPC` | Écart entre les deux lignes. À 0, les deux motifs lisent la même courbe. À 100, Motif 2 lit le bas de l'image. |
 | `RUFF` | Contraste entre les notes graves et aiguës |
 | `PER` | Quantité de petits détails |
 | `LUM` | Luminosité : plus elle est basse, plus les notes sont graves |
@@ -352,20 +356,21 @@ zone affichée : baisser `SPC`, ou monter `ZOOM` ou `RES`, pour la faire revenir
 ## Harmony Seq
 
 L'onglet **Harmony Seq** fait évoluer les accords pendant la lecture. Le menu à
-droite choisit l'algorithme :
+droite choisit le mode :
 
-- **Functional** (par défaut) : enchaîne les degrés de la gamme.
+- **Step Sequencer** (par défaut) : joue les accords que vous placez sur les pas.
 - **Harmonic Engine 2** : choisit des accords complets, avec emprunts,
   dominantes secondaires et substitutions tritoniques, et apprend de vos
   préférences. C'est un portage du patch Max for v8 du même nom.
 
 `ON` active le séquenceur et `HOLD` fige l'accord en cours.
-L'affichage montre l'accord en cours et les suivants. Un degré joué à la main (roue
-ou MIDI) devient le nouveau point de départ.
+L'affichage du haut montre l'accord en cours et les suivants. Un degré joué à la
+main (roue ou MIDI) sonne jusqu'au prochain changement d'accord ; Harmonic Engine 2
+en fait son nouveau point de départ.
 
 ### Quand l'accord change
 
-Ces réglages sont communs aux deux algorithmes.
+Ces réglages sont communs aux deux modes.
 
 | Réglage | Rôle | Valeurs |
 |---|---|---|
@@ -389,15 +394,32 @@ vide le garde et le point blanc est le pas actuel. Un cycle dure
 Si `PULSES` est égal ou supérieur à `STEPS`, l'accord change à chaque pas et
 `ROT` n'a aucun effet.
 
-### Quel accord est joué (Functional)
+### Remplir les pas (Step Sequencer)
 
-| Réglage | Défaut | Rôle |
-|---|---|---|
-| `TENSION` | 30 | Bas : enchaînements simples (I, IV, V). Haut : davantage de II, de VII et de cadences rompues. |
-| `VAR` | 10 | Part de hasard ajoutée à ces règles. |
-| `PHRASE` | 8 | Longueur d'une phrase, en accords (Off, 2, 4, 8, 16). Les deux derniers forment une cadence : V ou IV, puis I. |
-| `SEED` | 1 | Même graine et mêmes réglages : même suite. |
-| `AUTO COLOR` | Off | Choisit la couleur de l'accord selon sa fonction et la tension. Seulement en mode Diatonic. |
+1. Cliquer sur un pas : son contour devient orange.
+2. Choisir un degré sur la roue. Le pas prend ce degré, avec `MODE`, `COLORS` et
+   `11TH` du panneau Harmony. Modifier ces menus change ensuite l'accord du pas.
+3. Pour changer la tonalité ou la gamme de ce pas seulement, utiliser l'anneau
+   extérieur de la roue ou `SCALES`. Le degré s'écrit alors `G: II`.
+4. Cliquer sur le pas suivant, ou de nouveau sur le même pas pour terminer.
+
+| Commande | Rôle |
+|---|---|
+| `COPY` | Copie le pas sélectionné, ou tous les accords si aucun pas n'est sélectionné |
+| `PASTE` | Colle les accords copiés à partir du pas sélectionné, sinon du premier |
+| `CLEAR` | Vide le pas sélectionné ou toute la séquence |
+
+Un pas vide, ou que `PULSES` ne joue pas, garde l'accord précédent. Les pas
+sont enregistrés avec le projet.
+
+Sans pas sélectionné, la tonalité et `SCALES` s'appliquent à tous les pas qui n'ont
+pas les leurs. Un pas réglé de nouveau sur la tonalité et la gamme générales
+recommence à les suivre.
+
+**Depuis Harmonic Engine 2** : appuyer sur `COPY` dans ce mode, repasser sur
+`Step Sequencer`, puis `PASTE`. Sont copiés les accords verrouillés par `LOOP`,
+sinon l'accord en cours et les sept suivants. Si tous les pas jouent, la séquence
+s'allonge pour les contenir ; sinon les accords vont sur les pas joués.
 
 ### Quel accord est joué (Harmonic Engine 2)
 

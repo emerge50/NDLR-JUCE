@@ -774,6 +774,8 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
     {
         sequencerActive = false;
         sequencerStep.store (-1);
+        soundingStep = -1;
+        soundingStepDisplay.store (-1);
         sequencerEngineChord.store (-1);
         harmonicTransition.store (-1);
         sequencerWasPlaying = isPlaying;
@@ -785,7 +787,8 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
                                               * quartersPerBar);
     const auto inputDegree = juce::jlimit (0, 6, sequencerInputDegree);
     // Départ : activation, début de lecture ou nouvelle graine. Un accord joué
-    // à la main (MIDI, roue) fait repartir le séquenceur de cet accord.
+    // à la main (MIDI, roue) fait repartir Harmonic Engine 2 de cet accord ; en
+    // mode Step Sequencer, il sonne jusqu'au prochain pas joué.
     const auto rewound = ! sequencerActive || (isPlaying && ! sequencerWasPlaying)
                       || settings.useHarmonicEngine != sequencerUsedHarmonicEngine;
     const auto started = rewound || settings.seed != sequencerSeed;
@@ -795,11 +798,7 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
     const auto harmonicMode = isMinorScale (effectiveScale (harmony)) ? 1 : 0;
     const auto manual = manualTrigger || sequencerManualChanges != sequencerLastManualChanges;
     sequencerLastManualChanges = sequencerManualChanges;
-    if (started || manual)
-    {
-        sequencer.restart (inputDegree, settings.seed);
-        sequencerSeed = settings.seed;
-    }
+    sequencerSeed = settings.seed;
     const auto modeChanged = harmonicMode != harmonicEngine.currentMode();
     const auto loopIsLocked = loopLength > 0 && harmonicLoopValid.load();
     if (settings.useHarmonicEngine && loopIsLocked)
@@ -820,7 +819,7 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
         // Un changement de mode garde le degré joué, dans l'autre table.
         harmonicEngine.restart (started || manual ? inputDegree : harmonicEngine.step(),
                                 harmonicMode,
-                                ndlr::sequencer::HarmonySequencer::seedState (settings.seed),
+                                ndlr::sequencer::seedState (settings.seed),
                                 settings.harmonic);
         harmonicTransition.store (-1);
         harmonicPreviewValid = false;
@@ -852,6 +851,19 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
     sequencerLastGrid = grid;
 
     auto changed = false;
+    if (! settings.useHarmonicEngine)
+    {
+        // Un degré choisi à la main pour un pas fait entendre ce pas.
+        if (! isPlaying || manual || rewound)
+            soundingStep = isPlaying && ! manualTrigger
+                ? juce::jlimit (-1, ndlr::sequencer::maxSteps - 1, settings.manualStep) : -1;
+        // La lecture peut démarrer au milieu de la séquence, ou sur le premier pas.
+        if (isPlaying && rewound && ! settings.hold)
+        {
+            soundingStep = ndlr::sequencer::soundingStep (settings, sequencerLastBoundary);
+            changed = soundingStep >= 0;
+        }
+    }
     if (isPlaying)
     {
         // Les pas qui tombent dans ce bloc s'appliquent dès son début : les
@@ -859,30 +871,31 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
         for (auto boundary = sequencerLastBoundary + 1;
              static_cast<double> (boundary) * grid < endPpq - 1.0e-12; ++boundary)
         {
-            if (! settings.hold && ndlr::sequencer::isPulse (settings, boundary))
+            if (! settings.hold && settings.useHarmonicEngine
+                && ndlr::sequencer::isPulse (settings, boundary))
             {
-                if (settings.useHarmonicEngine)
+                if (loopLength > 0)
                 {
-                    if (loopLength > 0)
-                    {
-                        harmonicLoopPosition = harmonicLoopPosition + 1 >= loopLength
-                            ? 0 : harmonicLoopPosition + 1;
-                        harmonicEngine.play (harmonicLoopChords[
-                            static_cast<size_t> (harmonicLoopPosition)].load());
-                    }
-                    else
-                        harmonicEngine.advance (settings.harmonic, harmonicMemory);
-                    harmonicTransition.store (harmonicEngine.lastTransition());
-                    harmonicPreviewValid = false;
+                    harmonicLoopPosition = harmonicLoopPosition + 1 >= loopLength
+                        ? 0 : harmonicLoopPosition + 1;
+                    harmonicEngine.play (harmonicLoopChords[
+                        static_cast<size_t> (harmonicLoopPosition)].load());
                 }
                 else
-                    sequencer.advance (settings);
+                    harmonicEngine.advance (settings.harmonic, harmonicMemory);
+                harmonicTransition.store (harmonicEngine.lastTransition());
+                harmonicPreviewValid = false;
+                changed = true;
+            }
+            else if (! settings.hold && ! settings.useHarmonicEngine
+                     && ndlr::sequencer::changesChord (settings, boundary))
+            {
+                soundingStep = ndlr::sequencer::stepAt (settings, boundary);
                 changed = true;
             }
             sequencerLastBoundary = boundary;
         }
-        const auto steps = juce::jlimit (1, 16, settings.steps);
-        sequencerStep.store (static_cast<int> (((sequencerLastBoundary % steps) + steps) % steps));
+        sequencerStep.store (ndlr::sequencer::stepAt (settings, sequencerLastBoundary));
     }
     else
     {
@@ -893,11 +906,9 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
     if (changed)
     {
         retrigger = true;
-        const auto chord = settings.useHarmonicEngine
-            ? ndlr::sequencer::Chord { harmonicEngine.step(), -1, harmonicEngine.chord() }
-            : sequencer.currentChord();
-        sequencerOutputDegree.store (chord.degree);
-        sequencerOutputColour.store (chord.colour);
+        sequencerOutputDegree.store (settings.useHarmonicEngine
+            ? harmonicEngine.step()
+            : ndlr::sequencer::stepDegree (settings.chords[static_cast<size_t> (soundingStep)]));
         sequencerOutputCounter.fetch_add (1);
     }
     if (settings.useHarmonicEngine)
@@ -916,8 +927,6 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
                 else
                     copy.advance (settings.harmonic, harmonicMemory);
                 sequencerPreviewChords[i].store (copy.chord());
-                sequencerPreviewDegrees[i].store (copy.step());
-                sequencerPreviewColours[i].store (-1);
             }
             harmonicPreviewVersion = version;
             harmonicPreviewSettings = settings.harmonic;
@@ -928,27 +937,35 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
         harmony.engineChord = harmonicEngine.chord();
         sequencerEngineChord.store (harmony.engineChord);
         harmonicLoopDisplay.store (loopLength > 0 ? harmonicLoopPosition : -1);
+        soundingStep = -1;
+        soundingStepDisplay.store (-1);
         sequencerWasPlaying = isPlaying;
         return;
     }
-    sequencerEngineChord.store (-1);
     harmonicTransition.store (-1);
     {
-        // Aperçu recalculé à chaque bloc : suit TENSION, PHRASE, etc.
-        const auto upcoming = sequencer.preview (settings);
-        for (size_t i = 0; i < upcoming.size(); ++i)
+        // Prochains accords : à l'arrêt, ceux que PLAY fera entendre.
+        auto boundary = isPlaying ? sequencerLastBoundary + 1 : int64_t { 0 };
+        const auto last = boundary + ndlr::sequencer::maxSteps * ndlr::sequencer::previewLength;
+        for (auto& preview : sequencerPreviewChords)
         {
-            sequencerPreviewDegrees[i].store (upcoming[i].degree);
-            sequencerPreviewColours[i].store (upcoming[i].colour);
-            sequencerPreviewChords[i].store (-1);
+            while (boundary < last && ! ndlr::sequencer::changesChord (settings, boundary))
+                ++boundary;
+            preview.store (boundary < last
+                ? settings.chords[static_cast<size_t> (ndlr::sequencer::stepAt (settings, boundary))]
+                : ndlr::sequencer::emptyStep);
+            if (boundary < last) ++boundary;
         }
     }
 
-    const auto chord = sequencer.currentChord();
-    harmony.degree = chord.degree;
-    if (settings.autoColour && chord.colour >= 0
-        && harmony.colourMode == ndlr::harmony::colourModeDiatonic)
-        harmony.chordType = chord.colour;
+    // Lu à chaque bloc : modifier le pas en cours s'entend aussitôt.
+    const auto code = soundingStep >= 0 ? settings.chords[static_cast<size_t> (soundingStep)]
+                                        : ndlr::sequencer::emptyStep;
+    if (! ndlr::sequencer::isStepChord (code))
+        soundingStep = -1;
+    applyStepChord (code, harmony);
+    sequencerEngineChord.store (harmony.engineChord);
+    soundingStepDisplay.store (soundingStep);
     sequencerWasPlaying = isPlaying;
 }
 

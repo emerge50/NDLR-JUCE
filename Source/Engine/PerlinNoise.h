@@ -42,7 +42,10 @@ public:
     // Taille d'une cellule de l'image, et distance entre les courbes de Motif 1 et
     // Motif 2, dans l'espace de bruit. PerlinDisplay utilise les mêmes valeurs.
     [[nodiscard]] static float cellSize (float zoom) noexcept { return 0.03f + zoom * 0.0045f; }
-    [[nodiscard]] static float motif2Offset (float spacing) noexcept { return spacing * 0.025f; }
+    // SPC est proportionnel à l'image, comme dans la version Max : 0 superpose les
+    // deux courbes, 100 place Motif 2 au bord bas, quels que soient ZOOM et RES.
+    [[nodiscard]] static float motif2Offset (float spacing, float zoom, float resolution) noexcept
+    { return spacing * 0.01f * 0.45f * resolution * cellSize (zoom); }
 
     int patternValue (int step, int length, int motif, int maximum,
                       float x, float y, float zoom, float resolution, float spacing,
@@ -56,7 +59,7 @@ public:
         // RES fixe la largeur de bruit parcourue par les 16 pas : c'est aussi
         // celle que dessine PerlinDisplay (une cellule par unité de RES).
         const auto stepSpacing = scale * (resolution / patternCapacity);
-        const auto rowOffset = motif == 0 ? 0.0f : motif2Offset (spacing);
+        const auto rowOffset = motif == 0 ? 0.0f : motif2Offset (spacing, zoom, resolution);
         const auto value = sample (x * 0.005f + static_cast<float> (step) * stepSpacing,
                                    y * 0.005f + rowOffset, persistence, roughness) * brightness;
         juce::ignoreUnused (length);

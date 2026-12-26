@@ -118,21 +118,18 @@ NdlrAudioProcessor::~NdlrAudioProcessor()
 
 ndlr::sequencer::Settings NdlrAudioProcessor::getHarmonySequencerSettings() const noexcept
 {
-    static constexpr std::array<int, 5> phraseLengths { 0, 2, 4, 8, 16 };
     const auto& refs = harmonySequencer;
     ndlr::sequencer::Settings settings;
     settings.enabled = refs.on->load() >= 0.5f;
     settings.hold = refs.hold->load() >= 0.5f;
-    settings.autoColour = refs.autoColour->load() >= 0.5f;
     settings.gridBars = juce::jlimit (1, 32, juce::roundToInt (refs.bars->load()));
     settings.steps = juce::roundToInt (refs.steps->load());
     settings.pulses = juce::roundToInt (refs.pulses->load());
     settings.rotation = juce::roundToInt (refs.rotation->load());
-    settings.tension = juce::roundToInt (refs.tension->load());
-    settings.variation = juce::roundToInt (refs.variation->load());
-    settings.phrase = phraseLengths[static_cast<size_t> (
-        juce::jlimit (0, 4, juce::roundToInt (refs.phrase->load())))];
     settings.seed = juce::roundToInt (refs.seed->load());
+    for (size_t step = 0; step < settings.chords.size(); ++step)
+        settings.chords[step] = harmonySteps[step].load();
+    settings.manualStep = manualHarmonyStep.load();
     settings.useHarmonicEngine = harmonicEngine.algorithm->load() >= 0.5f;
     settings.harmonic.tension = juce::roundToInt (harmonicEngine.tension->load());
     settings.harmonic.chromaticism = juce::roundToInt (harmonicEngine.chroma->load());
@@ -152,6 +149,20 @@ namespace
 {
 const juce::Identifier harmonicMemoryProperty { "harmonicEngineMemory" };
 const juce::Identifier harmonicLoopProperty { "harmonicEngineLoop" }; // huit codes d'accords
+const juce::Identifier harmonyStepsProperty { "harmonyStepChords" };  // seize codes d'accords
+}
+
+void NdlrAudioProcessor::setHarmonySteps (const ndlr::sequencer::StepChords& chords)
+{
+    juce::StringArray codes;
+    for (size_t step = 0; step < chords.size(); ++step)
+    {
+        const auto code = ndlr::sequencer::isStepChord (chords[step])
+            ? chords[step] : ndlr::sequencer::emptyStep;
+        harmonySteps[step].store (code);
+        codes.add (juce::String (code));
+    }
+    parameters.state.setProperty (harmonyStepsProperty, codes.joinIntoString (" "), nullptr);
 }
 
 void NdlrAudioProcessor::storeHarmonicMemory()
@@ -207,60 +218,121 @@ void NdlrAudioProcessor::clearHarmonicMemory()
 void NdlrAudioProcessor::parameterChanged (const juce::String&, float)
 {
     if (! committingSequencerChord.load())
+    {
+        manualHarmonyStep.store (editedHarmonyStep.load());
         manualDegreeChanges.fetch_add (1);
+    }
 }
 
-bool NdlrAudioProcessor::getModulationPatternValues (
-    int slot, std::array<float, 16>& destination, int& length) const noexcept
+float NdlrAudioProcessor::getLfoShapeValue (int lfo, double cyclePhase, uint64_t cycle) const noexcept
 {
-    const auto slotIndex = static_cast<size_t> (juce::jlimit (0, 7, slot));
-    const auto& slotRefs = modSlotParameters[slotIndex];
-    if (slotRefs.on->load() < 0.5f
-        || juce::roundToInt (slotRefs.destination->load()) < 1)
-        return false;
+    const auto index = static_cast<size_t> (juce::jlimit (0, 2, lfo));
+    const auto& refs = lfoParameters[index];
+    const auto phase = static_cast<float> (cyclePhase);
+    const auto shape = juce::roundToInt (refs.shape->load());
+    switch (shape)
+    {
+        case 0: return std::sin (phase * juce::MathConstants<float>::twoPi);
+        case 1: return phase < 0.5f ? phase * 2.0f : 2.0f - phase * 2.0f;
+        case 2: return phase;
+        case 3: return 1.0f - phase;
+        case 4: return phase < 0.5f ? 1.0f : 0.0f;
+        case 5: return phase < refs.pulseWidth->load() / 100.0f ? 1.0f : 0.0f;
+        case 6: return ndlr::timing::randomValue (cycle, index);
+        default: break;
+    }
 
-    const auto source = juce::roundToInt (slotRefs.source->load());
-    if (source < 1 || source > 3)
-        return false;
-
-    const auto lfoIndex = static_cast<size_t> (source - 1);
-    const auto& lfoRefs = lfoParameters[lfoIndex];
-    const auto shape = juce::roundToInt (lfoRefs.shape->load());
-    if (shape < 7)
-        return false;
-
-    // A modulated pattern is no longer a static sequence: its amplitude
-    // changes over time. Let the scope use the live post-modulation value
-    // instead of drawing the unmodulated stepped template.
-    const auto amplitudeSource = juce::roundToInt (lfoRefs.amplitudeSource->load());
-    const auto amplitudeModulationActive = lfoRefs.amplitude->load() > 0.0f
-        && amplitudeSource >= 1 && amplitudeSource <= 7
-        && amplitudeSource != source;
-    if (amplitudeModulationActive)
-        return false;
-
-    const auto patternIndex = juce::jlimit (0, 39, shape - 7);
-    length = juce::jlimit (1, 16, juce::roundToInt (lfoRefs.length->load()));
-    const auto amount = slotRefs.amount->load() / 100.0f;
-    std::array<int, 16> values {};
+    const auto pattern = juce::jlimit (0, 39, shape - 7);
+    const auto length = juce::jlimit (1, 16, juce::roundToInt (refs.length->load()));
+    const auto readValue = [this, pattern] (int step)
+    {
+        return pattern < 20
+            ? NdlrEngine::motifPatternValue (pattern, step)
+            : juce::roundToInt (sharedPatternSteps[static_cast<size_t> (pattern - 20)]
+                                                  [static_cast<size_t> (step)]->load());
+    };
     auto maximum = 2;
     for (auto step = 0; step < length; ++step)
+        maximum = juce::jmax (maximum, readValue (step));
+    return ndlr::pattern::normalizeValue (
+        readValue (ndlr::timing::patternStepFromPhase (phase, length)), maximum);
+}
+
+std::array<NdlrAudioProcessor::LfoState, 3> NdlrAudioProcessor::getLfoStates() const noexcept
+{
+    std::array<LfoState, 3> states;
+    for (auto attempt = 0; attempt < 4; ++attempt)
     {
-        const auto value = patternIndex < 20
-            ? NdlrEngine::motifPatternValue (patternIndex, step)
-            : juce::roundToInt (
-                sharedPatternSteps[static_cast<size_t> (patternIndex - 20)]
-                                  [static_cast<size_t> (step)]->load());
-        values[static_cast<size_t> (step)] = value;
-        maximum = juce::jmax (maximum, value);
+        const auto before = lfoDisplaySequence.load();
+        for (size_t index = 0; index < states.size(); ++index)
+            states[index] = { lfoDisplayPosition[index].load(), lfoDisplayLevel[index].load(),
+                              lfoDisplaySourceLevel[index].load() };
+        if (before % 2 == 0 && before == lfoDisplaySequence.load())
+            break;
     }
-    for (auto step = 0; step < length; ++step)
+    return states;
+}
+
+double NdlrAudioProcessor::getLfoPeriodSeconds (int lfo) const noexcept
+{
+    const auto& refs = lfoParameters[static_cast<size_t> (juce::jlimit (0, 2, lfo))];
+    if (refs.sync->load() < 0.5f)
+        return 1.0 / juce::jmax (0.001, static_cast<double> (refs.rate->load()));
+    return std::pow (2.0, 6 - juce::roundToInt (refs.division->load()))
+        * 240.0 / juce::jmax (1.0, engine.getTempo());
+}
+
+float NdlrAudioProcessor::getLfoPreviewLevel (int lfo, double position, bool modulated,
+                                              const std::array<LfoState, 3>& states) const noexcept
+{
+    const auto index = static_cast<size_t> (juce::jlimit (0, 2, lfo));
+    const auto& refs = lfoParameters[index];
+    const auto rawValue = [this] (int target, double at)
     {
-        const auto raw = ndlr::pattern::normalizeValue (
-            values[static_cast<size_t> (step)], maximum);
-        destination[static_cast<size_t> (step)] = (raw * 2.0f - 1.0f) * amount;
+        at = juce::jmax (0.0, at);
+        const auto cycle = std::floor (at);
+        const auto n = static_cast<size_t> (target);
+        return ndlr::timing::probabilityGate (static_cast<uint64_t> (cycle), n,
+                   juce::roundToInt (lfoParameters[n].probability->load()))
+            ? getLfoShapeValue (target, at - cycle, static_cast<uint64_t> (cycle)) : 0.0f;
+    };
+    const auto normalise = [this] (int target, float value)
+    {
+        return juce::roundToInt (lfoParameters[static_cast<size_t> (target)].shape->load()) == 0
+            ? (value + 1.0f) * 0.5f : value;
+    };
+
+    if (! modulated)
+        return normalise (lfo, getLfoShapeValue (lfo, position - std::floor (position),
+                                                 static_cast<uint64_t> (position)));
+    auto value = rawValue (lfo, position);
+    const auto source = juce::roundToInt (refs.amplitudeSource->load());
+    const auto amount = juce::jlimit (0.0f, 1.0f, refs.amplitude->load() / 100.0f);
+    if (source < 1 || source > 7 || source == lfo + 1 || amount <= 0.0f)
+        return normalise (lfo, value);
+
+    // Une source MIDI n'a pas d'avenir connu : son niveau actuel vaut partout.
+    auto sourceLevel = states[index].sourceLevel;
+    if (source <= 3)
+    {
+        const auto sourceLfo = source - 1;
+        const auto sourceIndex = static_cast<size_t> (sourceLfo);
+        const auto synced = refs.sync->load() >= 0.5f;
+        const auto sourceSynced = lfoParameters[sourceIndex].sync->load() >= 0.5f;
+        // Comme dans le moteur, une source SYNC à l'arrêt ne module pas.
+        if (sourceSynced && ! synced && ! modulationTransportRunning.load())
+            return normalise (lfo, value);
+
+        const auto ratio = getLfoPeriodSeconds (lfo) / getLfoPeriodSeconds (sourceLfo);
+        const auto sourcePosition = synced && sourceSynced
+            ? position * ratio
+            : states[sourceIndex].position + (position - states[index].position) * ratio;
+        const auto offset = std::fmod (juce::jlimit (0.0, 100.0,
+            static_cast<double> (refs.phase->load())), 100.0) / 100.0;
+        sourceLevel = normalise (sourceLfo, rawValue (sourceLfo, sourcePosition + offset));
     }
-    return true;
+    value *= 1.0f - amount + amount * juce::jlimit (0.0f, 1.0f, sourceLevel);
+    return normalise (lfo, value);
 }
 
 juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createParameterLayout()
@@ -590,19 +662,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     // Séquenceur harmonique (onglet Harmony Seq).
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.on", 1 }, "Harmony Seq On", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.hold", 1 }, "Harmony Seq Hold", false));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.autoColour", 1 }, "Harmony Seq Auto Color", false));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.bars", 1 }, "Harmony Seq Bars", 1, 32, 1));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.steps", 1 }, "Harmony Seq Steps", 1, 16, 4));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.pulses", 1 }, "Harmony Seq Pulses", 1, 16, 4));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.rotation", 1 }, "Harmony Seq Rotation", 0, 15, 0));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.tension", 1 }, "Harmony Seq Tension", 0, 100, 30));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.variation", 1 }, "Harmony Seq Variation", 0, 100, 10));
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.phrase", 1 }, "Harmony Seq Phrase",
-        juce::StringArray { "Off", "2", "4", "8", "16" }, 3));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.seed", 1 }, "Harmony Seq Seed", 1, 999, 1));
     // Harmonic Engine 2 (portage du patch Max) : mêmes valeurs par défaut.
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.algorithm", 1 }, "Harmony Seq Algorithm",
-        juce::StringArray { "Functional", "Harmonic Engine 2" }, 0));
+        juce::StringArray { "Step Sequencer", "Harmonic Engine 2" }, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.tension", 1 }, "Harmonic Engine Tension", 0, 100, 45));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.chroma", 1 }, "Harmonic Engine Chromaticism", 0, 100, 35));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.complexity", 1 }, "Harmonic Engine Complexity", 0, 100, 55));
@@ -705,10 +772,10 @@ void NdlrAudioProcessor::cacheParameterPointers()
     harmonyColourMode = get ("harmony.colourMode");
     harmonyChromaticType = get ("harmony.chromaticType");
     harmonyEleventh = get ("harmony.eleventh");
-    harmonySequencer = { get ("harmonySeq.on"), get ("harmonySeq.hold"), get ("harmonySeq.autoColour"),
-                         get ("harmonySeq.bars"), get ("harmonySeq.steps"), get ("harmonySeq.pulses"),
-                         get ("harmonySeq.rotation"), get ("harmonySeq.tension"),
-                         get ("harmonySeq.variation"), get ("harmonySeq.phrase"), get ("harmonySeq.seed") };
+    harmonySequencer = { get ("harmonySeq.on"), get ("harmonySeq.hold"), get ("harmonySeq.bars"),
+                         get ("harmonySeq.steps"), get ("harmonySeq.pulses"),
+                         get ("harmonySeq.rotation"), get ("harmonySeq.seed") };
+    for (auto& chord : harmonySteps) chord.store (ndlr::sequencer::emptyStep);
     harmonicEngine = { get ("harmonySeq.algorithm"),
                        get ("harmonicEngine.tension"),
                        get ("harmonicEngine.chroma"),
@@ -883,9 +950,6 @@ void NdlrAudioProcessor::timerCallback()
         committingSequencerChord.store (true);
         set ("harmony.degree", static_cast<float> (output.degree + 1));
         committingSequencerChord.store (false);
-        if (output.colour >= 0
-            && juce::roundToInt (harmonyColourMode->load()) == ndlr::harmony::colourModeDiatonic)
-            set ("harmony.type", static_cast<float> (output.colour));
     }
 }
 
@@ -1308,8 +1372,6 @@ void NdlrAudioProcessor::prepareToPlay (double sampleRate, int)
     modulationLastProcessTimeMs = 0.0;
     modulationTransportRunning.store (false);
     externalMidiClockDetected.store (false);
-    for (auto& count : modulationRestartCount)
-        count.store (0);
 }
 
 void NdlrAudioProcessor::releaseResources()
@@ -1613,26 +1675,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         ? hostTransportPlaying : internalButtonPlaying;
     modulationTransportRunning.store (syncTransportPlaying);
 
-    const auto patternValueAtPhase = [this] (const LfoParameterRefs& refs,
-                                              int shape, float phase)
-    {
-        const auto pattern = juce::jlimit (0, 39, shape - 7);
-        const auto length = juce::jlimit (1, 16, juce::roundToInt (refs.length->load()));
-        const auto step = ndlr::timing::patternStepFromPhase (phase, length);
-        const auto readValue = [this, pattern] (int patternStep)
-        {
-            return pattern < 20
-                ? NdlrEngine::motifPatternValue (pattern, patternStep)
-                : juce::roundToInt (
-                    sharedPatternSteps[static_cast<size_t> (pattern - 20)]
-                                      [static_cast<size_t> (patternStep)]->load());
-        };
-        auto maximum = 2;
-        for (auto activeStep = 0; activeStep < length; ++activeStep)
-            maximum = juce::jmax (maximum, readValue (activeStep));
-        return ndlr::pattern::normalizeValue (readValue (step), maximum);
-    };
-
     // Some hosts suspend plug-in callbacks while stopped. In that case no
     // explicit stopped block reaches us, so a sufficiently long callback gap
     // followed by a playing block is also treated as a fresh Play edge.
@@ -1646,8 +1688,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         && (! modulationHostTransportWasPlaying || resumedAfterCallbackGap);
     const auto internalTransportStarted = internalButtonPlaying
         && ! modulationInternalTransportWasPlaying;
-    const auto syncTransportStarted = hasHostMusicalPosition
-        ? hostTransportStarted : internalTransportStarted;
     const auto retriggerTransportStarted = hostTransportStarted || internalTransportStarted;
     const auto bpm = juce::jlimit (20.0, 300.0,
         hostTransportPlaying && hostBpm
@@ -1676,8 +1716,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
                 modulationPhase[index] = timing.phase;
                 modulationCycle[index] = static_cast<uint64_t> (timing.cycle);
             }
-            if (syncTransportStarted)
-                modulationRestartCount[index].fetch_add (1);
         }
         else
         {
@@ -1685,7 +1723,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             {
                 modulationPhase[index] = 0.0;
                 modulationCycle[index] = 0;
-                modulationRestartCount[index].fetch_add (1);
             }
             else
             {
@@ -1700,18 +1737,8 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         }
         const auto probability = juce::roundToInt (refs.probability->load());
         const auto gate = ndlr::timing::probabilityGate (modulationCycle[index], index, probability);
-        const auto phase = static_cast<float> (modulationPhase[index]);
-        const auto shape = juce::roundToInt (refs.shape->load());
-        lfoIsBipolar[index] = shape == 0;
-        const auto pw = refs.pulseWidth->load() / 100.0f;
-        float v=0.0f;
-        if(shape==0) v=std::sin(phase*juce::MathConstants<float>::twoPi);
-        else if(shape==1) v=phase<0.5f?phase*2.0f:2.0f-phase*2.0f;
-        else if(shape==2) v=phase; else if(shape==3) v=1.0f-phase;
-        else if(shape==4) v=phase<0.5f?1.0f:0.0f; else if(shape==5) v=phase<pw?1.0f:0.0f;
-        else if(shape==6) v=ndlr::timing::randomValue (modulationCycle[index], index);
-        else
-            v = patternValueAtPhase (refs, shape, phase);
+        lfoIsBipolar[index] = juce::roundToInt (refs.shape->load()) == 0;
+        const auto v = getLfoShapeValue (i, modulationPhase[index], modulationCycle[index]);
         lfoValues[static_cast<size_t>(i)]=gate?v:0.0f;
     }
 
@@ -1719,6 +1746,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     // unmodulated outputs of the other LFOs, so cross-modulation is stable and
     // deterministic even when two LFOs point at one another.
     const auto unmodulatedLfoValues = lfoValues;
+    std::array<float, 3> amplitudeSourceLevels { 1.0f, 1.0f, 1.0f };
     const auto shiftedModulationSourceValue = [&] (size_t sourceIndex,
                                                     float phasePercent)
     {
@@ -1736,19 +1764,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         if (! ndlr::timing::probabilityGate (shiftedCycle, sourceIndex, probability))
             return 0.0f;
 
-        const auto phase = static_cast<float> (shiftedTiming.phase);
-        const auto shape = juce::roundToInt (sourceRefs.shape->load());
-        const auto pulseWidth = sourceRefs.pulseWidth->load() / 100.0f;
-        if (shape == 0) return std::sin (phase * juce::MathConstants<float>::twoPi);
-        if (shape == 1) return phase < 0.5f ? phase * 2.0f : 2.0f - phase * 2.0f;
-        if (shape == 2) return phase;
-        if (shape == 3) return 1.0f - phase;
-        if (shape == 4) return phase < 0.5f ? 1.0f : 0.0f;
-        if (shape == 5) return phase < pulseWidth ? 1.0f : 0.0f;
-        if (shape == 6)
-            return ndlr::timing::randomValue (shiftedCycle, sourceIndex);
-
-        return patternValueAtPhase (sourceRefs, shape, phase);
+        return getLfoShapeValue (static_cast<int> (sourceIndex), shiftedTiming.phase, shiftedCycle);
     };
     for (auto i = 0; i < 3; ++i)
     {
@@ -1799,7 +1815,19 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         sourceLevel = juce::jlimit (0.0f, 1.0f, sourceLevel);
         const auto gain = 1.0f - amount + amount * sourceLevel;
         lfoValues[index] *= gain;
+        amplitudeSourceLevels[index] = sourceLevel;
     }
+    // Compteur impair pendant l'écriture : l'éditeur relit des positions cohérentes.
+    lfoDisplaySequence.fetch_add (1);
+    for (size_t index = 0; index < lfoValues.size(); ++index)
+    {
+        lfoDisplayPosition[index].store (static_cast<double> (modulationCycle[index])
+                                         + modulationPhase[index]);
+        lfoDisplayLevel[index].store (lfoIsBipolar[index] ? (lfoValues[index] + 1.0f) * 0.5f
+                                                          : lfoValues[index]);
+        lfoDisplaySourceLevel[index].store (amplitudeSourceLevels[index]);
+    }
+    lfoDisplaySequence.fetch_add (1);
     modulationHostTransportWasPlaying = hostTransportPlaying;
     modulationInternalTransportWasPlaying = internalButtonPlaying;
     auto calculate=[](int base,int lo,int hi,float raw,int amount,int low,int high,bool bipolar)
@@ -1826,7 +1854,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         settings.rhythmVelocity = memory.velocity;
         settings.rhythmRatchet = memory.ratchet;
     };
-    for (auto& value : modulationVisualization) value.store (0.0f);
     for (auto& active : modulationDestinationActive) active.store (false);
     for(auto s=1;s<=8;++s)
     {
@@ -1888,10 +1915,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         const auto savedLow=juce::roundToInt(refs.low->load());
         const auto savedHigh=juce::roundToInt(refs.high->load());
         const auto low=juce::jmin(savedLow,savedHigh), high=juce::jmax(savedLow,savedHigh);
-        modulationVisualization[slotIndex].store (
-            juce::jlimit (-1.0f, 1.0f, (bipolar ? raw : raw * 2.0f - 1.0f)
-                                      * static_cast<float> (amt) / 100.0f));
-
         // MIDI CC est une destination externe : la valeur modulée est envoyée
         // directement dans le buffer MIDI, uniquement lorsqu'elle change.
         if (dst == ndlr::modulation::midiCc)
@@ -2127,6 +2150,14 @@ void NdlrAudioProcessor::setStateInformation (const void* data, int size)
                 for (auto i = 0; complete && i < codes.size(); ++i)
                     loop[static_cast<size_t> (i)] = codes[i].getIntValue();
                 engine.restoreHarmonicLoop (complete ? &loop : nullptr);
+            }
+            {
+                const auto codes = juce::StringArray::fromTokens (
+                    restoredState[harmonyStepsProperty].toString(), " ", {});
+                auto chords = ndlr::sequencer::emptySteps();
+                for (size_t step = 0; codes.size() == ndlr::sequencer::maxSteps && step < chords.size(); ++step)
+                    chords[step] = codes[static_cast<int> (step)].getIntValue();
+                setHarmonySteps (chords);
             }
             pendingMidiKey.store (-1);
             pendingMidiDegree.store (-1);
