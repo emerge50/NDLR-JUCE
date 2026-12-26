@@ -477,8 +477,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
         "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
         "M2 Division", "M2 Velocity", "M2 Active Pattern Gate", "M2 Accent", "M2 Rhythm",
-        "Perlin Zoom", "Perlin Spacing", "Perlin Roughness", "Perlin Persistence",
-        "Perlin Seed", "Perlin Resolution", "Perlin Brightness",
+        "Perlin Zoom", "Perlin Roughness", "Perlin Seed", "Perlin Brightness",
+        "Perlin Spacing", "Perlin Persistence", "Perlin Resolution", "Perlin X", "Perlin Y",
         "MIDI CC"
     };
     const juce::StringArray slotHeaders { "SLOT","SOURCE","DESTINATION","AMOUNT","RANGE %","" };
@@ -3264,7 +3264,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     const auto perlinUsesM1 = perlinIsOn && rawInt ("perlin.m1") != 0;
     const auto perlinUsesM2 = perlinIsOn && rawInt ("perlin.m2") != 0;
     perlinDisplay.setParameters (juce::roundToInt (perlinControls[4].getValue()),
-                                 rawInt ("perlin.x"), rawInt ("perlin.y"),
+                                 modValue (ndlr::modulation::perlinX, rawInt ("perlin.x")),
+                                 modValue (ndlr::modulation::perlinY, rawInt ("perlin.y")),
                                  juce::roundToInt (perlinControls[0].getValue()),
                                  juce::roundToInt (perlinControls[1].getValue()),
                                  juce::roundToInt (perlinControls[2].getValue()),

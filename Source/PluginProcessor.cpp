@@ -12,7 +12,7 @@ constexpr auto parameterNodeType = "PARAM";
 constexpr auto parameterIdProperty = "id";
 constexpr auto parameterValueProperty = "value";
 constexpr auto modDestinationOrderProperty = "modDestinationOrderVersion";
-constexpr auto currentModDestinationOrderVersion = 2;
+constexpr auto currentModDestinationOrderVersion = 3;
 constexpr auto lfoRateUnitProperty = "lfoRateUnitVersion";
 constexpr auto currentLfoRateUnitVersion = 1;
 constexpr auto padInversionModeProperty = "padInversionModeVersion";
@@ -660,8 +660,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
         "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
         "M2 Division", "M2 Velocity", "M2 Active Pattern Gate", "M2 Accent", "M2 Rhythm",
-        "Perlin Zoom", "Perlin Spacing", "Perlin Roughness", "Perlin Persistence",
-        "Perlin Seed", "Perlin Resolution", "Perlin Brightness",
+        "Perlin Zoom", "Perlin Roughness", "Perlin Seed", "Perlin Brightness",
+        "Perlin Spacing", "Perlin Persistence", "Perlin Resolution", "Perlin X", "Perlin Y",
         "MIDI CC"
     };
     for (auto slot = 1; slot <= 8; ++slot)
@@ -1210,13 +1210,28 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
             ndlr::modulation::perlinSeed, ndlr::modulation::perlinResolution,
             ndlr::modulation::perlinBrightness, ndlr::modulation::midiCc
         };
+        // Version 2 : seules les destinations Perlin et MIDI CC ont bougé.
+        static constexpr std::array<int, 8> version2TailToCurrent {
+            ndlr::modulation::perlinZoom, ndlr::modulation::perlinSpacing,
+            ndlr::modulation::perlinRoughness, ndlr::modulation::perlinPersistence,
+            ndlr::modulation::perlinSeed, ndlr::modulation::perlinResolution,
+            ndlr::modulation::perlinBrightness, ndlr::modulation::midiCc
+        };
+        const auto fromVersion2 = [] (int saved)
+        {
+            constexpr auto firstMoved = static_cast<int> (ndlr::modulation::perlinZoom);
+            return saved < firstMoved ? juce::jmax (0, saved)
+                : version2TailToCurrent[static_cast<size_t> (juce::jmin (7, saved - firstMoved))];
+        };
         for (auto slot = 1; slot <= 8; ++slot)
         {
             const auto parameter = "mod.slot" + juce::String (slot) + ".destination";
             const auto saved = juce::roundToInt (readStateParameter (state, parameter, 0.0f));
             const auto current = savedDestinationOrderVersion < 1
                 ? legacyToCurrent[static_cast<size_t> (juce::jlimit (0, 35, saved))]
-                : version1ToCurrent[static_cast<size_t> (juce::jlimit (0, 43, saved))];
+                : savedDestinationOrderVersion < 2
+                    ? version1ToCurrent[static_cast<size_t> (juce::jlimit (0, 43, saved))]
+                    : fromVersion2 (saved);
             writeStateParameter (state, parameter, static_cast<float> (current));
         }
         state.setProperty (modDestinationOrderProperty,
@@ -1501,6 +1516,8 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     auto motif1Settings = readMotifSettings (motifParameters[0]);
     auto motif2Settings = readMotifSettings (motifParameters[1]);
     const auto perlinEnabled = perlinOn->load() >= 0.5f;
+    auto perlinXValue = juce::roundToInt (perlinX->load());
+    auto perlinYValue = juce::roundToInt (perlinY->load());
     auto perlinZoomValue = juce::roundToInt (perlinZoom->load());
     auto perlinSpacingValue = juce::roundToInt (perlinSpacing->load());
     auto perlinRoughnessValue = juce::roundToInt (perlinRoughness->load());
@@ -1985,6 +2002,10 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
                 motif2RhythmSlot = m (motif2RhythmSlot, 1, 40);
                 applyRhythmMemory (motif2Settings, motif2RhythmSlot); break;
 
+            case ndlr::modulation::perlinX:
+                perlinXValue = m (perlinXValue, 1, 1000); break;
+            case ndlr::modulation::perlinY:
+                perlinYValue = m (perlinYValue, 1, 1000); break;
             case ndlr::modulation::perlinZoom:
                 perlinZoomValue = m (perlinZoomValue, 1, 100); break;
             case ndlr::modulation::perlinSpacing:
@@ -2019,8 +2040,8 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
 
     if (perlinEnabled)
     {
-        const auto x = perlinX->load();
-        const auto y = perlinY->load();
+        const auto x = static_cast<float> (perlinXValue);
+        const auto y = static_cast<float> (perlinYValue);
         const auto brightness = static_cast<float> (perlinBrightnessValue) / 100.0f;
         const auto roughness = 1.0f + static_cast<float> (perlinRoughnessValue) * 0.035f;
         const auto persistence = 0.2f + static_cast<float> (perlinPersistenceValue) * 0.0055f;

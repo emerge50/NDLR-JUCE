@@ -299,7 +299,7 @@ Huit lignes relient une source à une destination.
 | Pad | On, Register, Inversion, Voicing, Strum (durée entre les notes), Velocity |
 | Bass | On, Position, Type, Pattern Length, Velocity |
 | M1 et M2 | On, Register, Pattern, Active Pattern Pitch, Length, Variation, Division, Velocity, Active Pattern Gate, Accent, Rhythm |
-| Perlin | Zoom, Spacing, Roughness, Persistence, Seed, Resolution, Brightness |
+| Perlin | Zoom, Roughness, Seed, Brightness, Spacing, Persistence, Resolution, X et Y (position dans l'image) |
 | Externe | MIDI CC, envoyé sur la sortie MIDI |
 
 `Active Pattern Pitch` pousse les notes du pattern vers le grave ou l'aigu, et
