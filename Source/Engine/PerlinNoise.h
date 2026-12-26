@@ -39,11 +39,16 @@ public:
             ((juce::jlimit (-1.0f, 1.0f, total / amplitudeSum * roughness)) + 1.0f) * 0.5f);
     }
 
+    // Taille d'une cellule de l'image, et distance entre les courbes de Motif 1 et
+    // Motif 2, dans l'espace de bruit. PerlinDisplay utilise les mêmes valeurs.
+    [[nodiscard]] static float cellSize (float zoom) noexcept { return 0.03f + zoom * 0.0045f; }
+    [[nodiscard]] static float motif2Offset (float spacing) noexcept { return spacing * 0.025f; }
+
     int patternValue (int step, int length, int motif, int maximum,
                       float x, float y, float zoom, float resolution, float spacing,
                       float roughness, float persistence, float brightness) const
     {
-        const auto scale = 0.03f + zoom * 0.0045f;
+        const auto scale = cellSize (zoom);
         // La grille Perlin reste ancrée sur les 16 pas du pattern. Pattlen ne
         // doit pas étirer/rééchantillonner la courbe : une réduction conserve
         // le préfixe gauche et retire uniquement les valeurs situées à droite.
@@ -51,7 +56,7 @@ public:
         // RES fixe la largeur de bruit parcourue par les 16 pas : c'est aussi
         // celle que dessine PerlinDisplay (une cellule par unité de RES).
         const auto stepSpacing = scale * (resolution / patternCapacity);
-        const auto rowOffset = motif == 0 ? 0.0f : spacing * 0.025f;
+        const auto rowOffset = motif == 0 ? 0.0f : motif2Offset (spacing);
         const auto value = sample (x * 0.005f + static_cast<float> (step) * stepSpacing,
                                    y * 0.005f + rowOffset, persistence, roughness) * brightness;
         juce::ignoreUnused (length);

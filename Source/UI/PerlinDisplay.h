@@ -56,12 +56,14 @@ public:
         const auto rows = juce::jmax (5, juce::roundToInt (
             field.getHeight() / juce::jmax (0.01f, cellWidth)));
         const auto cellHeight = field.getHeight() / static_cast<float> (rows);
-        const auto scale = 0.03f + zoom * 0.0045f;
+        const auto scale = ndlr::PerlinNoise::cellSize (zoom);
+        // La rangée centrale est celle que lit Motif 1.
+        const auto motif1Row = rows / 2;
         for (auto row = 0; row < rows; ++row)
             for (auto column = 0; column < columns; ++column)
             {
                 const auto value = brightness * noise.sample (x * 0.005f + static_cast<float> (column) * scale,
-                                                 y * 0.005f + static_cast<float> (row) * scale,
+                                                 y * 0.005f + static_cast<float> (row - motif1Row) * scale,
                                                  0.2f + persistence * 0.0055f,
                                                  1.0f + roughness * 0.035f);
                 g.setColour (juce::Colour::fromFloatRGBA (value, value, value, 1.0f));
@@ -70,12 +72,21 @@ public:
                     field.getY() + static_cast<float> (row) * cellHeight,
                     cellWidth + 0.5f, cellHeight + 0.5f });
             }
-        const auto m1Y = juce::roundToInt (field.getCentreY());
-        const auto m2Y = juce::roundToInt (juce::jlimit (field.getY(), field.getBottom(),
-            static_cast<float> (m1Y) + spacing * 0.01f * field.getHeight() * 0.4f));
-        g.setColour (cyan); g.drawHorizontalLine (m1Y, field.getX(), field.getRight());
-        g.setColour (orange); g.drawHorizontalLine (m2Y, field.getX(), field.getRight());
-
+        const auto m1Y = field.getY() + (static_cast<float> (motif1Row) + 0.5f) * cellHeight;
+        const auto m2Y = m1Y + ndlr::PerlinNoise::motif2Offset (spacing) / scale * cellHeight;
+        g.setColour (cyan);
+        g.drawHorizontalLine (juce::roundToInt (m1Y), field.getX(), field.getRight());
+        g.setColour (orange);
+        if (m2Y <= field.getBottom() - 1.0f)
+            g.drawHorizontalLine (juce::roundToInt (m2Y), field.getX(), field.getRight());
+        else
+        {
+            // Motif 2 lit plus bas que la zone affichée : pointillés au bord.
+            const std::array<float, 2> dashes { 6.0f, 5.0f };
+            const auto edge = field.getBottom() - 1.0f;
+            g.drawDashedLine ({ field.getX(), edge, field.getRight(), edge },
+                              dashes.data(), static_cast<int> (dashes.size()), 1.5f);
+        }
     }
 
 private:

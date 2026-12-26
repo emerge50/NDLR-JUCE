@@ -333,7 +333,9 @@ Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 
 Remplace les notes des patterns par des courbes tirées d'une image de bruit, plus
 continues qu'un tirage au hasard. Glisser dans l'image pour s'y déplacer : la
-ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
+ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2. Orange
+et en pointillés au bord inférieur, elle indique que Motif 2 lit plus bas que la
+zone affichée : baisser `SPC`, ou monter `ZOOM` ou `RES`, pour la faire revenir.
 
 | Commande | Rôle |
 |---|---|
