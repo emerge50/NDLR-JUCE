@@ -8,7 +8,7 @@
 #include <cstdint>
 
 // Séquenceur harmonique : un rythme euclidien commun à deux modes.
-//  - Step Sequencer : chaque pas contient un accord choisi par l'utilisateur.
+//  - Chords Sequencer : chaque pas contient un accord choisi par l'utilisateur.
 //    Un pas sans impulsion ou sans accord garde l'accord précédent.
 //  - Harmonic Engine 2 : chaque impulsion demande un accord au moteur.
 namespace ndlr::sequencer
@@ -90,7 +90,7 @@ using StepChords = std::array<int, maxSteps>;
 struct Settings
 {
     bool enabled = false;
-    bool hold = false;
+    bool hold = false;          // Harmonic Engine 2 seulement
     int gridBars = 1;           // durée d'un pas du rythme, en mesures (1..32)
     int steps = 4;
     int pulses = 4;
@@ -125,7 +125,7 @@ struct Settings
     return pattern[static_cast<size_t> (stepAt (settings, boundary))] != 0;
 }
 
-// Vrai si l'accord change à cette frontière en mode Step Sequencer.
+// Vrai si l'accord change à cette frontière en mode Chords Sequencer.
 [[nodiscard]] inline bool changesChord (const Settings& settings, int64_t boundary) noexcept
 {
     return isPulse (settings, boundary)

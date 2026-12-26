@@ -715,7 +715,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             harmonySeqTabPage.addAndMakeVisible (label);
             layoutDebugOverlay.addTarget (label, "LFO Tabs / Harmony Seq / " + labelText[i] + " Label");
         }
-        // Step Sequencer : grille des pas et presse-papiers.
+        // Chords Sequencer : grille des pas et presse-papiers.
         harmonySeqTabPage.addChildComponent (harmonyStepGrid);
         layoutDebugOverlay.addTarget (harmonyStepGrid, "LFO Tabs / Harmony Seq / Step Grid");
         harmonyStepGrid.onStepClicked = [this] (int step)
@@ -732,15 +732,24 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     }
     {
         // Harmonic Engine 2 : choix de l'algorithme, évaluation et réglages.
-        harmonySeqAlgorithm.addItemList ({ "Step Sequencer", "Harmonic Engine 2" }, 1);
+        harmonySeqAlgorithm.addItemList ({ "Chords Sequencer", "Harmonic Engine 2" }, 1);
         harmonySeqTabPage.addAndMakeVisible (harmonySeqAlgorithm);
         layoutDebugOverlay.addTarget (harmonySeqAlgorithm, "LFO Tabs / Harmony Seq / Algorithm");
 
         harmonicLike.onClick = [this] { owner.rateHarmonicTransition (true); };
         harmonicDislike.onClick = [this] { owner.rateHarmonicTransition (false); };
         harmonicMemory.onClick = [this] { showHarmonicMemoryMenu(); };
-        harmonicCopy.onClick = [this] { copyHarmonicEngineChords(); };
-        for (auto* button : { &harmonicLike, &harmonicDislike, &harmonicMemory, &harmonicCopy })
+        harmonySeqView.onChordClicked = [this] (int index, bool shift)
+        {
+            // Maj+clic copie l'accord, ou le retire de la copie ; un clic simple
+            // efface tout. Sans sélection, il garde ce qui a été copié ailleurs.
+            const auto hadSelection = harmonicSelection.size() > 0;
+            if (shift) harmonicSelection.toggle (index);
+            else       harmonicSelection.clear();
+            if (hadSelection || harmonicSelection.size() > 0)
+                harmonyClipboard = harmonicSelection.codes();
+        };
+        for (auto* button : { &harmonicLike, &harmonicDislike, &harmonicMemory })
         {
             harmonySeqTabPage.addChildComponent (*button);
             colourActionButton (*button, ndlr::ui::green);
@@ -1503,6 +1512,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     // ci-dessus ne les atteint pas et leurs boutons +/- seraient différents.
     for (auto& page : lfoTabPages)
         ndlr::ui::configureIncDecSliders (page);
+    for (auto& page : generatorTabPages)
+        ndlr::ui::configureIncDecSliders (page);
+    ndlr::ui::configureIncDecSliders (perlinTabPage);
+    ndlr::ui::configureIncDecSliders (harmonySeqTabPage);
 
     // Les Attachments assurent la synchronisation bidirectionnelle entre les
     // contrôles graphiques et les paramètres sauvegardés/automatisables.
@@ -1620,6 +1633,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migratePatternEditorIntoGeneratorsIfNeeded();
     migrateLfoScopeLayoutIfNeeded();
     migrateModMatrixLayoutIfNeeded();
+    migrateIncDecButtonsIfNeeded();
     ensureGeneratorContainersAreVisible();
 
     // LENGTH occupe la même cellule que PULSE WIDTH et devient visible
@@ -2124,18 +2138,7 @@ void NdlrAudioProcessorEditor::layoutLfoPage (size_t lfo)
 
     for (auto* slider : { &modLfoRate[lfo], &modLfoProbability[lfo], &modLfoPulseWidth[lfo],
                           &modLfoLength[lfo], &modLfoPhase[lfo], &modLfoAmplitude[lfo] })
-    {
-        auto& properties = slider->getProperties();
-        properties.set (ndlr::ui::incDecValueWidthProperty, 52);
-        properties.set (ndlr::ui::incDecButtonWidthProperty, 22);
-        properties.set (ndlr::ui::incDecCornerRadiusProperty, 3.0);
-        properties.set (ndlr::ui::incDecFillAlphaProperty, 0.11);
-        properties.set (ndlr::ui::incDecOutlineAlphaProperty, 0.72);
-        properties.set (ndlr::ui::incDecGlyphScaleProperty, 0.24);
-        properties.set (ndlr::ui::incDecLineWidthProperty, 1.6);
-        slider->setTextBoxStyle (slider->getTextBoxPosition(), ! slider->isTextBoxEditable(), 52, 20);
-        slider->repaint();
-    }
+        ndlr::ui::standardiseIncDecSliders (*slider);
 }
 
 void NdlrAudioProcessorEditor::updateLfoScope (int lfo)
@@ -2237,10 +2240,10 @@ void NdlrAudioProcessorEditor::layoutLfoTabs()
         perlinControls[static_cast<size_t> (index)].setBounds (cell.reduced (1, 2));
     }
 
-    // Harmony Seq : affichage en haut, réglages en grille en dessous.
+    // Harmony Seq : réglages en haut, accords en bas.
     auto seqArea = harmonySeqTabPage.getLocalBounds().reduced (10, 8);
-    harmonySeqView.setBounds (seqArea.removeFromTop (juce::jmin (92, seqArea.getHeight() * 2 / 5)));
-    seqArea.removeFromTop (6);
+    layoutHarmonyDisplay();
+    seqArea.setTop (harmonySeqTopRowY - 2);
     auto seqToggleRow = seqArea.removeFromTop (28);
     harmonySeqOn.setBounds (seqToggleRow.removeFromLeft (56).reduced (2, 2));
     harmonySeqHold.setBounds (seqToggleRow.removeFromLeft (64).reduced (2, 2));
@@ -2258,6 +2261,14 @@ void NdlrAudioProcessorEditor::layoutLfoTabs()
     layoutHarmonyStepSequencer();
 }
 
+void NdlrAudioProcessorEditor::layoutHarmonyDisplay()
+{
+    // Accords de Harmonic Engine 2, en bas de la page.
+    constexpr auto height = 62;
+    harmonySeqView.setBounds (8, harmonySeqTabPage.getHeight() - 5 - height,
+                              harmonySeqTabPage.getWidth() - 16, height);
+}
+
 void NdlrAudioProcessorEditor::layoutHarmonicEngineTopRow()
 {
     // ON, HOLD, LOOP, LIKE, DISLIKE, MEMORY et le menu d'algorithme.
@@ -2273,12 +2284,11 @@ void NdlrAudioProcessorEditor::layoutHarmonicEngineTopRow()
     row.removeFromLeft (4);
     harmonySeqAlgorithm.setBounds (row.removeFromRight (128));
     row.removeFromRight (2);
-    // Largeurs selon la longueur des textes : LIKE et COPY sont les plus courts.
+    // Largeurs selon la longueur des textes : LIKE est le plus court.
     const auto available = row.getWidth();
-    harmonicLike.setBounds (row.removeFromLeft (available * 20 / 100).reduced (1, 0));
-    harmonicDislike.setBounds (row.removeFromLeft (available * 28 / 100).reduced (1, 0));
-    harmonicMemory.setBounds (row.removeFromLeft (available * 30 / 100).reduced (1, 0));
-    harmonicCopy.setBounds (row.reduced (1, 0));
+    harmonicLike.setBounds (row.removeFromLeft (available * 26 / 100).reduced (1, 0));
+    harmonicDislike.setBounds (row.removeFromLeft (available * 34 / 100).reduced (1, 0));
+    harmonicMemory.setBounds (row.reduced (1, 0));
 }
 
 void NdlrAudioProcessorEditor::layoutHarmonicEngineGrid()
@@ -2293,7 +2303,7 @@ void NdlrAudioProcessorEditor::layoutHarmonicEngineGrid()
     const auto width = juce::jmax (harmonySeqControls[3].getRight(),
                                    harmonySeqView.getRight() - 2) - left;
     const auto firstRow = harmonySeqControls[0].getBottom();
-    const auto rowHeight = juce::jlimit (30, 40, (harmonySeqTabPage.getHeight() - 4 - firstRow) / 2);
+    const auto rowHeight = juce::jlimit (30, 40, (harmonySeqView.getY() - 4 - firstRow) / 2);
     for (auto cell = 0; cell < static_cast<int> (order.size()); ++cell)
     {
         const auto n = static_cast<size_t> (order[static_cast<size_t> (cell)]);
@@ -2301,22 +2311,21 @@ void NdlrAudioProcessorEditor::layoutHarmonicEngineGrid()
         const auto right = left + (cell % columns + 1) * (width + gap) / columns - gap;
         const auto y = firstRow + (cell / columns) * rowHeight;
         harmonicLabels[n].setBounds (x, y, right - x, labelHeight);
-        harmonicControls[n].getProperties().set (ndlr::ui::incDecButtonWidthProperty, 20);
-        harmonicControls[n].setBounds (x, y + labelHeight, right - x,
-                                       juce::jmin (22, rowHeight - labelHeight - 2));
-        harmonicControls[n].resized();
+        harmonicControls[n].setBounds (x, y + labelHeight, right - x, ndlr::ui::incDecButtonSize);
+        ndlr::ui::standardiseIncDecSliders (harmonicControls[n]);
     }
 }
 
 void NdlrAudioProcessorEditor::layoutHarmonyStepSequencer()
 {
-    // COPY, PASTE et CLEAR entre HOLD et le menu ; les pas sous DIV .. ROT.
-    auto row = harmonySeqHold.getBounds().withLeft (harmonySeqHold.getRight() + 4)
+    // COPY, PASTE et CLEAR entre ON et le menu (HOLD n'existe que pour
+    // Harmonic Engine 2) ; les pas sous DIV .. ROT.
+    auto row = harmonySeqHold.getBounds()
                    .withRight (harmonySeqAlgorithm.getX() - 2);
     const auto width = row.getWidth() / 3;
     for (auto* button : { &harmonyStepCopy, &harmonyStepPaste, &harmonyStepClear })
         button->setBounds (row.removeFromLeft (width).reduced (2, 0));
-    const auto top = harmonySeqControls[0].getBottom() + 5;
+    const auto top = harmonySeqControls[0].getBottom() + 8;
     harmonyStepGrid.setBounds (harmonySeqView.getX(), top, harmonySeqView.getWidth(),
                                juce::jmax (40, harmonySeqTabPage.getHeight() - 5 - top));
 }
@@ -2436,25 +2445,28 @@ void NdlrAudioProcessorEditor::copyHarmonySteps()
         harmonyClipboard = std::move (copied);
 }
 
-void NdlrAudioProcessorEditor::copyHarmonicEngineChords()
+void NdlrAudioProcessorEditor::updateHarmonicSelection()
 {
-    // Les accords affichés : la boucle verrouillée, ou l'accord en cours et les suivants.
     const auto& engine = owner.getEngine();
-    const auto loopLength = owner.getHarmonySequencerSettings().harmonicLoop;
-    std::vector<int> copied;
-    if (engine.getHarmonicLoopPosition() >= 0)
+    const auto settings = owner.getHarmonySequencerSettings();
+    const auto locked = engine.getHarmonicLoopPosition() >= 0;
+    std::vector<int> codes;
+    if (settings.enabled && settings.useHarmonicEngine)
     {
-        const auto loop = engine.getHarmonicLoop();
-        copied.assign (loop.begin(), loop.begin() + juce::jlimit (0, static_cast<int> (loop.size()), loopLength));
+        if (locked)
+        {
+            const auto loop = engine.getHarmonicLoop();
+            codes.assign (loop.begin(), loop.begin() + juce::jlimit (
+                0, static_cast<int> (loop.size()), settings.harmonicLoop));
+        }
+        else if (const auto current = engine.getSequencerEngineChord(); ndlr::harmonic::isValidChord (current))
+        {
+            codes.push_back (current);
+            for (auto i = 0; i < ndlr::sequencer::previewLength - 1; ++i)
+                codes.push_back (engine.getSequencerPreview (i));
+        }
     }
-    else if (const auto current = engine.getSequencerEngineChord(); ndlr::harmonic::isValidChord (current))
-    {
-        copied.push_back (current);
-        for (auto i = 0; i < ndlr::sequencer::previewLength - 1; ++i)
-            copied.push_back (engine.getSequencerPreview (i));
-    }
-    if (! copied.empty())
-        harmonyClipboard = std::move (copied);
+    harmonicSelection.update (std::move (codes), locked ? 0 : engine.getSequencerOutput().counter, locked);
 }
 
 void NdlrAudioProcessorEditor::pasteHarmonySteps()
@@ -2931,13 +2943,59 @@ void NdlrAudioProcessorEditor::migrateHarmonicEngineLayoutIfNeeded()
 
 void NdlrAudioProcessorEditor::migrateHarmonyStepLayoutIfNeeded()
 {
-    // Place une fois la grille des pas, ses boutons et COPY de Harmonic Engine 2.
+    // Place une fois la grille des pas, ses boutons et les réglages communs.
     constexpr auto migrationProperty = "harmonyStepLayoutVersion";
+    auto& state = owner.getParameters().state;
+    const auto version = static_cast<int> (state.getProperty (migrationProperty, 0));
+    if (version >= 4)
+        return;
+
+    if (version < 3)
+    {
+        // Version 3 : les réglages communs montent, les accords passent en bas.
+        const auto offset = harmonySeqTopRowY - harmonySeqOn.getY();
+        const auto move = [offset] (juce::Component& component)
+        { component.setTopLeftPosition (component.getX(), component.getY() + offset); };
+        move (harmonySeqOn);
+        for (auto& control : harmonySeqControls) move (control);
+        for (auto& label : harmonySeqLabels) move (label);
+        layoutHarmonyDisplay();
+    }
+    // Version 4 : LIKE, DISLIKE et MEMORY occupent toute la rangée.
+    layoutHarmonicEngineTopRow();
+    if (version < 3)
+    {
+        layoutHarmonicEngineGrid();
+        layoutHarmonyStepSequencer();
+    }
+    state.setProperty (migrationProperty, 4, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
+void NdlrAudioProcessorEditor::migrateIncDecButtonsIfNeeded()
+{
+    // Donne une fois la même taille à tous les boutons +/- de l'app.
+    constexpr auto migrationProperty = "incDecButtonsVersion";
     auto& state = owner.getParameters().state;
     if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
         return;
 
-    layoutHarmonicEngineTopRow();
+    // Le tempo s'élargit pour garder « 120.0 BPM » lisible.
+    if (const auto extra = 108 - transportTempo.getWidth(); extra > 0)
+    {
+        for (auto* component : std::array<juce::Component*, 2> { &transportClockSource, &transportClockOut })
+            if (component->getX() >= transportTempo.getRight())
+                component->setTopLeftPosition (component->getX() + extra, component->getY());
+        transportTempo.setSize (108, transportTempo.getHeight());
+    }
+    ndlr::ui::standardiseIncDecSliders (*this);
+    // Les pages d'onglets cachées n'ont pas de parent.
+    for (auto& page : lfoTabPages) ndlr::ui::standardiseIncDecSliders (page);
+    for (auto& page : generatorTabPages) ndlr::ui::standardiseIncDecSliders (page);
+    ndlr::ui::standardiseIncDecSliders (perlinTabPage);
+    ndlr::ui::standardiseIncDecSliders (harmonySeqTabPage);
+    // DIV .. ROT ont changé de hauteur : ce qui est dessous suit.
+    layoutHarmonicEngineGrid();
     layoutHarmonyStepSequencer();
     state.setProperty (migrationProperty, 1, nullptr);
     layoutDebugOverlay.saveLayout (state);
@@ -3142,6 +3200,7 @@ void NdlrAudioProcessorEditor::layoutModMatrix()
         ccNumber.setBounds (240, y, 52, controlHeight);
         ccChannel.setBounds (296, y, 48, controlHeight);
         amount.setBounds (352, y, 80, controlHeight);
+        ndlr::ui::standardiseIncDecSliders (amount);
         range.setBounds (440, y, juce::jmax (96, right - 440), rangeHeight);
     };
     place (headerY, modSlotLabels[0], modSlotLabels[1], modSlotLabels[2],
@@ -3690,18 +3749,25 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
                 addTo (chords, loop[static_cast<size_t> (i)]);
             currentChord = position;
         }
+        updateHarmonicSelection();
+        std::array<bool, 16> selectedChords {};
+        for (auto i = 0; i < juce::jmin (16, chords.size()); ++i)
+            selectedChords[static_cast<size_t> (i)] = harmonicSelection.contains (i);
         harmonySeqView.setState (steps, pulses, owner.getEngine().getSequencerStep(), chords,
-                                 sequencerSettings.enabled, currentChord);
+                                 sequencerSettings.enabled, currentChord, selectedChords);
 
         // Chaque mode montre ses propres réglages.
         const auto useHarmonicEngine = sequencerSettings.useHarmonicEngine;
+        harmonySeqView.setVisible (useHarmonicEngine);
         harmonyStepGrid.setVisible (! useHarmonicEngine);
         for (auto* button : { &harmonyStepCopy, &harmonyStepPaste, &harmonyStepClear })
             button->setVisible (! useHarmonicEngine);
         harmonyStepPaste.setEnabled (! harmonyClipboard.empty());
-        for (auto* button : { &harmonicLike, &harmonicDislike, &harmonicMemory, &harmonicCopy })
+        harmonyStepPaste.setButtonText (harmonyClipboard.empty()
+            ? juce::String ("PASTE") : "PASTE " + juce::String (static_cast<int> (harmonyClipboard.size())));
+        for (auto* button : { &harmonicLike, &harmonicDislike, &harmonicMemory })
             button->setVisible (useHarmonicEngine);
-        harmonicCopy.setEnabled (engineIsPlaying);
+        harmonySeqHold.setVisible (useHarmonicEngine);
         for (auto& control : harmonicControls) control.setVisible (useHarmonicEngine);
         for (auto& label : harmonicLabels) label.setVisible (useHarmonicEngine);
         const auto canRate = owner.getEngine().canRateHarmonicTransition()

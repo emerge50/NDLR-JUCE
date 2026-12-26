@@ -358,14 +358,14 @@ ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
 L'onglet **Harmony Seq** fait évoluer les accords pendant la lecture. Le menu à
 droite choisit le mode :
 
-- **Step Sequencer** (par défaut) : joue les accords que vous placez sur les pas.
+- **Chords Sequencer** (par défaut) : joue les accords que vous placez sur les pas.
 - **Harmonic Engine 2** : choisit des accords complets, avec emprunts,
   dominantes secondaires et substitutions tritoniques, et apprend de vos
   préférences. C'est un portage du patch Max for v8 du même nom.
 
-`ON` active le séquenceur et `HOLD` fige l'accord en cours.
-L'affichage du haut montre l'accord en cours et les suivants. Un degré joué à la
-main (roue ou MIDI) sonne jusqu'au prochain changement d'accord ; Harmonic Engine 2
+`ON` active le séquenceur. Avec Harmonic Engine 2, `HOLD` fige l'accord en cours.
+Les accords s'affichent en bas : les pas pour Chords Sequencer, l'accord en cours et
+les suivants pour Harmonic Engine 2. Un degré joué à la main (roue ou MIDI) sonne jusqu'au prochain changement d'accord ; Harmonic Engine 2
 en fait son nouveau point de départ.
 
 ### Quand l'accord change
@@ -380,8 +380,9 @@ Ces réglages sont communs aux deux modes.
 | `ROT` | Décale ces changements dans le cycle | 0 à 15 |
 
 Les `PULSES` sont réparties le plus régulièrement possible sur les `STEPS`
-(rythme euclidien). Dans l'affichage, un point plein change l'accord, un point
-vide le garde et le point blanc est le pas actuel. Un cycle dure
+(rythme euclidien). Un point plein change l'accord, un point vide le
+garde. Le pas actuel est en vert dans Chords Sequencer, son point est blanc dans
+Harmonic Engine 2. Un cycle dure
 `DIV` × `STEPS` mesures.
 
 | `DIV` | `STEPS` | `PULSES` | Résultat |
@@ -394,7 +395,7 @@ vide le garde et le point blanc est le pas actuel. Un cycle dure
 Si `PULSES` est égal ou supérieur à `STEPS`, l'accord change à chaque pas et
 `ROT` n'a aucun effet.
 
-### Remplir les pas (Step Sequencer)
+### Remplir les pas (Chords Sequencer)
 
 1. Cliquer sur un pas : son contour devient orange.
 2. Choisir un degré sur la roue. Le pas prend ce degré, avec `MODE`, `COLORS` et
@@ -416,9 +417,11 @@ Sans pas sélectionné, la tonalité et `SCALES` s'appliquent à tous les pas qu
 pas les leurs. Un pas réglé de nouveau sur la tonalité et la gamme générales
 recommence à les suivre.
 
-**Depuis Harmonic Engine 2** : appuyer sur `COPY` dans ce mode, repasser sur
-`Step Sequencer`, puis `PASTE`. Sont copiés les accords verrouillés par `LOOP`,
-sinon l'accord en cours et les sept suivants. Si tous les pas jouent, la séquence
+**Depuis Harmonic Engine 2** : Maj+clic sur un accord du cadre du bas le copie (contour
+orange), puis repasser sur `Chords Sequencer` et appuyer sur `PASTE`, qui affiche le
+nombre d'accords copiés. Un second Maj+clic retire un accord, un clic simple efface
+tout. Un accord choisi puis joué reste copié, et les accords sont collés dans l'ordre
+de la progression. Si tous les pas jouent, la séquence
 s'allonge pour les contenir ; sinon les accords vont sur les pas joués.
 
 ### Quel accord est joué (Harmonic Engine 2)

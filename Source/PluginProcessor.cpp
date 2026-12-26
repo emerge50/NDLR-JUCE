@@ -669,7 +669,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.seed", 1 }, "Harmony Seq Seed", 1, 999, 1));
     // Harmonic Engine 2 (portage du patch Max) : mêmes valeurs par défaut.
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.algorithm", 1 }, "Harmony Seq Algorithm",
-        juce::StringArray { "Step Sequencer", "Harmonic Engine 2" }, 0));
+        juce::StringArray { "Chords Sequencer", "Harmonic Engine 2" }, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.tension", 1 }, "Harmonic Engine Tension", 0, 100, 45));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.chroma", 1 }, "Harmonic Engine Chromaticism", 0, 100, 35));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.complexity", 1 }, "Harmonic Engine Complexity", 0, 100, 55));

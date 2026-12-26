@@ -12,10 +12,11 @@ class HarmonySequencerView final : public juce::Component
 public:
     void setState (int newSteps, const std::array<bool, 16>& newPulses, int newCurrentStep,
                    const juce::StringArray& newChords, bool newActive,
-                   int newCurrentChord = 0)
+                   int newCurrentChord, const std::array<bool, 16>& newSelected)
     {
         if (newSteps == steps && newPulses == pulses && newCurrentStep == currentStep
-            && newChords == chords && newActive == active && newCurrentChord == currentChord)
+            && newChords == chords && newActive == active && newCurrentChord == currentChord
+            && newSelected == selected)
             return;
         steps = juce::jlimit (1, 16, newSteps);
         pulses = newPulses;
@@ -23,7 +24,20 @@ public:
         chords = newChords;
         active = newActive;
         currentChord = newCurrentChord;
+        selected = newSelected;
         repaint();
+    }
+
+    // Clic sur un accord ; -1 : à côté.
+    std::function<void (int index, bool shift)> onChordClicked;
+
+    void mouseDown (const juce::MouseEvent& event) override
+    {
+        auto clicked = -1;
+        for (auto i = 0; i < chords.size(); ++i)
+            if (chordBounds (i).contains (event.position))
+                clicked = i;
+        if (onChordClicked) onChordClicked (clicked, event.mods.isShiftDown());
     }
 
     void paint (juce::Graphics& g) override
@@ -50,25 +64,21 @@ public:
             else
                 g.drawEllipse (dot.reduced (diameter * 0.25f), 1.2f);
         }
-        area.removeFromTop (5.0f);
 
         // Accords : l'accord courant, puis les suivants.
         if (chords.isEmpty())
             return;
         const auto count = chords.size();
-        const auto gap = 4.0f;
-        const auto boxWidth = (area.getWidth() - gap * static_cast<float> (count - 1))
-                            / static_cast<float> (count);
         for (auto i = 0; i < count; ++i)
         {
-            const auto box = juce::Rectangle<float> (area.getX() + static_cast<float> (i) * (boxWidth + gap),
-                                                     area.getY(), boxWidth, area.getHeight());
+            const auto box = chordBounds (i);
             const auto isNow = i == currentChord;
+            const auto isSelected = i < 16 && selected[static_cast<size_t> (i)];
             g.setColour (isNow ? green.withAlpha (active ? 0.28f : 0.12f) : panel.brighter (0.08f));
             g.fillRoundedRectangle (box, 3.0f);
-            g.setColour (isNow ? green : panelEdge);
-            g.drawRoundedRectangle (box, 3.0f, 1.0f);
-            g.setColour (isNow ? text : muted);
+            g.setColour (isSelected ? orange : isNow ? green : panelEdge);
+            g.drawRoundedRectangle (box, 3.0f, isSelected ? 2.0f : 1.0f);
+            g.setColour (isNow || isSelected ? text : muted);
             auto content = box.reduced (3.0f, 2.0f);
             const auto degree = chords[i].fromFirstOccurrenceOf ("\n", false, false);
             if (degree.isNotEmpty())
@@ -83,6 +93,17 @@ public:
     }
 
 private:
+    [[nodiscard]] juce::Rectangle<float> chordBounds (int index) const
+    {
+        auto area = getLocalBounds().toFloat().reduced (2.0f).reduced (6.0f, 5.0f);
+        area.removeFromTop (juce::jmin (18.0f, area.getHeight() * 0.3f) + 5.0f);
+        const auto gap = 4.0f;
+        const auto count = static_cast<float> (juce::jmax (1, chords.size()));
+        const auto width = (area.getWidth() - gap * (count - 1.0f)) / count;
+        return { area.getX() + static_cast<float> (index) * (width + gap), area.getY(), width, area.getHeight() };
+    }
+
+    std::array<bool, 16> selected {};
     int steps = 4;
     std::array<bool, 16> pulses {};
     int currentStep = -1;

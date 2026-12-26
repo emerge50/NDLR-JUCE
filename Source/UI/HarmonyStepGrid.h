@@ -5,7 +5,7 @@
 
 namespace ndlr::ui
 {
-// Pas du Step Sequencer. Un clic sélectionne un pas : la roue et le panneau
+// Pas du Chords Sequencer. Un clic sélectionne un pas : la roue et le panneau
 // Harmony y écrivent alors leur accord. Un second clic le désélectionne.
 class HarmonyStepGrid final : public juce::Component
 {
@@ -78,7 +78,7 @@ public:
                 g.setFont (juce::FontOptions { 12.0f, juce::Font::bold });
                 g.drawText (cell.degree, degree, juce::Justification::centred, false);
             }
-            drawChordName (g, cell.chord, content, 15.0f);
+            drawChordName (g, cell.chord, content, box.getHeight() > 90.0f ? 19.0f : 15.0f);
         }
     }
 
