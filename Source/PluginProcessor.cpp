@@ -97,6 +97,7 @@ NdlrAudioProcessor::NdlrAudioProcessor()
     parameters.state.setProperty (harmonyColourProperty,
                                   currentHarmonyColourVersion, nullptr);
     cacheParameterPointers();
+    parameters.addParameterListener ("harmony.degree", this);
     // Les notes MIDI de Key/Degree sont reflétées rapidement dans l'APVTS.
     // Ce timer ne fait que deux écritures éventuelles et reste hors du thread audio.
     startTimerHz (120);
@@ -105,6 +106,33 @@ NdlrAudioProcessor::NdlrAudioProcessor()
 NdlrAudioProcessor::~NdlrAudioProcessor()
 {
     stopTimer();
+    parameters.removeParameterListener ("harmony.degree", this);
+}
+
+ndlr::sequencer::Settings NdlrAudioProcessor::getHarmonySequencerSettings() const noexcept
+{
+    static constexpr std::array<int, 5> phraseLengths { 0, 2, 4, 8, 16 };
+    const auto& refs = harmonySequencer;
+    ndlr::sequencer::Settings settings;
+    settings.enabled = refs.on->load() >= 0.5f;
+    settings.hold = refs.hold->load() >= 0.5f;
+    settings.autoColour = refs.autoColour->load() >= 0.5f;
+    settings.gridBars = juce::jlimit (1, 32, juce::roundToInt (refs.bars->load()));
+    settings.steps = juce::roundToInt (refs.steps->load());
+    settings.pulses = juce::roundToInt (refs.pulses->load());
+    settings.rotation = juce::roundToInt (refs.rotation->load());
+    settings.tension = juce::roundToInt (refs.tension->load());
+    settings.variation = juce::roundToInt (refs.variation->load());
+    settings.phrase = phraseLengths[static_cast<size_t> (
+        juce::jlimit (0, 4, juce::roundToInt (refs.phrase->load())))];
+    settings.seed = juce::roundToInt (refs.seed->load());
+    return settings;
+}
+
+void NdlrAudioProcessor::parameterChanged (const juce::String&, float)
+{
+    if (! committingSequencerChord.load())
+        manualDegreeChanges.fetch_add (1);
 }
 
 bool NdlrAudioProcessor::getModulationPatternValues (
@@ -484,6 +512,19 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "perlin.seed", 1 }, "Perlin Seed", 0, 999, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "perlin.resolution", 1 }, "Perlin Resolution", 10, 80, 52));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "perlin.brightness", 1 }, "Perlin Brightness", 0, 100, 100));
+    // Séquenceur harmonique (onglet Harmony Seq).
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.on", 1 }, "Harmony Seq On", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.hold", 1 }, "Harmony Seq Hold", false));
+    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.autoColour", 1 }, "Harmony Seq Auto Color", false));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.bars", 1 }, "Harmony Seq Bars", 1, 32, 1));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.steps", 1 }, "Harmony Seq Steps", 1, 16, 4));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.pulses", 1 }, "Harmony Seq Pulses", 1, 16, 4));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.rotation", 1 }, "Harmony Seq Rotation", 0, 15, 0));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.tension", 1 }, "Harmony Seq Tension", 0, 100, 30));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.variation", 1 }, "Harmony Seq Variation", 0, 100, 10));
+    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.phrase", 1 }, "Harmony Seq Phrase",
+        juce::StringArray { "Off", "2", "4", "8", "16" }, 3));
+    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.seed", 1 }, "Harmony Seq Seed", 1, 999, 1));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "perlin.previousM1Pattern", 1 }, "Perlin Previous M1 Pattern", 0, 39, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "perlin.previousM2Pattern", 1 }, "Perlin Previous M2 Pattern", 0, 39, 0));
     juce::StringArray modShapes { "Sine", "Triangle", "Ramp", "Saw", "Square", "Pulse", "Random",
@@ -573,6 +614,10 @@ void NdlrAudioProcessor::cacheParameterPointers()
     harmonyColourMode = get ("harmony.colourMode");
     harmonyChromaticType = get ("harmony.chromaticType");
     harmonyEleventh = get ("harmony.eleventh");
+    harmonySequencer = { get ("harmonySeq.on"), get ("harmonySeq.hold"), get ("harmonySeq.autoColour"),
+                         get ("harmonySeq.bars"), get ("harmonySeq.steps"), get ("harmonySeq.pulses"),
+                         get ("harmonySeq.rotation"), get ("harmonySeq.tension"),
+                         get ("harmonySeq.variation"), get ("harmonySeq.phrase"), get ("harmonySeq.seed") };
     harmonyKeyMidiChannel = get ("harmony.keyMidiChannel");
     harmonyDegreeMidiChannel = get ("harmony.degreeMidiChannel");
 
@@ -705,6 +750,29 @@ void NdlrAudioProcessor::timerCallback()
 
     commit ("harmony.root", pendingMidiKey, 0);
     commit ("harmony.degree", pendingMidiDegree, 1);
+
+    // Accord choisi par le séquenceur harmonique : recopié dans les paramètres
+    // (roue, sauvegarde) sans compter comme un accord joué à la main.
+    const auto output = engine.getSequencerOutput();
+    if (output.counter != lastCommittedSequencerCounter && output.degree >= 0)
+    {
+        lastCommittedSequencerCounter = output.counter;
+        const auto set = [this] (const juce::String& id, float value)
+        {
+            if (auto* parameter = parameters.getParameter (id))
+            {
+                parameter->beginChangeGesture();
+                parameter->setValueNotifyingHost (parameter->convertTo0to1 (value));
+                parameter->endChangeGesture();
+            }
+        };
+        committingSequencerChord.store (true);
+        set ("harmony.degree", static_cast<float> (output.degree + 1));
+        committingSequencerChord.store (false);
+        if (output.colour >= 0
+            && juce::roundToInt (harmonyColourMode->load()) == ndlr::harmony::colourModeDiatonic)
+            set ("harmony.type", static_cast<float> (output.colour));
+    }
 }
 
 void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
@@ -1380,6 +1448,10 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         harmonySettings.degree = blockMidiDegree;
     else if (const auto midiDegree = pendingMidiDegree.load(); midiDegree >= 0)
         harmonySettings.degree = midiDegree;
+
+    // Séquenceur harmonique : reçoit le degré avant modulation.
+    engine.setHarmonySequencer (getHarmonySequencerSettings(), harmonySettings.degree,
+                                manualDegreeChanges.load());
 
     std::array<float,3> lfoValues {};
     std::array<bool,3> lfoIsBipolar {};

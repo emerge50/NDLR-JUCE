@@ -73,6 +73,7 @@ target_sources(NDLR PRIVATE
     Source/UI/LayoutDebugOverlay.h
     Source/UI/ModulationScope.h
     Source/UI/PerlinDisplay.h
+    Source/UI/HarmonySequencerView.h
     Source/Engine/NdlrEngine.cpp
     Source/Engine/NdlrEngine.h
     Source/Engine/DronePattern.h
@@ -82,6 +83,7 @@ target_sources(NDLR PRIVATE
     Source/Engine/RhythmUtilities.h
     Source/Engine/TimingUtilities.h
     Source/Engine/PerlinNoise.h
+    Source/Engine/HarmonySequencer.h
 )
 
 target_compile_definitions(NDLR PUBLIC
@@ -109,6 +111,7 @@ if(BUILD_TESTING)
         Source/Engine/MidiClockTransport.cpp
         Source/Engine/MidiClockTransport.h
         Source/Engine/HarmonyData.h
+        Source/Engine/HarmonySequencer.h
         Source/Engine/RhythmUtilities.h
         Source/Engine/TimingUtilities.h
     )

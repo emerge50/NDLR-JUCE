@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <atomic>
+#include "HarmonySequencer.h"
 
 class NdlrEngine
 {
@@ -171,6 +172,30 @@ public:
     [[nodiscard]] int getTransportBar() const noexcept { return transportBar.load(); }
     [[nodiscard]] int getTransportBeat() const noexcept { return transportBeat.load(); }
     [[nodiscard]] int getTransportSixteenth() const noexcept { return transportSixteenth.load(); }
+    // Séquenceur harmonique. inputDegree : degré courant avant modulation.
+    // manualChanges change à chaque degré choisi à la main (roue, preset) :
+    // le séquenceur repart alors de inputDegree, comme pour une note MIDI.
+    void setHarmonySequencer (const ndlr::sequencer::Settings& settings, int inputDegree,
+                              int manualChanges) noexcept
+    {
+        sequencerSettings = settings;
+        sequencerInputDegree = inputDegree;
+        sequencerManualChanges = manualChanges;
+    }
+    // Dernier accord choisi par le séquenceur (counter change à chaque accord),
+    // à recopier dans les paramètres hors du thread audio.
+    struct SequencerOutput { int counter = 0; int degree = -1; int colour = -1; };
+    [[nodiscard]] SequencerOutput getSequencerOutput() const noexcept
+    {
+        return { sequencerOutputCounter.load(), sequencerOutputDegree.load(),
+                 sequencerOutputColour.load() };
+    }
+    [[nodiscard]] int getSequencerStep() const noexcept { return sequencerStep.load(); }
+    [[nodiscard]] ndlr::sequencer::Chord getSequencerPreview (int index) const noexcept
+    {
+        const auto i = static_cast<size_t> (juce::jlimit (0, ndlr::sequencer::HarmonySequencer::previewLength - 1, index));
+        return { sequencerPreviewDegrees[i].load(), sequencerPreviewColours[i].load() };
+    }
     [[nodiscard]] int getMotif1Step() const noexcept { return motif1Runtime.patternStep.load(); }
     [[nodiscard]] int getMotif1Length() const noexcept { return motif1Runtime.patternLength.load(); }
     [[nodiscard]] int getMotif1RhythmStep() const noexcept { return motif1Runtime.rhythmStep.load(); }
@@ -253,6 +278,21 @@ private:
     void processMotif (MotifRuntimeState&, juce::MidiBuffer&, int numSamples,
                        double currentPpq, bool isPlaying,
                        const HarmonySettings&, const MotifSettings&);
+
+    void applyHarmonySequencer (HarmonySettings&, bool& retrigger, bool manualTrigger,
+                                double currentPpq, double endPpq, double quartersPerBar,
+                                bool isPlaying) noexcept;
+
+    ndlr::sequencer::HarmonySequencer sequencer;
+    ndlr::sequencer::Settings sequencerSettings;
+    int sequencerInputDegree = 0, sequencerSeed = -1;
+    int sequencerManualChanges = 0, sequencerLastManualChanges = 0;
+    bool sequencerActive = false, sequencerWasPlaying = false;
+    int64_t sequencerLastBoundary = 0;
+    std::atomic<int> sequencerOutputCounter { 0 }, sequencerOutputDegree { -1 },
+                     sequencerOutputColour { -1 }, sequencerStep { -1 };
+    std::array<std::atomic<int>, ndlr::sequencer::HarmonySequencer::previewLength>
+        sequencerPreviewDegrees {}, sequencerPreviewColours {};
 
     double sampleRate = 44100.0;
     std::atomic<double> tempo { 120.0 };

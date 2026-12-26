@@ -89,7 +89,7 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
                           const juce::AudioPlayHead::PositionInfo& position,
                           bool hasHostPosition,
                           const TransportSettings& transportSettings,
-                          const HarmonySettings& harmonySettings,
+                          const HarmonySettings& inputHarmony,
                           const MotifSettings& motif1Settings,
                           const MotifSettings& motif2Settings,
                           const DroneSettings& droneSettings,
@@ -157,8 +157,15 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     transportBar.store (juce::jmax (1, bar));
     transportBeat.store (beatIndex + 1);
     transportSixteenth.store (sixteenthIndex + 1);
-    const auto harmonyRetrigger = harmonySettings.triggerCounter != lastHarmonyTriggerCounter;
+    // Le séquenceur harmonique peut remplacer le degré et la couleur.
+    auto harmonySettings = inputHarmony;
+    const auto manualHarmonyTrigger = harmonySettings.triggerCounter != lastHarmonyTriggerCounter;
+    auto harmonyRetrigger = manualHarmonyTrigger;
     lastHarmonyTriggerCounter = harmonySettings.triggerCounter;
+    applyHarmonySequencer (harmonySettings, harmonyRetrigger, manualHarmonyTrigger, currentPpq,
+                           currentPpq + static_cast<double> (numSamples) * tempo.load()
+                               / (60.0 * sampleRate),
+                           quartersPerBar, isPlaying);
     processMotif (motif1Runtime, midi, numSamples, currentPpq, isPlaying,
                   harmonySettings, motif1Settings);
     processMotif (motif2Runtime, midi, numSamples, currentPpq, isPlaying,
@@ -736,6 +743,92 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     droneLastHarmonyScale = effectiveScale (harmonySettings);
     droneLastHarmonyDegree = harmonySettings.degree;
     droneLastHarmonyChordType = colourKey (harmonySettings);
+}
+
+void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigger,
+                                        bool manualTrigger, double currentPpq,
+                                        double endPpq, double quartersPerBar,
+                                        bool isPlaying) noexcept
+{
+    const auto& settings = sequencerSettings;
+    if (! settings.enabled)
+    {
+        sequencerActive = false;
+        sequencerStep.store (-1);
+        sequencerWasPlaying = isPlaying;
+        return;
+    }
+
+    // Un pas du rythme = gridBars mesures (selon la signature rythmique).
+    const auto grid = juce::jmax (1.0e-3, static_cast<double> (juce::jlimit (1, 32, settings.gridBars))
+                                              * quartersPerBar);
+    const auto inputDegree = juce::jlimit (0, 6, sequencerInputDegree);
+    // Départ : activation, début de lecture ou nouvelle graine. Un accord joué
+    // à la main (MIDI, roue) fait repartir le séquenceur de cet accord.
+    const auto started = ! sequencerActive || (isPlaying && ! sequencerWasPlaying)
+                      || settings.seed != sequencerSeed;
+    const auto manual = manualTrigger || sequencerManualChanges != sequencerLastManualChanges;
+    sequencerLastManualChanges = sequencerManualChanges;
+    if (started || manual)
+    {
+        sequencer.restart (inputDegree, settings.seed);
+        sequencerSeed = settings.seed;
+    }
+    if (started)
+    {
+        // Le premier pas joue l'accord de départ : pas de changement à l'instant 0.
+        sequencerLastBoundary = static_cast<int64_t> (std::floor (currentPpq / grid + 1.0e-9));
+        sequencerActive = true;
+    }
+
+    auto changed = false;
+    if (isPlaying)
+    {
+        // Les pas qui tombent dans ce bloc s'appliquent dès son début : les
+        // notes jouées sur le pas entendent déjà le nouvel accord.
+        for (auto boundary = sequencerLastBoundary + 1;
+             static_cast<double> (boundary) * grid < endPpq - 1.0e-12; ++boundary)
+        {
+            if (! settings.hold && ndlr::sequencer::isPulse (settings, boundary))
+            {
+                sequencer.advance (settings);
+                changed = true;
+            }
+            sequencerLastBoundary = boundary;
+        }
+        const auto steps = juce::jlimit (1, 16, settings.steps);
+        sequencerStep.store (static_cast<int> (((sequencerLastBoundary % steps) + steps) % steps));
+    }
+    else
+    {
+        sequencerLastBoundary = static_cast<int64_t> (std::floor (currentPpq / grid + 1.0e-9));
+        sequencerStep.store (-1);
+    }
+
+    if (changed)
+    {
+        retrigger = true;
+        const auto chord = sequencer.currentChord();
+        sequencerOutputDegree.store (chord.degree);
+        sequencerOutputColour.store (chord.colour);
+        sequencerOutputCounter.fetch_add (1);
+    }
+    {
+        // Aperçu recalculé à chaque bloc : suit TENSION, PHRASE, etc.
+        const auto upcoming = sequencer.preview (settings);
+        for (size_t i = 0; i < upcoming.size(); ++i)
+        {
+            sequencerPreviewDegrees[i].store (upcoming[i].degree);
+            sequencerPreviewColours[i].store (upcoming[i].colour);
+        }
+    }
+
+    const auto chord = sequencer.currentChord();
+    harmony.degree = chord.degree;
+    if (settings.autoColour && chord.colour >= 0
+        && harmony.colourMode == ndlr::harmony::colourModeDiatonic)
+        harmony.chordType = chord.colour;
+    sequencerWasPlaying = isPlaying;
 }
 
 void NdlrEngine::processMotif (MotifRuntimeState& runtime,
