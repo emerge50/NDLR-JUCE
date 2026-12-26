@@ -365,25 +365,26 @@ droite choisit le mode :
 
 `ON` active le séquenceur. Avec Harmonic Engine 2, `HOLD` fige l'accord en cours.
 Les accords s'affichent en bas : les pas pour Chords Sequencer, l'accord en cours et
-les suivants pour Harmonic Engine 2. Un degré joué à la main (roue ou MIDI) sonne jusqu'au prochain changement d'accord ; Harmonic Engine 2
-en fait son nouveau point de départ.
+les suivants pour Harmonic Engine 2. Un degré joué à la main (roue ou MIDI)
+sonne jusqu'au prochain changement d'accord ; Harmonic Engine 2 en fait son nouveau point de départ.
 
 ### Quand l'accord change
-
-Ces réglages sont communs aux deux modes.
 
 | Réglage | Rôle | Valeurs |
 |---|---|---|
 | `DIV (BARS)` | Durée d'un pas, en mesures | 1 à 32 |
 | `STEPS` | Nombre de pas dans le cycle | 1 à 16 |
-| `PULSES` | Nombre de pas où l'accord change | 1 à 16 |
-| `ROT` | Décale ces changements dans le cycle | 0 à 15 |
+| `PULSES` | Harmonic Engine 2 : nombre de pas où l'accord change | 1 à 16 |
+| `ROT` | Harmonic Engine 2 : décale ces changements dans le cycle | 0 à 15 |
 
-Les `PULSES` sont réparties le plus régulièrement possible sur les `STEPS`
-(rythme euclidien). Un point plein change l'accord, un point vide le
-garde. Le pas actuel est en vert dans Chords Sequencer, son point est blanc dans
-Harmonic Engine 2. Un cycle dure
-`DIV` × `STEPS` mesures.
+Un cycle dure `DIV` × `STEPS` mesures.
+
+**Chords Sequencer** : chaque pas rempli change l'accord, un pas vide garde le
+précédent. Le pas actuel est en vert.
+
+**Harmonic Engine 2** : les `PULSES` sont réparties le plus régulièrement possible sur
+les `STEPS` (rythme euclidien). Un point plein change l'accord, un point vide le garde
+et le point blanc est le pas actuel.
 
 | `DIV` | `STEPS` | `PULSES` | Résultat |
 |---|---|---|---|
@@ -410,8 +411,7 @@ Si `PULSES` est égal ou supérieur à `STEPS`, l'accord change à chaque pas et
 | `PASTE` | Colle les accords copiés à partir du pas sélectionné, sinon du premier |
 | `CLEAR` | Vide le pas sélectionné ou toute la séquence |
 
-Un pas vide, ou que `PULSES` ne joue pas, garde l'accord précédent. Les pas
-sont enregistrés avec le projet.
+Un pas vide garde l'accord précédent. Les pas sont enregistrés avec le projet.
 
 Sans pas sélectionné, la tonalité et `SCALES` s'appliquent à tous les pas qui n'ont
 pas les leurs. Un pas réglé de nouveau sur la tonalité et la gamme générales
@@ -421,8 +421,8 @@ recommence à les suivre.
 orange), puis repasser sur `Chords Sequencer` et appuyer sur `PASTE`, qui affiche le
 nombre d'accords copiés. Un second Maj+clic retire un accord, un clic simple efface
 tout. Un accord choisi puis joué reste copié, et les accords sont collés dans l'ordre
-de la progression. Si tous les pas jouent, la séquence
-s'allonge pour les contenir ; sinon les accords vont sur les pas joués.
+de la progression. La séquence s'allonge si
+besoin pour les contenir.
 
 ### Quel accord est joué (Harmonic Engine 2)
 

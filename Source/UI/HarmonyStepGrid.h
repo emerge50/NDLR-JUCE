@@ -13,9 +13,8 @@ public:
     struct Cell
     {
         juce::String chord, degree;     // vides : pas sans accord
-        bool active = false;            // le rythme joue ce pas
         bool operator== (const Cell& other) const
-        { return chord == other.chord && degree == other.degree && active == other.active; }
+        { return chord == other.chord && degree == other.degree; }
     };
 
     std::function<void (int step)> onStepClicked;
@@ -47,7 +46,6 @@ public:
             const auto box = cellBounds (step).reduced (1.5f);
             const auto isPlaying = step == playing;
             const auto isSelected = step == selected;
-            const auto strength = cell.active ? 1.0f : 0.45f;
 
             g.setColour (isPlaying ? green.withAlpha (0.28f) : juce::Colour { 0xff091011 });
             g.fillRoundedRectangle (box, 3.0f);
@@ -57,21 +55,16 @@ public:
             auto content = box.reduced (4.0f, 2.0f);
             auto top = content.removeFromTop (juce::jmin (11.0f, content.getHeight() * 0.4f));
             g.setFont (juce::FontOptions { 9.5f, juce::Font::bold });
-            g.setColour (isSelected ? orange : muted.withMultipliedAlpha (strength));
+            g.setColour (isSelected ? orange : muted);
             g.drawText (juce::String (step + 1), top, juce::Justification::centredLeft);
-            const auto dot = juce::Rectangle<float> (6.0f, 6.0f)
-                                 .withCentre ({ top.getRight() - 3.0f, top.getCentreY() });
-            g.setColour (green.withMultipliedAlpha (strength));
-            if (cell.active) g.fillEllipse (dot);
-            else             g.drawEllipse (dot.reduced (0.5f), 1.0f);
 
             if (cell.chord.isEmpty())
             {
-                g.setColour (muted.withMultipliedAlpha (0.6f * strength));
+                g.setColour (muted.withMultipliedAlpha (0.6f));
                 g.drawText ("-", content, juce::Justification::centred);
                 continue;
             }
-            g.setColour (text.withMultipliedAlpha (strength));
+            g.setColour (text);
             if (content.getHeight() >= 30.0f && cell.degree.isNotEmpty())
             {
                 const auto degree = content.removeFromBottom (14.0f);

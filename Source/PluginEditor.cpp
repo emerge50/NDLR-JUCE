@@ -2481,18 +2481,19 @@ void NdlrAudioProcessorEditor::pasteHarmonySteps()
         if (auto* parameter = owner.getParameters().getParameter (id))
             parameter->setValueNotifyingHost (parameter->convertTo0to1 (static_cast<float> (value)));
     };
-    // Si tous les pas jouent, la séquence s'allonge pour contenir les accords.
-    // Sinon le rythme est conservé et les accords vont sur les pas joués.
-    if (settings.pulses >= settings.steps && start + count > settings.steps)
+    // La séquence s'allonge pour contenir les accords. Si Harmonic Engine 2
+    // changeait d'accord à chaque pas, il continue.
+    if (start + count > settings.steps)
     {
-        settings.steps = settings.pulses = juce::jmin (ndlr::sequencer::maxSteps, start + count);
+        const auto everyStep = settings.pulses >= settings.steps;
+        settings.steps = juce::jmin (ndlr::sequencer::maxSteps, start + count);
         set ("harmonySeq.steps", settings.steps);
-        set ("harmonySeq.pulses", settings.pulses);
+        if (everyStep)
+            set ("harmonySeq.pulses", settings.steps);
     }
     auto next = size_t { 0 };
     for (auto step = start; step < settings.steps && next < harmonyClipboard.size(); ++step)
-        if ((step == start && selectedHarmonyStep >= 0) || ndlr::sequencer::isPulse (settings, step))
-            settings.chords[static_cast<size_t> (step)] = harmonyClipboard[next++];
+        settings.chords[static_cast<size_t> (step)] = harmonyClipboard[next++];
     owner.setHarmonySteps (settings.chords);
     if (selectedHarmonyStep >= 0)
         selectHarmonyStep (selectedHarmonyStep);
@@ -3732,7 +3733,6 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         std::vector<ndlr::ui::HarmonyStepGrid::Cell> cells (static_cast<size_t> (steps));
         for (size_t step = 0; step < cells.size(); ++step)
         {
-            cells[step].active = pulses[step];
             if (const auto code = sequencerSettings.chords[step]; ndlr::sequencer::isStepChord (code))
                 std::tie (cells[step].chord, cells[step].degree) = describe (code);
         }
@@ -3768,6 +3768,11 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         for (auto* button : { &harmonicLike, &harmonicDislike, &harmonicMemory })
             button->setVisible (useHarmonicEngine);
         harmonySeqHold.setVisible (useHarmonicEngine);
+        for (const auto rhythmControl : { size_t { 2 }, size_t { 3 } }) // PULSES et ROT
+        {
+            harmonySeqControls[rhythmControl].setVisible (useHarmonicEngine);
+            harmonySeqLabels[rhythmControl].setVisible (useHarmonicEngine);
+        }
         for (auto& control : harmonicControls) control.setVisible (useHarmonicEngine);
         for (auto& label : harmonicLabels) label.setVisible (useHarmonicEngine);
         const auto canRate = owner.getEngine().canRateHarmonicTransition()
