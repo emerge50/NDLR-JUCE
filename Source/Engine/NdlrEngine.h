@@ -2,6 +2,7 @@
 
 #include <JuceHeader.h>
 #include <atomic>
+#include "HarmonySequencer.h"
 
 class NdlrEngine
 {
@@ -51,6 +52,9 @@ public:
         int colourMode = 0;         // ndlr::harmony::ColourMode
         int chromaticType = 0;      // type d'accord chromatique
         bool playEleventh = true;   // jouer la 11e des accords de 13e
+        // Accord complet choisi par Harmonic Engine 2 (ndlr::harmonic) : il
+        // remplace le degré et la couleur, mais pas la gamme. -1 = aucun.
+        int engineChord = -1;
     };
 
     // Notes de l'accord du degré courant : intervalles en demi-tons depuis
@@ -72,6 +76,8 @@ public:
     // Identifie la couleur effective (mode, type, 11e) pour détecter un changement.
     [[nodiscard]] static int colourKey (const HarmonySettings& harmony) noexcept
     {
+        if (ndlr::harmonic::isValidChord (harmony.engineChord))
+            return 100000 + harmony.engineChord;
         return (harmony.colourMode != 0 ? 1000 + harmony.chromaticType : harmony.chordType)
              + (harmony.playEleventh ? 0 : 10000);
     }
@@ -171,6 +177,78 @@ public:
     [[nodiscard]] int getTransportBar() const noexcept { return transportBar.load(); }
     [[nodiscard]] int getTransportBeat() const noexcept { return transportBeat.load(); }
     [[nodiscard]] int getTransportSixteenth() const noexcept { return transportSixteenth.load(); }
+    // Séquenceur harmonique. inputDegree : degré courant avant modulation.
+    // manualChanges change à chaque degré choisi à la main (roue, preset) :
+    // le séquenceur repart alors de inputDegree, comme pour une note MIDI.
+    void setHarmonySequencer (const ndlr::sequencer::Settings& settings, int inputDegree,
+                              int manualChanges) noexcept
+    {
+        sequencerSettings = settings;
+        sequencerInputDegree = inputDegree;
+        sequencerManualChanges = manualChanges;
+    }
+    // Dernier accord choisi par le séquenceur (counter change à chaque accord),
+    // à recopier dans les paramètres hors du thread audio.
+    struct SequencerOutput { int counter = 0; int degree = -1; int colour = -1; };
+    [[nodiscard]] SequencerOutput getSequencerOutput() const noexcept
+    {
+        return { sequencerOutputCounter.load(), sequencerOutputDegree.load(),
+                 sequencerOutputColour.load() };
+    }
+    [[nodiscard]] int getSequencerStep() const noexcept { return sequencerStep.load(); }
+    [[nodiscard]] ndlr::sequencer::Chord getSequencerPreview (int index) const noexcept
+    {
+        const auto i = static_cast<size_t> (juce::jlimit (0, ndlr::sequencer::HarmonySequencer::previewLength - 1, index));
+        return { sequencerPreviewDegrees[i].load(), sequencerPreviewColours[i].load(),
+                 sequencerPreviewChords[i].load() };
+    }
+    // Accord joué par Harmonic Engine 2, -1 si cet algorithme n'est pas actif.
+    [[nodiscard]] int getSequencerEngineChord() const noexcept { return sequencerEngineChord.load(); }
+    // Progression verrouillée (LOOP) : huit accords retenus au verrouillage,
+    // dont les harmonicLoop premiers tournent en boucle.
+    using HarmonicLoop = std::array<int, ndlr::sequencer::HarmonySequencer::previewLength>;
+    [[nodiscard]] HarmonicLoop getHarmonicLoop() const noexcept
+    {
+        HarmonicLoop result {};
+        for (size_t i = 0; i < result.size(); ++i)
+            result[i] = harmonicLoopChords[i].load();
+        return result;
+    }
+    // Change à chaque nouveau verrouillage, pour la sauvegarde.
+    [[nodiscard]] int getHarmonicLoopVersion() const noexcept { return harmonicLoopVersion.load(); }
+    // Accord en cours dans la boucle, -1 si rien n'est verrouillé.
+    [[nodiscard]] int getHarmonicLoopPosition() const noexcept { return harmonicLoopDisplay.load(); }
+    // Restaure la boucle d'un projet ; nullptr ou accord invalide : aucune.
+    void restoreHarmonicLoop (const HarmonicLoop* chords) noexcept
+    {
+        auto valid = chords != nullptr;
+        for (size_t i = 0; valid && i < chords->size(); ++i)
+            valid = ndlr::harmonic::isValidChord ((*chords)[i]);
+        harmonicLoopValid.store (false);
+        if (! valid)
+            return;
+        for (size_t i = 0; i < chords->size(); ++i)
+            harmonicLoopChords[i].store ((*chords)[i]);
+        harmonicLoopRewind.store (true);
+        harmonicLoopValid.store (true);
+    }
+    [[nodiscard]] ndlr::harmonic::Memory& getHarmonicMemory() noexcept { return harmonicMemory; }
+    [[nodiscard]] bool canRateHarmonicTransition() const noexcept
+    { return harmonicTransition.load() >= 0; }
+    // Évalue la dernière transition (reward -1..1), une seule fois chacune.
+    // À appeler depuis l'interface. Renvoie false s'il n'y a rien à évaluer.
+    bool rateHarmonicTransition (double reward, double rate, double forget) noexcept
+    {
+        const auto key = harmonicTransition.exchange (-1);
+        if (key < 0)
+            return false;
+        if (rate > 0.0)
+        {
+            harmonicMemory.decay (forget);
+            harmonicMemory.learn (key, reward, rate);
+        }
+        return true;
+    }
     [[nodiscard]] int getMotif1Step() const noexcept { return motif1Runtime.patternStep.load(); }
     [[nodiscard]] int getMotif1Length() const noexcept { return motif1Runtime.patternLength.load(); }
     [[nodiscard]] int getMotif1RhythmStep() const noexcept { return motif1Runtime.rhythmStep.load(); }
@@ -253,6 +331,32 @@ private:
     void processMotif (MotifRuntimeState&, juce::MidiBuffer&, int numSamples,
                        double currentPpq, bool isPlaying,
                        const HarmonySettings&, const MotifSettings&);
+
+    void applyHarmonySequencer (HarmonySettings&, bool& retrigger, bool manualTrigger,
+                                double currentPpq, double endPpq, double quartersPerBar,
+                                bool isPlaying) noexcept;
+
+    ndlr::sequencer::HarmonySequencer sequencer;
+    ndlr::sequencer::Settings sequencerSettings;
+    ndlr::harmonic::Engine harmonicEngine;
+    ndlr::harmonic::Memory harmonicMemory;
+    ndlr::harmonic::Settings harmonicPreviewSettings;
+    uint32_t harmonicPreviewVersion = 0;
+    bool harmonicPreviewValid = false, sequencerUsedHarmonicEngine = false;
+    std::array<std::atomic<int>, ndlr::sequencer::HarmonySequencer::previewLength> harmonicLoopChords {};
+    std::atomic<bool> harmonicLoopValid { false }, harmonicLoopRewind { false };
+    std::atomic<int> harmonicLoopVersion { 0 }, harmonicLoopDisplay { -1 };
+    int harmonicLoopPosition = 0, harmonicPreviewLoop = 0;
+    std::atomic<int> harmonicTransition { -1 }, sequencerEngineChord { -1 };
+    int sequencerInputDegree = 0, sequencerSeed = -1;
+    int sequencerManualChanges = 0, sequencerLastManualChanges = 0;
+    bool sequencerActive = false, sequencerWasPlaying = false;
+    int64_t sequencerLastBoundary = 0;
+    double sequencerLastGrid = 0.0;
+    std::atomic<int> sequencerOutputCounter { 0 }, sequencerOutputDegree { -1 },
+                     sequencerOutputColour { -1 }, sequencerStep { -1 };
+    std::array<std::atomic<int>, ndlr::sequencer::HarmonySequencer::previewLength>
+        sequencerPreviewDegrees {}, sequencerPreviewColours {}, sequencerPreviewChords {};
 
     double sampleRate = 44100.0;
     std::atomic<double> tempo { 120.0 };

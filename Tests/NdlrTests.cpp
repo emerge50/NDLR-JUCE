@@ -1,5 +1,6 @@
 #include <JuceHeader.h>
 
+#include "Engine/HarmonicProfile.h"
 #include "Engine/HarmonyData.h"
 #include "Engine/DronePattern.h"
 #include "Engine/MidiClockTransport.h"
@@ -347,6 +348,460 @@ void testDroneIgnoresColourChanges()
     juce::MidiBuffer degreeChange;
     engine.process (degreeChange, 512, hostPosition (0.0321), true, {}, harmony, motif1, motif2, drone, {});
     expect (noteOns (degreeChange) == 1, "a new degree must still retrigger the Drone");
+}
+
+void testHarmonySequencerAlgorithm()
+{
+    using ndlr::sequencer::HarmonySequencer;
+    ndlr::sequencer::Settings settings;
+    settings.enabled = true;
+    settings.phrase = 4;
+    settings.tension = 40;
+    settings.variation = 20;
+
+    HarmonySequencer a, b, c;
+    a.restart (0, 7);
+    b.restart (0, 7);
+    c.restart (0, 8);
+    const auto first = a.preview (settings);
+    const auto same = b.preview (settings);
+    const auto other = c.preview (settings);
+    auto identical = true, different = false;
+    for (size_t i = 0; i < first.size(); ++i)
+    {
+        identical = identical && first[i].degree == same[i].degree;
+        different = different || first[i].degree != other[i].degree;
+    }
+    expect (identical, "the same seed must give the same progression");
+    expect (different, "another seed must give another progression");
+
+    // PHRASE 4 : chaque 4e accord est I, précédé de V (ou IV, cadence plagale).
+    HarmonySequencer phrase;
+    phrase.restart (0, 3);
+    auto previous = 0;
+    for (auto chord = 1; chord <= 64; ++chord)
+    {
+        const auto degree = phrase.advance (settings).degree;
+        expect (degree >= 0 && degree <= 6, "degrees must stay between I and VII");
+        if (chord % 4 == 0)
+            expect (degree == 0, "a phrase must end on I");
+        else if (chord % 4 == 3)
+            expect (degree == 4 || degree == 3, "a phrase cadence must go through V or IV");
+        else
+            expect (degree != previous, "free chords must not repeat the previous chord");
+        previous = degree;
+    }
+
+    // AUTO COLOR : la couleur dépend de la fonction et de la tension.
+    settings.autoColour = true;
+    settings.variation = 0;
+    settings.phrase = 2; // un accord libre, puis I
+    settings.tension = 0;
+    HarmonySequencer calm;
+    calm.restart (4, 1);
+    const auto calmCadence = calm.advance (settings);
+    expect (calmCadence.degree == 0 || calmCadence.degree == 3 || calmCadence.degree == 4,
+            "PHRASE 2 alternates a cadence chord and I");
+    HarmonySequencer colours;
+    colours.restart (0, 1);
+    settings.phrase = 0;
+    for (auto chord = 0; chord < 32; ++chord)
+    {
+        const auto next = colours.advance (settings);
+        const auto expectedColour = (next.degree == 4 || next.degree == 6) ? HarmonySequencer::sevenths
+                                  : (next.degree == 1 || next.degree == 3) ? HarmonySequencer::sevenths
+                                                                           : HarmonySequencer::triads;
+        expect (next.colour == expectedColour,
+                "calm AUTO COLOR: triads on rest chords, 7ths elsewhere");
+    }
+    settings.tension = 100;
+    HarmonySequencer tense;
+    tense.restart (0, 1);
+    for (auto chord = 0; chord < 32; ++chord)
+    {
+        const auto next = tense.advance (settings);
+        const auto expectedColour = (next.degree == 4 || next.degree == 6) ? HarmonySequencer::thirteenths
+                                  : (next.degree == 1 || next.degree == 3) ? HarmonySequencer::elevenths
+                                                                           : HarmonySequencer::ninths;
+        expect (next.colour == expectedColour,
+                "tense AUTO COLOR: 9ths on rest, 11ths on preparation, 13ths on tension");
+    }
+
+    // Rythme propre : 2 impulsions sur 4 pas.
+    settings.steps = 4;
+    settings.pulses = 2;
+    settings.rotation = 0;
+    auto pulses = 0;
+    for (auto boundary = 0; boundary < 8; ++boundary)
+        pulses += ndlr::sequencer::isPulse (settings, boundary) ? 1 : 0;
+    expect (pulses == 4 && ndlr::sequencer::isPulse (settings, 0)
+                && ! ndlr::sequencer::isPulse (settings, 1),
+            "the sequencer must follow its own euclidean rhythm");
+}
+
+void testHarmonySequencerInEngine()
+{
+    NdlrEngine::MotifSettings motif1, motif2;
+    motif1.enabled = motif2.enabled = false;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = false;
+    NdlrEngine::HarmonySettings harmony;
+
+    ndlr::sequencer::Settings settings;
+    settings.enabled = true;
+    settings.gridBars = 1;
+    settings.steps = 4;
+    settings.pulses = 4;
+    settings.phrase = 0;
+    settings.seed = 5;
+
+    ndlr::sequencer::HarmonySequencer expected;
+    expected.restart (0, 5);
+    const auto upcoming = expected.preview (settings);
+
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    engine.setHarmonySequencer (settings, 0, 0);
+    // 120 BPM, 48 kHz : 24000 échantillons par noire, blocs de 1000.
+    auto ppq = 0.0;
+    const auto block = [&]
+    {
+        juce::MidiBuffer midi;
+        engine.process (midi, 1000, hostPosition (ppq), true, {}, harmony,
+                        motif1, motif2, drone, {});
+        ppq += 1000.0 / 24000.0;
+    };
+    block();
+    expect (engine.getSequencerOutput().counter == 0,
+            "the starting chord must play the first step");
+    while (ppq < 11.9)
+        block();
+    const auto output = engine.getSequencerOutput();
+    expect (output.counter == 2 && output.degree == upcoming[1].degree,
+            "each pulse must move to the next chord of the progression");
+
+    // Accord joué à la main : le séquenceur en repart.
+    // Même un degré déjà joué par le séquenceur compte comme accord manuel.
+    const auto manualDegree = upcoming[0].degree;
+    harmony.degree = manualDegree;
+    engine.setHarmonySequencer (settings, manualDegree, 1);
+    block();
+    ndlr::sequencer::HarmonySequencer fromManual;
+    fromManual.restart (manualDegree, 5);
+    const auto next = fromManual.preview (settings)[0].degree;
+    expect (engine.getSequencerPreview (0).degree == next,
+            "a manual chord must restart the progression from that chord");
+    while (ppq < 15.9)
+        block();
+    const auto own = engine.getSequencerOutput();
+    expect (own.degree == next, "the next pulse must continue from the manual chord");
+
+    // Notre propre accord, revenu par les paramètres, ne relance pas le séquenceur.
+    harmony.degree = own.degree;
+    engine.setHarmonySequencer (settings, own.degree, 1);
+    const auto previewBefore = engine.getSequencerPreview (0).degree;
+    block();
+    expect (engine.getSequencerPreview (0).degree == previewBefore,
+            "the sequencer's own chord coming back must not restart it");
+}
+
+// Suites produites par le script Max original (harmonic_engine_v2.js, exécuté
+// sous Node), premier accord compris.
+void testHarmonicEngineMatchesMaxScript()
+{
+    using namespace ndlr::harmonic;
+    const auto matches = [] (int mode, int seed, const Settings& settings, const Memory& memory,
+                             const char* expected)
+    {
+        Engine engine;
+        engine.restart (0, mode, ndlr::sequencer::HarmonySequencer::seedState (seed), settings);
+        juce::StringArray chords;
+        chords.add (juce::String (degreeOf (engine.chord()).id) + ":" + voicingOf (engine.chord()).symbol);
+        for (auto i = 0; i < 32; ++i)
+        {
+            const auto code = engine.advance (settings, memory);
+            chords.add (juce::String (degreeOf (code).id) + ":" + voicingOf (code).symbol);
+        }
+        const auto actual = chords.joinIntoString (" ");
+        if (actual != expected)
+            std::cerr << "got: " << actual << "\n";
+        return actual == expected;
+    };
+
+    Memory memory;
+    Settings settings;
+    expect (matches (0, 1, settings, memory,
+        "I:maj9 iii:m7 bIII:maj9 iii:m7 bVII:9 V/IV:9 IV:maj9 I:maj9 "
+        "IV:maj9 V:9 iii:m7 bIII:maj9 ii:m9 V/vi:7b9b13 vi:m9 I:maj9 "
+        "iv:m9 subV:9 I:maj9 V/V:9 iii:m7 ii:m9 bVII:9 I:maj9 "
+        "iv:m9 bIII:maj9 bVII:9 I:maj9 V/V:9 I:maj9 ii:m9 vi:m9 "
+        "ii:m9"), "the default major progression must match the Max script");
+
+    settings.chromaticism = 100;
+    settings.complexity = 100;
+    settings.phrase = 5;
+    settings.predictability = 20;
+    settings.tension = 80;
+    expect (matches (0, 7, settings, memory,
+        "I:maj13 iv:m11 bIII:maj13 subV:13 I:maj13 bVI:maj13 bIII:maj13 V:13 "
+        "V/ii:7#9b13 V/IV:13 IV:maj13 bVII:13 subV:13 vii:m7b5 I:maj13 bIII:maj13 "
+        "bVII:13 V:13 subV:13 I:maj13 V/V:13 vi:m11 vii:m7b5 iv:m11 "
+        "V/ii:7#9b13 ii:m11 subV:13 bIII:maj13 bVII:13 I:maj13 V:13 V/vi:7#9b13 "
+        "bIII:maj13"), "a chromatic major progression must match the Max script");
+
+    settings = {};
+    settings.chromaticism = 80;
+    settings.complexity = 70;
+    settings.diversity = 20;
+    settings.adaptation = 40;
+    settings.voiceLeading = 30;
+    for (auto i = 0; i < 2; ++i)
+        expect (learnProgression ("i bII V i", 1, 0.35, 0.01, memory), "the progression must be learned");
+    expect (matches (1, 42, settings, memory,
+        "i:m11 iv:m11 subV:13 i:m11 bII:maj13 V/bIII:7#9b13 bIII:maj13 V/iv:7#9b13 "
+        "i:m11 bVI:maj13 V/bIII:7#9b13 bIII:maj13 bII:maj13 V/iv:7#9b13 iv:m11 subV:13 "
+        "i:m11 iv:m11 bVII:13 i:m11 bVI:maj13 V:7#9b13 i:m11 IV:13 "
+        "v:m7 I:maj13 bIII:maj13 V/bIII:7#9b13 bIII:maj13 v:m7 ii:m7b5 bVII:13 "
+        "bIII:maj13"), "a learned minor progression must match the Max script");
+}
+
+void testHarmonicEngineRulesAndMemory()
+{
+    using namespace ndlr::harmonic;
+    Settings settings;
+    Memory memory;
+
+    settings.chromaticism = 0;
+    settings.complexity = 100;
+    for (auto mode = 0; mode < 2; ++mode)
+    {
+        const auto scale = mode == 0 ? 0xab5 : 0x5ad;
+        Engine engine;
+        engine.restart (0, mode, 99, settings);
+        auto diatonic = true;
+        for (auto i = 0; i < 500; ++i)
+        {
+            const auto code = engine.advance (settings, memory);
+            for (const auto interval : voicingOf (code).intervals)
+                if (interval >= 0)
+                    diatonic = diatonic
+                        && ((scale >> ((degreeOf (code).offset + interval) % 12)) & 1) != 0;
+        }
+        expect (diatonic, "CHROMA 0 must keep every chord tone inside the scale");
+    }
+
+    const auto fiveToOne = Memory::key (0, 4, 0);
+    Engine onFive;
+    onFive.restart (4, 0, 1, settings);
+    const auto before = onFive.distribution (settings, memory)[0];
+    memory.learn (fiveToOne, 1.0, 0.5);
+    expect (onFive.distribution (settings, memory)[0] > before, "a liked transition must become more likely");
+    settings.influence = 0;
+    expect (std::abs (onFive.distribution (settings, memory)[0] - before) < 1.0e-12, "INFLUENCE 0 must ignore the memory");
+    for (auto i = 0; i < 10; ++i)
+        memory.learn (fiveToOne, 1.0, 1.0);
+    expect (memory.get (fiveToOne) == 2.0, "learned preferences must stay bounded");
+
+    // Profils : aller-retour, et refus sans perte.
+    memory.clear();
+    expect (learnProgression ("I V/ii  ii V I", 0, 0.35, 0.01, memory) && memory.count() == 4,
+            "a progression must teach each of its transitions");
+    expect (! learnProgression ("I nope V", 0, 0.35, 0.01, memory) && memory.count() == 4,
+            "an unknown degree must reject the whole progression");
+    Memory copy;
+    expect (profileFromJson (profileToJson (memory), copy) && copy.count() == 4
+                && std::abs (copy.get (fiveToOne) - 0.35) < 1.0e-9,
+            "a profile must survive a save and load round trip");
+    expect (! profileFromJson (R"({"format":"harmonic-engine-memory","version":1,"preferences":{"0:V>I":3}})", copy)
+                && ! profileFromJson (R"({"format":"other","version":1,"preferences":{}})", copy)
+                && ! profileFromJson ({}, copy) && copy.count() == 4,
+            "an invalid profile must leave the memory untouched");
+    expect (profileFromJson (R"({"format":"harmonic-engine-memory","version":1,)"
+                             R"("preferences":{"0:I>V/ii":0.55,"1:V>i":0.8}})", copy)
+                && copy.count() == 2 && std::abs (copy.get (Memory::key (1, 7, 0)) - 0.8) < 1.0e-9,
+            "a profile written by the Max patch must load");
+}
+
+void testHarmonicEngineInNdlr()
+{
+    using namespace ndlr::harmonic;
+    // Chaque accord : notes, nom et tous les voicings du Pad.
+    NdlrEngine::HarmonySettings chord;
+    chord.engineChord = encodeChord (0, 9, 1);
+    expect (NdlrEngine::chordName (chord) == "Abmaj9", "bVI in C must be named Abmaj9");
+    chord.root = 2; // D
+    expect (NdlrEngine::chordName (chord) == "Bbmaj9", "a borrowed root must be spelled with a flat");
+    chord.engineChord = encodeChord (0, 4, 0);
+    expect (NdlrEngine::chordName (chord) == "A7", "V in D must be named A7");
+    chord.root = 0;
+    for (auto mode = 0; mode < 2; ++mode)
+        for (auto index = 0; index < degreeCount (mode); ++index)
+            for (auto tier = 0; tier < 3; ++tier)
+            {
+                chord.engineChord = encodeChord (mode, index, tier);
+                chord.scale = mode == 0 ? 0 : 5;
+                std::array<bool, 12> classes {};
+                for (const auto interval : voicingOf (chord.engineChord).intervals)
+                    if (interval >= 0)
+                        classes[static_cast<size_t> ((degreeOf (chord.engineChord).offset + interval) % 12)] = true;
+                for (auto voicing = 0; voicing < static_cast<int> (ndlr::harmony::padVoicingNames.size()); ++voicing)
+                {
+                    if (voicing == ndlr::harmony::padQuartal && ! degreeOf (chord.engineChord).chromatic)
+                        continue; // quartes de la gamme, pas de l'accord
+                    NdlrEngine::PadSettings pad;
+                    pad.voicing = voicing;
+                    const auto result = NdlrEngine::calculatePadVoicing (chord, pad);
+                    auto inChord = result.noteCount >= 3;
+                    for (auto i = 0; i < result.noteCount; ++i)
+                        inChord = inChord && classes[static_cast<size_t> (result.notes[static_cast<size_t> (i)] % 12)];
+                    expect (inChord, "every Pad voicing must only play notes of the engine's chord");
+                }
+            }
+
+    // Dans le moteur : départ, avance à chaque mesure, évaluation unique.
+    NdlrEngine::MotifSettings motif1, motif2;
+    motif1.enabled = motif2.enabled = false;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = false;
+    NdlrEngine::HarmonySettings harmony;
+    ndlr::sequencer::Settings settings;
+    settings.enabled = true;
+    settings.useHarmonicEngine = true;
+    settings.seed = 7;
+    settings.harmonic.chromaticism = 100;
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    engine.setHarmonySequencer (settings, 0, 0);
+    auto ppq = 0.0;
+    const auto block = [&]
+    {
+        juce::MidiBuffer midi;
+        engine.process (midi, 1000, hostPosition (ppq), true, {}, harmony, motif1, motif2, drone, {});
+        ppq += 1000.0 / 24000.0;
+    };
+    block();
+    expect (engine.getSequencerEngineChord() == encodeChord (0, 0, 1) && ! engine.canRateHarmonicTransition(),
+            "the engine must start on its I chord, with nothing to rate");
+    const auto next = engine.getSequencerPreview (0).engineChord;
+    while (ppq < 4.1)
+        block();
+    expect (engine.getSequencerEngineChord() == next
+                && engine.getSequencerOutput().degree == degreeOf (next).step,
+            "the previewed chord must be the next one played");
+    expect (engine.rateHarmonicTransition (1.0, 0.35, 0.01) && ! engine.rateHarmonicTransition (1.0, 0.35, 0.01)
+                && engine.getHarmonicMemory().count() == 1,
+            "each transition can be rated once");
+
+    // Gamme mineure : l'autre table, sur le même degré.
+    harmony.scale = 5;
+    block();
+    expect (engine.getSequencerEngineChord() / 64 == 1, "a minor scale must select the minor chords");
+    settings.useHarmonicEngine = false;
+    engine.setHarmonySequencer (settings, 0, 0);
+    block();
+    expect (engine.getSequencerEngineChord() == -1, "the functional algorithm must not leave an engine chord");
+}
+
+void testHarmonicEngineLoop()
+{
+    NdlrEngine::MotifSettings motif1, motif2;
+    motif1.enabled = motif2.enabled = false;
+    NdlrEngine::DroneSettings drone;
+    drone.enabled = false;
+    NdlrEngine::HarmonySettings harmony;
+    ndlr::sequencer::Settings settings;
+    settings.enabled = true;
+    settings.useHarmonicEngine = true;
+    settings.harmonic.chromaticism = 80;
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    auto ppq = 0.0;
+    // Joue jusqu'au milieu de la mesure et renvoie l'accord entendu.
+    const auto chordAtBar = [&] (NdlrEngine& target, int bar)
+    {
+        target.setHarmonySequencer (settings, 0, 0);
+        while (ppq < bar * 4.0 + 2.0)
+        {
+            juce::MidiBuffer midi;
+            target.process (midi, 1000, hostPosition (ppq), true, {}, harmony, motif1, motif2, drone, {});
+            ppq += 1000.0 / 24000.0;
+        }
+        return target.getSequencerEngineChord();
+    };
+
+    std::array<int, 4> locked {};
+    locked[0] = chordAtBar (engine, 5);
+    for (size_t i = 1; i < locked.size(); ++i)
+        locked[i] = engine.getSequencerPreview (static_cast<int> (i) - 1).engineChord;
+
+    settings.harmonicLoop = 4;
+    auto loops = true;
+    for (auto bar = 6; bar < 18; ++bar)
+    {
+        if (bar == 10) settings.harmonic.tension = 100;        // réglages, graine et gamme
+        if (bar == 11) settings.seed = 77;                     // n'y changent rien
+        if (bar == 12) harmony.scale = 5;
+        loops = loops && chordAtBar (engine, bar) == locked[static_cast<size_t> ((bar - 5) % 4)];
+    }
+    expect (loops, "LOOP 4 must repeat the four displayed chords");
+    expect (engine.getHarmonicLoopVersion() == 1, "a locked progression must be captured once");
+
+    // Un autre moteur, projet rechargé : même boucle, depuis son début.
+    const auto saved = engine.getHarmonicLoop();
+    NdlrEngine reloaded;
+    reloaded.prepare (48000.0);
+    reloaded.restoreHarmonicLoop (&saved);
+    ppq = 0.0;
+    auto same = true;
+    for (auto bar = 0; bar < 8; ++bar)
+        same = same && chordAtBar (reloaded, bar) == locked[static_cast<size_t> (bar % 4)];
+    expect (same && reloaded.getHarmonicLoopVersion() == 0, "a saved progression must replay from its first chord");
+
+    settings.harmonicLoop = 2;
+    chordAtBar (reloaded, 8);
+    const auto inShortLoop = chordAtBar (reloaded, 9);
+    expect (chordAtBar (reloaded, 11) == inShortLoop, "LOOP can be shortened while locked");
+    settings.harmonicLoop = 0;
+    chordAtBar (reloaded, 12);
+    expect (reloaded.getHarmonicLoopPosition() == -1, "LOOP Off must release the progression");
+}
+
+// Changer DIV en cours de lecture, ou revenir en arrière dans l'hôte, ne doit
+// ni bloquer la progression ni jouer plusieurs accords d'un coup.
+void testHarmonySequencerFollowsDivisionAndLoops()
+{
+    for (const auto useHarmonicEngine : { false, true })
+    {
+        NdlrEngine::MotifSettings motif1, motif2;
+        motif1.enabled = motif2.enabled = false;
+        NdlrEngine::DroneSettings drone;
+        drone.enabled = false;
+        ndlr::sequencer::Settings settings;
+        settings.enabled = true;
+        settings.useHarmonicEngine = useHarmonicEngine;
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        auto ppq = 0.0;
+        const auto playUntilBar = [&] (double bar)
+        {
+            const auto before = engine.getSequencerOutput().counter;
+            engine.setHarmonySequencer (settings, 0, 0);
+            while (ppq < bar * 4.0 - 0.02)
+            {
+                juce::MidiBuffer midi;
+                engine.process (midi, 1000, hostPosition (ppq), true, {}, {}, motif1, motif2, drone, {});
+                ppq += 1000.0 / 24000.0;
+            }
+            return engine.getSequencerOutput().counter - before;
+        };
+        expect (playUntilBar (10.5) == 10, "DIV 1 must change chord on every bar");
+        settings.gridBars = 4;
+        expect (playUntilBar (20.5) == 3, "raising DIV while playing must not block the progression");
+        settings.gridBars = 1;
+        expect (playUntilBar (22.5) == 2, "lowering DIV while playing must not skip chords");
+        ppq = 8.0; // boucle de l'hôte : retour au début de la mesure 3
+        expect (playUntilBar (4.5) == 3, "a host loop must not block the progression");
+    }
 }
 
 void testDroneTriggersAreSampleAccurate()
@@ -1649,6 +2104,13 @@ int main()
     testDronePositionMatchesDisplayedRegister();
     testDroneTriggersAreSampleAccurate();
     testDroneIgnoresColourChanges();
+    testHarmonySequencerAlgorithm();
+    testHarmonySequencerInEngine();
+    testHarmonicEngineMatchesMaxScript();
+    testHarmonicEngineRulesAndMemory();
+    testHarmonicEngineInNdlr();
+    testHarmonySequencerFollowsDivisionAndLoops();
+    testHarmonicEngineLoop();
     testDroneTempoDivision();
     testDroneStepModifiers();
     testMotifAccentsMatchNdlrMax();
