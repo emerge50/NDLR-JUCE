@@ -104,6 +104,48 @@ espaces, en respectant les majuscules (par exemple `I vi ii V I`) :
 Changer `SEED` jusqu'à ce que les accords affichés plaisent, puis les
 verrouiller avec `LOOP`.
 
+## Notes des motifs
+
+`SOURCE` choisit les notes dans lesquelles Motif 1 et Motif 2 piochent. Elles
+dépendent aussi du `MODE` choisi dans Harmony :
+
+| `SOURCE` | `MODE` Diatonic | `MODE` Chromatic |
+|---|---|---|
+| `CHORD` | Notes de l'accord | Notes de l'accord |
+| `SCALE` | Gamme choisie, à partir de la tonique | Gamme qui suit l'accord, à partir de sa fondamentale |
+| `CHROMATIC` | Les 12 demi-tons, à partir de la note de l'accord la plus basse du registre | Identique |
+
+### Gamme qui suit l'accord
+
+En mode Chromatic, le menu de gamme est ignoré et la tonalité est majeure. Avec
+la source `SCALE`, la gamme jouée contient toujours toutes les notes de l'accord :
+
+- **Accord de la tonalité** : le motif garde les notes de la tonalité. En do
+  majeur, `Em7` donne mi phrygien, donc toujours do ré mi fa sol la si.
+- **Accord hors de la tonalité** : le motif prend une gamme propre à l'accord.
+
+| Accord hors tonalité | Gamme |
+|---|---|
+| Majeur, `maj7`, `6`, `maj9` | Majeure |
+| `7`, `9`, `13`, `9sus4` | Mixolydienne |
+| Mineur, `m7`, `m6`, `m9`, `m11` | Dorienne |
+| `m(maj7)` | Mineure mélodique |
+| `maj7(#11)` | Lydienne |
+| `7(b5)` | Lydienne dominante |
+| `aug` | Lydienne augmentée |
+| `dim`, `m7(b5)` | Locrienne |
+| `dim7` | 7e mode du mineur harmonique |
+| `7(b9)` | Phrygienne dominante |
+| `7(#9)` | Majeure hongroise |
+| `7(#5)` | Altérée |
+
+La valeur 1 du pattern joue la fondamentale de l'accord et la valeur 8 son
+octave : le motif se transpose donc avec le degré.
+
+Avec Harmonic Engine 2, `SCALE` ne suit ses accords qu'en mode Chromatic. En
+mode Diatonic, les emprunts et les dominantes secondaires peuvent frotter avec
+la gamme : choisir `CHORD` ou passer en mode Chromatic.
+
 ## Configuration
 
 - JUCE 8 dans `/Applications/JUCE`
