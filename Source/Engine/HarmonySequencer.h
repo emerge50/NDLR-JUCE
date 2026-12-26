@@ -1,5 +1,6 @@
 #pragma once
 
+#include "HarmonicEngine2.h"
 #include "RhythmUtilities.h"
 
 #include <array>
@@ -30,12 +31,19 @@ struct Settings
     int variation = 10;         // 0..100
     int phrase = 8;             // accords par phrase, 0 = sans cadence
     int seed = 1;
+    // Second algorithme : Harmonic Engine 2 remplace TENSION, VARIATION,
+    // PHRASE et AUTO COLOR par ses propres réglages. Rythme, HOLD et graine
+    // restent communs.
+    bool useHarmonicEngine = false;
+    ndlr::harmonic::Settings harmonic;
+    int harmonicLoop = 0;       // progression verrouillée : 0 = non, sinon 2..8 accords
 };
 
 struct Chord
 {
     int degree = 0;    // 0..6
     int colour = -1;   // couleur diatonique, -1 = inchangée
+    int engineChord = -1; // accord de Harmonic Engine 2, -1 = aucun
 };
 
 class HarmonySequencer
@@ -85,6 +93,12 @@ public:
 
     // Les degrés et couleurs diatoniques (index de ndlr::harmony::colourNames).
     static constexpr int triads = 0, sevenths = 1, ninths = 2, elevenths = 3, thirteenths = 4;
+
+    static uint32_t seedState (int seed) noexcept
+    {
+        auto state = static_cast<uint32_t> (seed) * 2654435761u + 0x9e3779b9u;
+        return state == 0 ? 1u : state;
+    }
 
 private:
     static constexpr int degreeCount = 7;
@@ -159,11 +173,6 @@ private:
     static double clamp01 (int percent) noexcept
     {
         return percent <= 0 ? 0.0 : percent >= 100 ? 1.0 : static_cast<double> (percent) / 100.0;
-    }
-    static uint32_t seedState (int seed) noexcept
-    {
-        auto state = static_cast<uint32_t> (seed) * 2654435761u + 0x9e3779b9u;
-        return state == 0 ? 1u : state;
     }
     double next01() noexcept
     {

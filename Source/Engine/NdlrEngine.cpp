@@ -318,8 +318,9 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     MotifSettings rootLookup;
     rootLookup.patternType = 1;
     rootLookup.position = 2;
-    const auto rootClass = getMidiNote (harmonySettings, rootLookup,
-                                        chordMode ? harmonySettings.degree + 1 : 1) % 12;
+    const auto chordRootClass = chordTones (harmonySettings).rootClass;
+    const auto rootClass = chordMode ? chordRootClass
+                                     : getMidiNote (harmonySettings, rootLookup, 1) % 12;
     auto base = 12 * (juce::jlimit (0, 3, droneSettings.position) + 2) + rootClass;
     std::array<int, 22> wanted { base, base + 12, base + 7 };
     auto wantedCount = 1;
@@ -336,8 +337,6 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     for (auto voice = 1; voice <= 7; ++voice)
         chordClasses[static_cast<size_t> (
             getMidiNote (harmonySettings, chordLookup, voice) % 12)] = true;
-    const auto chordRootClass = getMidiNote (
-        harmonySettings, rootLookup, harmonySettings.degree + 1) % 12;
     const auto chordBase = 12 * (juce::jlimit (0, 3, droneSettings.position) + 2)
                          + chordRootClass;
     for (auto offset = 0; offset < 12; ++offset)
@@ -745,16 +744,37 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     droneLastHarmonyChordType = colourKey (harmonySettings);
 }
 
+static bool isMinorScale (int scaleIndex) noexcept
+{
+    const auto& scale = ndlr::harmony::scales[static_cast<size_t> (juce::jlimit (
+        0, static_cast<int> (ndlr::harmony::scales.size()) - 1, scaleIndex))];
+    auto minorThird = false, majorThird = false;
+    for (auto i = 0; i < scale.length; ++i)
+    {
+        minorThird = minorThird || scale.intervals[static_cast<size_t> (i)] == 3;
+        majorThird = majorThird || scale.intervals[static_cast<size_t> (i)] == 4;
+    }
+    return minorThird && ! majorThird;
+}
+
 void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigger,
                                         bool manualTrigger, double currentPpq,
                                         double endPpq, double quartersPerBar,
                                         bool isPlaying) noexcept
 {
     const auto& settings = sequencerSettings;
+    const auto loopLength = settings.harmonicLoop < 2 ? 0
+        : juce::jmin (settings.harmonicLoop, static_cast<int> (harmonicLoopChords.size()));
+    if (loopLength == 0)
+        harmonicLoopValid.store (false);
+    if (! settings.enabled || ! settings.useHarmonicEngine || loopLength == 0)
+        harmonicLoopDisplay.store (-1);
     if (! settings.enabled)
     {
         sequencerActive = false;
         sequencerStep.store (-1);
+        sequencerEngineChord.store (-1);
+        harmonicTransition.store (-1);
         sequencerWasPlaying = isPlaying;
         return;
     }
@@ -765,8 +785,13 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
     const auto inputDegree = juce::jlimit (0, 6, sequencerInputDegree);
     // Départ : activation, début de lecture ou nouvelle graine. Un accord joué
     // à la main (MIDI, roue) fait repartir le séquenceur de cet accord.
-    const auto started = ! sequencerActive || (isPlaying && ! sequencerWasPlaying)
-                      || settings.seed != sequencerSeed;
+    const auto rewound = ! sequencerActive || (isPlaying && ! sequencerWasPlaying)
+                      || settings.useHarmonicEngine != sequencerUsedHarmonicEngine;
+    const auto started = rewound || settings.seed != sequencerSeed;
+    sequencerUsedHarmonicEngine = settings.useHarmonicEngine;
+    // Harmonic Engine 2 ne connaît que le majeur et le mineur : il suit la
+    // tierce de la gamme active.
+    const auto harmonicMode = isMinorScale (effectiveScale (harmony)) ? 1 : 0;
     const auto manual = manualTrigger || sequencerManualChanges != sequencerLastManualChanges;
     sequencerLastManualChanges = sequencerManualChanges;
     if (started || manual)
@@ -774,12 +799,56 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
         sequencer.restart (inputDegree, settings.seed);
         sequencerSeed = settings.seed;
     }
+    const auto modeChanged = harmonicMode != harmonicEngine.currentMode();
+    const auto loopIsLocked = loopLength > 0 && harmonicLoopValid.load();
+    if (settings.useHarmonicEngine && loopIsLocked)
+    {
+        // Verrouillée, la progression ignore la graine, la gamme et les accords
+        // joués à la main ; elle suit la tonalité et repart au début avec PLAY.
+        const auto restored = harmonicLoopRewind.exchange (false);
+        if (rewound || restored)
+        {
+            harmonicLoopPosition = 0;
+            harmonicEngine.play (harmonicLoopChords[0].load());
+            harmonicTransition.store (-1);
+            harmonicPreviewValid = false;
+        }
+    }
+    else if (settings.useHarmonicEngine && (started || manual || modeChanged))
+    {
+        // Un changement de mode garde le degré joué, dans l'autre table.
+        harmonicEngine.restart (started || manual ? inputDegree : harmonicEngine.step(),
+                                harmonicMode,
+                                ndlr::sequencer::HarmonySequencer::seedState (settings.seed),
+                                settings.harmonic);
+        harmonicTransition.store (-1);
+        harmonicPreviewValid = false;
+    }
+    if (settings.useHarmonicEngine && loopLength > 0 && ! loopIsLocked)
+    {
+        // Verrouillage : l'accord en cours et les suivants, tels qu'affichés.
+        auto copy = harmonicEngine;
+        harmonicLoopChords[0].store (copy.chord());
+        for (size_t i = 1; i < harmonicLoopChords.size(); ++i)
+            harmonicLoopChords[i].store (copy.advance (settings.harmonic, harmonicMemory));
+        harmonicLoopPosition = 0;
+        harmonicLoopRewind.store (false);
+        harmonicLoopValid.store (true);
+        harmonicLoopVersion.fetch_add (1);
+    }
     if (started)
     {
         // Le premier pas joue l'accord de départ : pas de changement à l'instant 0.
         sequencerLastBoundary = static_cast<int64_t> (std::floor (currentPpq / grid + 1.0e-9));
         sequencerActive = true;
     }
+    else if (std::abs (grid - sequencerLastGrid) > 1.0e-9)
+        // DIV ou la signature a changé : les pas n'ont plus la même numérotation.
+        sequencerLastBoundary = static_cast<int64_t> (std::floor (currentPpq / grid + 1.0e-9));
+    else if (static_cast<double> (sequencerLastBoundary) * grid > currentPpq + 0.01)
+        // Retour en arrière (boucle de l'hôte) : un pas pile au point de retour compte.
+        sequencerLastBoundary = static_cast<int64_t> (std::ceil (currentPpq / grid - 1.0e-9)) - 1;
+    sequencerLastGrid = grid;
 
     auto changed = false;
     if (isPlaying)
@@ -791,7 +860,22 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
         {
             if (! settings.hold && ndlr::sequencer::isPulse (settings, boundary))
             {
-                sequencer.advance (settings);
+                if (settings.useHarmonicEngine)
+                {
+                    if (loopLength > 0)
+                    {
+                        harmonicLoopPosition = harmonicLoopPosition + 1 >= loopLength
+                            ? 0 : harmonicLoopPosition + 1;
+                        harmonicEngine.play (harmonicLoopChords[
+                            static_cast<size_t> (harmonicLoopPosition)].load());
+                    }
+                    else
+                        harmonicEngine.advance (settings.harmonic, harmonicMemory);
+                    harmonicTransition.store (harmonicEngine.lastTransition());
+                    harmonicPreviewValid = false;
+                }
+                else
+                    sequencer.advance (settings);
                 changed = true;
             }
             sequencerLastBoundary = boundary;
@@ -808,11 +892,46 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
     if (changed)
     {
         retrigger = true;
-        const auto chord = sequencer.currentChord();
+        const auto chord = settings.useHarmonicEngine
+            ? ndlr::sequencer::Chord { harmonicEngine.step(), -1, harmonicEngine.chord() }
+            : sequencer.currentChord();
         sequencerOutputDegree.store (chord.degree);
         sequencerOutputColour.store (chord.colour);
         sequencerOutputCounter.fetch_add (1);
     }
+    if (settings.useHarmonicEngine)
+    {
+        // Aperçu plus coûteux : recalculé seulement quand il peut changer.
+        const auto version = harmonicMemory.version();
+        if (! harmonicPreviewValid || version != harmonicPreviewVersion
+            || settings.harmonic != harmonicPreviewSettings || loopLength != harmonicPreviewLoop)
+        {
+            auto copy = harmonicEngine;
+            for (size_t i = 0; i < sequencerPreviewChords.size(); ++i)
+            {
+                if (loopLength > 0)
+                    copy.play (harmonicLoopChords[static_cast<size_t> (
+                        (harmonicLoopPosition + 1 + static_cast<int> (i)) % loopLength)].load());
+                else
+                    copy.advance (settings.harmonic, harmonicMemory);
+                sequencerPreviewChords[i].store (copy.chord());
+                sequencerPreviewDegrees[i].store (copy.step());
+                sequencerPreviewColours[i].store (-1);
+            }
+            harmonicPreviewVersion = version;
+            harmonicPreviewSettings = settings.harmonic;
+            harmonicPreviewLoop = loopLength;
+            harmonicPreviewValid = true;
+        }
+        harmony.degree = harmonicEngine.step();
+        harmony.engineChord = harmonicEngine.chord();
+        sequencerEngineChord.store (harmony.engineChord);
+        harmonicLoopDisplay.store (loopLength > 0 ? harmonicLoopPosition : -1);
+        sequencerWasPlaying = isPlaying;
+        return;
+    }
+    sequencerEngineChord.store (-1);
+    harmonicTransition.store (-1);
     {
         // Aperçu recalculé à chaque bloc : suit TENSION, PHRASE, etc.
         const auto upcoming = sequencer.preview (settings);
@@ -820,6 +939,7 @@ void NdlrEngine::applyHarmonySequencer (HarmonySettings& harmony, bool& retrigge
         {
             sequencerPreviewDegrees[i].store (upcoming[i].degree);
             sequencerPreviewColours[i].store (upcoming[i].colour);
+            sequencerPreviewChords[i].store (-1);
         }
     }
 
@@ -1195,6 +1315,15 @@ NdlrEngine::ChordTones NdlrEngine::chordTones (const HarmonySettings& harmony) n
     const auto rootPitch = scale.intervals[static_cast<size_t> (degree)];
 
     ChordTones tones;
+    if (ndlr::harmonic::isValidChord (harmony.engineChord))
+    {
+        // Harmonic Engine 2 : fondamentale et notes viennent de son accord.
+        tones.rootClass = (keyClass + ndlr::harmonic::degreeOf (harmony.engineChord).offset) % 12;
+        for (const auto interval : ndlr::harmonic::voicingOf (harmony.engineChord).intervals)
+            if (interval >= 0)
+                tones.intervals[static_cast<size_t> (tones.count++)] = interval;
+        return tones;
+    }
     tones.rootClass = (keyClass + rootPitch) % 12;
     const auto add = [&tones] (int interval)
     {
@@ -1552,6 +1681,11 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
             for (auto i = 0; i < scale.length; ++i)
                 scaleClasses[static_cast<size_t> (
                     (keyClass + scale.intervals[static_cast<size_t> (i)]) % 12)] = true;
+            // Un accord chromatique de Harmonic Engine 2 n'est pas dans la
+            // gamme : empiler ses propres notes.
+            if (ndlr::harmonic::isValidChord (harmony.engineChord)
+                && ndlr::harmonic::degreeOf (harmony.engineChord).chromatic)
+                scaleClasses = chordClasses;
             const auto count = juce::jlimit (3, 5, baseCount + extensionCount);
             add (root);
             for (auto i = 1; i < count; ++i)
@@ -1707,6 +1841,17 @@ juce::String NdlrEngine::chordName (const HarmonySettings& harmony)
     const auto useSharps = sharpRepeats != flatRepeats ? sharpRepeats < flatRepeats
                                                        : (key >= 1 && key <= 5);
     const auto& names = useSharps ? sharpNames : flatNames;
+
+    if (ndlr::harmonic::isValidChord (harmony.engineChord))
+    {
+        // bIII, bVI, subV... : une fondamentale hors gamme s'écrit en bémol.
+        auto inScale = false;
+        for (auto i = 0; i < scale.length; ++i)
+            inScale = inScale || (keyMidi[static_cast<size_t> (key)]
+                + scale.intervals[static_cast<size_t> (i)]) % 12 == tones.rootClass;
+        return juce::String ((inScale ? names : flatNames)[static_cast<size_t> (tones.rootClass)])
+             + ndlr::harmonic::voicingOf (harmony.engineChord).symbol;
+    }
 
     // Mode chromatique : le nom est celui du type d'accord choisi.
     if (harmony.colourMode == ndlr::harmony::colourModeChromatic)

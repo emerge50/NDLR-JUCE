@@ -84,6 +84,8 @@ target_sources(NDLR PRIVATE
     Source/Engine/TimingUtilities.h
     Source/Engine/PerlinNoise.h
     Source/Engine/HarmonySequencer.h
+    Source/Engine/HarmonicEngine2.h
+    Source/Engine/HarmonicProfile.h
 )
 
 target_compile_definitions(NDLR PUBLIC
@@ -112,6 +114,8 @@ if(BUILD_TESTING)
         Source/Engine/MidiClockTransport.h
         Source/Engine/HarmonyData.h
         Source/Engine/HarmonySequencer.h
+        Source/Engine/HarmonicEngine2.h
+        Source/Engine/HarmonicProfile.h
         Source/Engine/RhythmUtilities.h
         Source/Engine/TimingUtilities.h
     )
