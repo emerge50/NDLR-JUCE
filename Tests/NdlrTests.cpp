@@ -430,15 +430,14 @@ void testHarmonyStepChords()
     for (auto boundary = 0; boundary < 8; ++boundary)
         pulses += isPulse (settings, boundary) ? 1 : 0;
     expect (pulses == 4 && isPulse (settings, 0) && ! isPulse (settings, 1),
-            "the sequencer must follow its own euclidean rhythm");
+            "Harmonic Engine 2 must follow its own euclidean rhythm");
 
     settings.chords[0] = encodePanelChord ({ 3, 0, 0, true });
     settings.chords[1] = encodePanelChord ({ 4, 0, 0, true });
-    expect (soundingStep (settings, 1) == 0 && soundingStep (settings, 2) == 0,
-            "a step without pulse or without chord must hold the previous chord");
-    settings.pulses = 4;
-    expect (soundingStep (settings, 1) == 1 && soundingStep (settings, 3) == 1,
-            "each filled step must play its own chord");
+    settings.rotation = 1;
+    expect (soundingStep (settings, 0) == 0 && soundingStep (settings, 1) == 1,
+            "each filled step must play, whatever PULSES and ROT");
+    expect (soundingStep (settings, 3) == 1, "a step without chord must hold the previous chord");
     settings.chords[0] = emptyStep;
     expect (soundingStep (settings, 0) == -1 && soundingStep (settings, 4) == 1,
             "nothing plays before the first filled step, then the cycle holds");

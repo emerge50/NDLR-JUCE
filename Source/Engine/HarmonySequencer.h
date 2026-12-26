@@ -7,10 +7,10 @@
 #include <array>
 #include <cstdint>
 
-// Séquenceur harmonique : un rythme euclidien commun à deux modes.
+// Séquenceur harmonique, à deux modes :
 //  - Chords Sequencer : chaque pas contient un accord choisi par l'utilisateur.
-//    Un pas sans impulsion ou sans accord garde l'accord précédent.
-//  - Harmonic Engine 2 : chaque impulsion demande un accord au moteur.
+//    Un pas sans accord garde l'accord précédent.
+//  - Harmonic Engine 2 : un rythme euclidien demande des accords au moteur.
 namespace ndlr::sequencer
 {
 inline constexpr int maxSteps = 16;
@@ -93,7 +93,7 @@ struct Settings
     bool hold = false;          // Harmonic Engine 2 seulement
     int gridBars = 1;           // durée d'un pas du rythme, en mesures (1..32)
     int steps = 4;
-    int pulses = 4;
+    int pulses = 4;             // rythme de Harmonic Engine 2
     int rotation = 0;
     StepChords chords = emptySteps();
     int manualStep = -1;        // pas modifié par le dernier degré choisi à la main
@@ -117,7 +117,7 @@ struct Settings
     return step < 0 ? step + steps : step;
 }
 
-// Rythme propre du séquenceur : un pas euclidien par grille.
+// Rythme de Harmonic Engine 2 : un pas euclidien par grille.
 [[nodiscard]] inline bool isPulse (const Settings& settings, int64_t boundary) noexcept
 {
     const auto steps = settings.steps < 1 ? 1 : settings.steps > maxSteps ? maxSteps : settings.steps;
@@ -128,8 +128,7 @@ struct Settings
 // Vrai si l'accord change à cette frontière en mode Chords Sequencer.
 [[nodiscard]] inline bool changesChord (const Settings& settings, int64_t boundary) noexcept
 {
-    return isPulse (settings, boundary)
-        && isStepChord (settings.chords[static_cast<size_t> (stepAt (settings, boundary))]);
+    return isStepChord (settings.chords[static_cast<size_t> (stepAt (settings, boundary))]);
 }
 
 // Pas dont l'accord sonne à cette position, -1 si aucun n'a encore été joué.
