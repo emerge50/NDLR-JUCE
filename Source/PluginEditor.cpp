@@ -1612,6 +1612,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     setSize (1200, 850);
     layoutDebugOverlay.restoreLayout (parameters.state);
     migrateToCompiledDefaultLayoutIfNeeded();
+    const auto layoutBeforeMigrations = parameters.state.getChildWithName ("UILayout").createCopy();
     migrateTabsOutOfParentPanelsIfNeeded();
     mirrorLfo2And3LayoutFromLfo1IfNeeded();
     migrateLfoStartModeControlsIfNeeded();
@@ -1634,6 +1635,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateLfoScopeLayoutIfNeeded();
     migrateModMatrixLayoutIfNeeded();
     migrateIncDecButtonsIfNeeded();
+    // Toutes les migrations n'exportent pas leur resultat : sans cela,
+    // NDLRSyncLayout importerait un layout perime dans ndlr-state.
+    if (! parameters.state.getChildWithName ("UILayout").isEquivalentTo (layoutBeforeMigrations))
+        exportLayoutForNextBuild (parameters.state);
     ensureGeneratorContainersAreVisible();
 
     // LENGTH occupe la même cellule que PULSE WIDTH et devient visible
@@ -2601,7 +2606,9 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
 
     // Le layout embarque contient deja le resultat de toutes ces migrations.
     // Les marquer evite de recalculer et donc de deplacer ses elements.
-    state.setProperty ("topLevelTabsLayoutVersion", 2, nullptr);
+    // Toute nouvelle migration de layout doit etre ajoutee ici lorsque
+    // ndlr-state est mis a jour, sinon elle se rejoue au premier lancement.
+    state.setProperty ("topLevelTabsLayoutVersion", 4, nullptr);
     state.setProperty ("generatorsTabsLayoutVersion", 2, nullptr);
     state.setProperty ("lfoTabsMirroredFromLfo1Version", 6, nullptr);
     state.setProperty ("lfoTabsInPanelHeaderVersion", 1, nullptr);
@@ -2615,6 +2622,16 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("rhythmModeButtonsVersion", 1, nullptr);
     state.setProperty ("padCompactVoicingLayoutVersion", 5, nullptr);
     state.setProperty ("patternEditorInGeneratorsVersion", 1, nullptr);
+    state.setProperty ("allNotesOffRedVersion", 1, nullptr);
+    state.setProperty ("dronePatternGridLayoutVersion", 2, nullptr);
+    state.setProperty ("loadButtonsRemovedVersion", 1, nullptr);
+    state.setProperty ("padVoiceLeadingButtonVersion", 1, nullptr);
+    state.setProperty ("harmonySeqGreenVersion", 1, nullptr);
+    state.setProperty ("harmonicEngineLayoutVersion", 3, nullptr);
+    state.setProperty ("harmonyStepLayoutVersion", 4, nullptr);
+    state.setProperty ("lfoScopeLayoutVersion", 1, nullptr);
+    state.setProperty ("modMatrixWideLayoutVersion", 1, nullptr);
+    state.setProperty ("incDecButtonsVersion", 1, nullptr);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     state.setProperty (fingerprintProperty, compiledFingerprint, nullptr);
 }

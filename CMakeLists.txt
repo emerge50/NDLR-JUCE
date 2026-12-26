@@ -142,6 +142,18 @@ if(BUILD_TESTING)
     add_test(NAME NDLR.EngineRegression COMMAND NDLRTests)
 endif()
 
+# JUCE only stores the 32 and 1024 px images in its generated icon. Replace it
+# with one holding every macOS size. This must run before the bundle is signed.
+if(APPLE)
+    add_custom_command(TARGET NDLR_Standalone POST_BUILD
+        COMMAND "${CMAKE_COMMAND}" -E copy
+                "${CMAKE_CURRENT_SOURCE_DIR}/Resources/NDLR.icns"
+                "$<TARGET_BUNDLE_DIR:NDLR_Standalone>/Contents/Resources/AppIcon.icns"
+        COMMENT "Installing the complete NDLR app icon"
+        VERBATIM
+    )
+endif()
+
 option(NDLR_ADHOC_SIGN_BUNDLES "Ad-hoc sign the local macOS app bundle after generation" ON)
 if(APPLE AND NDLR_ADHOC_SIGN_BUNDLES)
     add_custom_command(TARGET NDLR_Standalone POST_BUILD
