@@ -154,4 +154,55 @@ inline constexpr std::array<Scale, 15> scales {{
     Scale { { 0, 5, -1, -1, -1, -1, -1, -1 }, 2 },
     Scale { { 0, 9, -1, -1, -1, -1, -1, -1 }, 2 }
 }};
+
+// Gammes des motifs (source SCALE) en mode chromatique, depuis la fondamentale
+// de l'accord. La première qui contient tout l'accord est retenue : l'ordre va
+// de la plus simple à la plus altérée, et chacune a sept notes.
+inline constexpr std::array<Scale, 14> chordScales {{
+    Scale { { 0, 2, 4, 5, 7, 9, 11, -1 }, 7 },  // Majeure : maj, maj7, 6, sus
+    Scale { { 0, 2, 4, 5, 7, 9, 10, -1 }, 7 },  // Mixolydien : 7, 9, 13, 9sus4
+    Scale { { 0, 2, 3, 5, 7, 9, 10, -1 }, 7 },  // Dorien : m, m7, m6, m9
+    Scale { { 0, 2, 4, 6, 7, 9, 11, -1 }, 7 },  // Lydien : maj7(#11)
+    Scale { { 0, 2, 3, 5, 7, 9, 11, -1 }, 7 },  // Mineur mélodique : m(maj7)
+    Scale { { 0, 2, 4, 6, 7, 9, 10, -1 }, 7 },  // Lydien dominant : 7(b5)
+    Scale { { 0, 2, 4, 6, 8, 9, 11, -1 }, 7 },  // Lydien augmenté : aug
+    Scale { { 0, 1, 3, 5, 6, 8, 10, -1 }, 7 },  // Locrien : dim, m7(b5)
+    Scale { { 0, 2, 3, 5, 6, 8, 10, -1 }, 7 },  // Locrien 9 : m9(b5)
+    Scale { { 0, 1, 3, 4, 6, 8, 10, -1 }, 7 },  // Altérée : 7(#5), 7(b9b13)
+    Scale { { 0, 1, 4, 5, 7, 8, 10, -1 }, 7 },  // Phrygien dominant : 7(b9)
+    Scale { { 0, 1, 3, 4, 6, 8, 9, -1 }, 7 },   // VIIe mode du mineur harmonique : dim7
+    Scale { { 0, 3, 4, 6, 7, 9, 10, -1 }, 7 },  // Majeure hongroise : 7(#9)
+    Scale { { 0, 1, 3, 5, 7, 8, 10, -1 }, 7 }   // Phrygien
+}};
+
+// Gamme de l'accord, en demi-tons depuis sa fondamentale. chordMask : bit n =
+// note à n demi-tons ; keyOffset : fondamentale depuis la tonique (0..11).
+// Un accord de la tonalité (majeure en mode chromatique) garde ses notes.
+[[nodiscard]] constexpr Scale chordScale (unsigned chordMask, int keyOffset) noexcept
+{
+    const auto fits = [chordMask] (const Scale& scale)
+    {
+        auto mask = 0u;
+        for (auto i = 0; i < scale.length; ++i)
+            mask |= 1u << scale.intervals[static_cast<size_t> (i)];
+        return (chordMask & ~mask) == 0;
+    };
+    const auto& key = scales[0];
+    for (auto degree = 0; degree < key.length; ++degree)
+    {
+        if (key.intervals[static_cast<size_t> (degree)] != keyOffset)
+            continue;
+        auto mode = key;
+        for (auto i = 0; i < key.length; ++i)
+            mode.intervals[static_cast<size_t> (i)]
+                = (key.intervals[static_cast<size_t> ((degree + i) % key.length)]
+                   - keyOffset + 12) % 12;
+        if (fits (mode))
+            return mode;
+    }
+    for (const auto& scale : chordScales)
+        if (fits (scale))
+            return scale;
+    return key;
+}
 }

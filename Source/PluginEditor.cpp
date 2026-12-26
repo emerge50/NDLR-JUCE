@@ -204,7 +204,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (droneDivision, "Drone / Division");
     layoutDebugOverlay.addTarget (dronePatternSlot, "Drone / Pattern Slot");
     layoutDebugOverlay.addTarget (dronePatternSave, "Drone / Pattern Save");
-    layoutDebugOverlay.addTarget (dronePatternLoad, "Drone / Pattern Load");
     layoutDebugOverlay.addTarget (dronePatternGrid, "Drone / Pattern Grid");
     layoutDebugOverlay.addTarget (droneChannel, "Drone / MIDI Channel");
     layoutDebugOverlay.addTarget (dronePositionLabel, "Drone / Position Label");
@@ -289,7 +288,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (rhythmRotateLabel, "Rhythm / Rotate Label");
     layoutDebugOverlay.addTarget (rhythmUserSlot, "Rhythm / User Slot");
     layoutDebugOverlay.addTarget (rhythmSave, "Rhythm / Save");
-    layoutDebugOverlay.addTarget (rhythmLoad, "Rhythm / Load");
     layoutDebugOverlay.addTarget (harmonyScaleLabel, "Harmony / Scales Label",
                                   "Harmony / Mode Label");
     layoutDebugOverlay.addTarget (harmonyTypeLabel, "Harmony / Colors Label",
@@ -409,11 +407,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     droneSourceButtons[0].setConnectedEdges (juce::Button::ConnectedOnRight);
     droneSourceButtons[1].setConnectedEdges (juce::Button::ConnectedOnLeft);
     colourActionButton (dronePatternSave, ndlr::ui::green);
-    colourActionButton (dronePatternLoad, ndlr::ui::green);
-    for (auto* c : std::array<juce::Component*, 9> {
+    for (auto* c : std::array<juce::Component*, 8> {
              &droneOn, &dronePosition, &droneType, &droneDivision,
              &droneChannel, &dronePatternSlot,
-             &dronePatternSave, &dronePatternLoad, &dronePatternGrid })
+             &dronePatternSave, &dronePatternGrid })
         drone.addAndMakeVisible (*c);
     auto configureDroneLabel = [this] (juce::Label& label, const juce::String& textToUse)
     {
@@ -853,9 +850,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     rhythmUserSlot.setSelectedId (1, juce::dontSendNotification);
     rhythmEditor.addAndMakeVisible (rhythmUserSlot);
     rhythmEditor.addAndMakeVisible (rhythmSave);
-    rhythmEditor.addAndMakeVisible (rhythmLoad);
     rhythmSave.setEnabled (true); // Les 40 emplacements de rythme sont des emplacements utilisateur.
-    for (auto* button : { &patternSave, &rhythmSave, &rhythmLoad })
+    for (auto* button : { &patternSave, &rhythmSave })
         colourActionButton (*button, ndlr::ui::cyan);
     auto configureRhythmLabel = [this] (juce::Label& label, const juce::String& text)
     {
@@ -1044,11 +1040,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter (selectedMotif == 0 ? "perlin.m1" : "perlin.m2", 0.0f);
         timerCallback (mainUiTimerId);
     };
-    rhythmUserSlot.onChange = [this]
-    {
-        const auto selectedSlot = rhythmUserSlot.getSelectedId();
-        rhythmSave.setEnabled (selectedSlot >= 1 && selectedSlot <= 40);
-    };
     for (auto index = 0; index < 2; ++index)
         droneSourceButtons[static_cast<size_t> (index)].onClick = [setParameter, index]
         {
@@ -1099,21 +1090,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             setParameter ("drone.patternModifier" + number, 0.0f);
         }
     };
-    // Choisir un emplacement vide dans le menu réinitialise la grille et ses
-    // valeurs ; un emplacement utilisé se charge toujours avec LOAD. Pas
-    // d'attachement APVTS ici : seul un choix de l'utilisateur doit agir
-    // (le timer recopie le paramètre dans le menu sans notification).
-    dronePatternSlot.onChange = [this, &parameters, setParameter, resetDronePattern]
-    {
-        const auto slot = dronePatternSlot.getSelectedId();
-        if (slot < 1 || slot > 20)
-            return;
-        setParameter ("drone.patternSlot", static_cast<float> (slot));
-        const auto memory = parameters.state.getChildWithName ("DronePatternMemories")
-                                .getChildWithName ("User" + juce::String (slot));
-        if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
-            resetDronePattern();
-    };
     dronePatternSave.onClick = [this, &parameters, setParameter]
     {
         const auto slot = dronePatternSlot.getSelectedId();
@@ -1144,9 +1120,16 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter ("drone.patternSlot", static_cast<float> (slot));
         displayedDronePatternSlotsValid = false;
     };
-    dronePatternLoad.onClick = [this, &parameters, setParameter, resetDronePattern]
+    // Choisir un emplacement le charge aussitôt ; un emplacement vide remet la
+    // grille à ses valeurs initiales. Pas d'attachement APVTS ici : seul un
+    // choix de l'utilisateur doit agir (le timer recopie le paramètre dans le
+    // menu sans notification).
+    dronePatternSlot.onChange = [this, &parameters, setParameter, resetDronePattern]
     {
-        const auto slot = juce::jlimit (1, 20, dronePatternSlot.getSelectedId());
+        const auto slot = dronePatternSlot.getSelectedId();
+        if (slot < 1 || slot > 20)
+            return;
+        displayedDronePatternSlot = -1;
         const auto memories = parameters.state.getChildWithName ("DronePatternMemories");
         const auto memory = memories.getChildWithName ("User" + juce::String (slot));
         setParameter ("drone.patternSlot", static_cast<float> (slot));
@@ -1386,10 +1369,14 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         owner.refreshRhythmMemoryCache();
         displayedRhythmSlotsValid = false;
     };
-    rhythmLoad.onClick = [this, &parameters, setParameter]
+    // Comme dans le Pattern Editor, choisir un emplacement le charge aussitôt.
+    rhythmUserSlot.onChange = [this, &parameters, setParameter]
     {
         const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
-        const auto slotNumber = juce::jlimit (1, 40, rhythmUserSlot.getSelectedId());
+        const auto slotNumber = rhythmUserSlot.getSelectedId();
+        if (slotNumber < 1 || slotNumber > 40)
+            return;
+        displayedRhythmSlot = -1;
         const auto memories = parameters.state.getChildWithName ("RhythmMemories");
         auto memory = memories.getChildWithName ("User" + juce::String (slotNumber));
         // Lecture des anciennes mémoires séparées 21–40. Si M1 et M2
@@ -1403,7 +1390,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         }
         if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
         {
-            // Charger un emplacement libre cree un point de depart neutre sans
+            // Choisir un emplacement libre cree un point de depart neutre sans
             // le marquer comme utilise : SAVE reste l'action qui l'enregistre.
             setParameter (prefix + "rhythmSlot", static_cast<float> (slotNumber));
             setParameter (prefix + "rhythmMode", 0.0f);           // Normal
@@ -1614,6 +1601,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateMotifRegisterButtonsIfNeeded();
     migrateRhythmModeButtonsIfNeeded();
     migrateDronePatternGridIfNeeded();
+    migrateLoadButtonsRemovalIfNeeded();
     migratePadToCompactLayoutIfNeeded();
     migratePadVoiceLeadingButtonIfNeeded();
     migrateHarmonySeqColoursIfNeeded();
@@ -1862,9 +1850,8 @@ void NdlrAudioProcessorEditor::layoutDroneControls()
     const auto width = drone.getWidth();
     const auto right = width - 8;
     droneOn.setBounds (8, 8, 72, 24);
-    dronePatternSlot.setBounds (80, 8, 176, 24);
-    dronePatternSave.setBounds (256, 8, 64, 24);
-    dronePatternLoad.setBounds (320, 8, 64, 24);
+    dronePatternSlot.setBounds (80, 8, 240, 24);
+    dronePatternSave.setBounds (320, 8, 64, 24);
     droneChannelLabel.setBounds (right - 120, 8, 64, 24);
     droneChannel.setBounds (right - 56, 8, 56, 24);
 
@@ -2112,7 +2099,6 @@ void NdlrAudioProcessorEditor::resized()
     auto rhythmToolbar = rhythmBounds.removeFromTop (30);
     rhythmUserSlot.setBounds (rhythmToolbar.removeFromLeft (145));
     rhythmSave.setBounds (rhythmToolbar.removeFromLeft (64).reduced (3, 1));
-    rhythmLoad.setBounds (rhythmToolbar.removeFromLeft (64).reduced (3, 1));
     rhythmBounds.removeFromTop (4);
     const auto wheelSize = juce::jmin (rhythmBounds.getWidth(), rhythmBounds.getHeight());
     rhythmWheel.setBounds (rhythmBounds.removeFromLeft (wheelSize));
@@ -2834,6 +2820,27 @@ void NdlrAudioProcessorEditor::migrateDronePatternGridIfNeeded()
     exportLayoutForNextBuild (state);
 }
 
+void NdlrAudioProcessorEditor::migrateLoadButtonsRemovalIfNeeded()
+{
+    // Occupe la place des anciens boutons LOAD. Une disposition modifiée en
+    // mode Layout est laissée telle quelle.
+    constexpr auto migrationProperty = "loadButtonsRemovedVersion";
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
+        return;
+
+    if (dronePatternSlot.getBounds() == juce::Rectangle<int> { 80, 8, 176, 24 }
+        && dronePatternSave.getBounds() == juce::Rectangle<int> { 256, 8, 64, 24 })
+    {
+        dronePatternSlot.setBounds (80, 8, 240, 24);
+        dronePatternSave.setBounds (320, 8, 64, 24);
+    }
+    if (rhythmSave.getBounds() == juce::Rectangle<int> { 192, 8, 56, 24 })
+        rhythmSave.setBounds (192, 8, 112, 24);
+    state.setProperty (migrationProperty, 1, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
 void NdlrAudioProcessorEditor::migratePadToCompactLayoutIfNeeded()
 {
     // Remplace une seule fois l'ancien layout Position/Range/Spread/Poly par
@@ -2956,19 +2963,20 @@ void NdlrAudioProcessorEditor::selectMotif (int motifIndex)
     rhythmEditor.setAccentColour (accent);
     patternDisplay.setAccentColour (accent);
     rhythmWheel.setAccentColour (accent);
-    for (auto* component : std::array<juce::Component*, 8> {
+    for (auto* component : std::array<juce::Component*, 7> {
              &patternSelector, &patternSave,
-             &rhythmUserSlot, &rhythmSave, &rhythmLoad,
+             &rhythmUserSlot, &rhythmSave,
              &motif1RhythmLength, &motif1EuclideanPulses, &motif1Rotation })
         colourEditable (*component, accent);
     for (auto& button : rhythmModeButtons)
         colourSelectableButton (button, accent);
-    for (auto* button : { &patternSave, &rhythmSave, &rhythmLoad })
+    for (auto* button : { &patternSave, &rhythmSave })
         colourActionButton (*button, accent);
     colourEditable (motif1Length, accent);
     lengthLabel.setColour (juce::Label::textColourId, accent);
 
     displayedUsedMotif = -1;
+    displayedRhythmSlot = -1;
 
     // Les contrôles du Pattern Editor et ceux placés à droite de la roue sont
     // partagés visuellement, mais leurs attachments suivent le motif sélectionné.
@@ -3185,10 +3193,15 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         displayedDronePatternUsedSlots = droneUsedSlots;
         displayedDronePatternSlotsValid = true;
     }
-    // Le menu suit le paramètre (session chargée, SAVE/LOAD) sans déclencher onChange.
+    // Le menu suit le paramètre (session chargée) sans déclencher onChange. Il
+    // n'est réécrit que si le paramètre change : onChange est asynchrone, et un
+    // choix encore en attente ne doit pas être écrasé.
     if (const auto savedSlot = juce::jlimit (1, 20, rawInt ("drone.patternSlot"));
-        ! dronePatternSlot.isPopupActive() && dronePatternSlot.getSelectedId() != savedSlot)
+        ! dronePatternSlot.isPopupActive() && displayedDronePatternSlot != savedSlot)
+    {
         dronePatternSlot.setSelectedId (savedSlot, juce::dontSendNotification);
+        displayedDronePatternSlot = savedSlot;
+    }
     showToggle (motif1On, ndlr::modulation::motif1On, "motif1.on");
     showRegisterButtons (motif1RegisterButtons, ndlr::modulation::motif1Position,
                          "motif1.position");
@@ -3552,9 +3565,17 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     }
     const auto selectedRhythmDestination = selectedMotif == 0 ? ndlr::modulation::motif1Rhythm
                                                               : ndlr::modulation::motif2Rhythm;
-    if (owner.isDestinationModulated (selectedRhythmDestination))
-        rhythmUserSlot.setSelectedId (owner.getModulatedDestinationValue (selectedRhythmDestination),
-                                      juce::dontSendNotification);
+    // Même règle que pour Bass : le menu montre l'emplacement du motif affiché.
+    const auto rhythmSlot = juce::jlimit (1, 40,
+        owner.isDestinationModulated (selectedRhythmDestination)
+            ? juce::roundToInt (owner.getModulatedDestinationValue (selectedRhythmDestination))
+            : juce::roundToInt (parameters.getRawParameterValue (
+                  selectedMotif == 0 ? "motif1.rhythmSlot" : "motif2.rhythmSlot")->load()));
+    if (! rhythmUserSlot.isPopupActive() && displayedRhythmSlot != rhythmSlot)
+    {
+        rhythmUserSlot.setSelectedId (rhythmSlot, juce::dontSendNotification);
+        displayedRhythmSlot = rhythmSlot;
+    }
 
     std::array<int, 16> patternValues {};
     std::array<int, 16> patternGates {};

@@ -56,6 +56,7 @@ private:
     void migrateMotifRegisterButtonsIfNeeded();
     void migrateRhythmModeButtonsIfNeeded();
     void migrateDronePatternGridIfNeeded();
+    void migrateLoadButtonsRemovalIfNeeded();
     void migratePadToCompactLayoutIfNeeded();
     void migratePadVoiceLeadingButtonIfNeeded();
     void placePadVoiceLeadingNextToOn();
@@ -79,7 +80,7 @@ private:
     juce::ComboBox dronePosition, droneType, droneDivision, droneChannel, dronePatternSlot;
     juce::Slider droneVelocity, dronePatternLength;
     std::array<juce::TextButton, 2> droneSourceButtons;
-    juce::TextButton dronePatternSave { "SAVE" }, dronePatternLoad { "LOAD" };
+    juce::TextButton dronePatternSave { "SAVE" };
     juce::Label dronePositionLabel, droneTypeLabel, droneSourceLabel, droneDivisionLabel;
     juce::Label droneVelocityLabel, droneChannelLabel, dronePatternLengthLabel;
     ndlr::ui::DronePatternGrid dronePatternGrid;
@@ -181,7 +182,6 @@ private:
     juce::Label rhythmRotateLabel;
     juce::ComboBox rhythmUserSlot;
     juce::TextButton rhythmSave { "SAVE" };
-    juce::TextButton rhythmLoad { "LOAD" };
     juce::Slider motif1Humanize;
     juce::ComboBox motif1Accent;
     juce::Label humanizeLabel;
@@ -272,8 +272,10 @@ private:
     int displayedUsedMotif = -1;
     std::array<bool, 40> displayedRhythmUsedSlots {};
     bool displayedRhythmSlotsValid = false;
+    int displayedRhythmSlot = -1;
     std::array<bool, 20> displayedDronePatternUsedSlots {};
     bool displayedDronePatternSlotsValid = false;
+    int displayedDronePatternSlot = -1;
     std::array<int, 2> previousRhythmMode { 0, 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NdlrAudioProcessorEditor)

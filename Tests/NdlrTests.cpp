@@ -2090,6 +2090,99 @@ void testMidiClockOutputPreservesBoundaryPulse()
     expect (lastClockSample == expectedLastClockSample,
             "a boundary-rounded MIDI clock must be deferred to sample zero of the next block");
 }
+
+void testChromaticMotifScaleFollowsChord()
+{
+    using namespace ndlr::harmony;
+    NdlrEngine::MotifSettings motif;
+    motif.patternType = 1;
+    motif.position = 1;
+    const auto notes = [&motif] (const NdlrEngine::HarmonySettings& harmony)
+    {
+        std::array<int, 8> result {};
+        for (auto value = 1; value <= 8; ++value)
+            result[static_cast<size_t> (value - 1)] = NdlrEngine::motifMidiNote (harmony, motif, value);
+        return result;
+    };
+    const auto check = [&notes] (int type, int degree, std::array<int, 8> expected, const char* message)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.scale = 5; // ignoré en mode chromatique
+        harmony.colourMode = colourModeChromatic;
+        harmony.chromaticType = type;
+        harmony.degree = degree;
+        expect (notes (harmony) == expected, message);
+    };
+    check (7, 0, { 48, 50, 52, 53, 55, 57, 59, 60 }, "Cmaj7: C major");
+    check (9, 0, { 48, 50, 51, 53, 55, 57, 58, 60 }, "Cm7: C dorian");
+    check (8, 0, { 48, 50, 52, 53, 55, 57, 58, 60 }, "C7: C mixolydian");
+    check (31, 0, { 48, 50, 52, 54, 55, 57, 59, 60 }, "Cmaj7(#11): C lydian");
+    check (12, 0, { 48, 49, 51, 52, 54, 56, 57, 60 }, "Cdim7: harmonic minor mode VII");
+    check (29, 0, { 48, 49, 52, 53, 55, 56, 58, 60 }, "C7(b9): phrygian dominant");
+    check (9, 2, { 52, 53, 55, 57, 59, 60, 62, 64 }, "Em7 belongs to C major and keeps its notes");
+    check (7, 2, { 52, 54, 56, 57, 59, 61, 63, 64 }, "Emaj7: E major");
+
+    // Tout accord, y compris ceux de Harmonic Engine 2, est contenu dans sa gamme.
+    const auto contains = [&notes, &motif] (NdlrEngine::HarmonySettings harmony)
+    {
+        std::array<bool, 12> classes {};
+        for (const auto note : notes (harmony))
+            classes[static_cast<size_t> (note % 12)] = true;
+        auto chordMotif = motif;
+        chordMotif.patternType = 0;
+        for (auto value = 1; value <= 7; ++value)
+            if (! classes[static_cast<size_t> (
+                    NdlrEngine::motifMidiNote (harmony, chordMotif, value) % 12)])
+                return false;
+        return true;
+    };
+    NdlrEngine::HarmonySettings harmony;
+    harmony.colourMode = colourModeChromatic;
+    for (harmony.root = 0; harmony.root < 12; ++harmony.root)
+    {
+        harmony.engineChord = -1;
+        for (harmony.degree = 0; harmony.degree < 7; ++harmony.degree)
+            for (harmony.chromaticType = 0;
+                 harmony.chromaticType < static_cast<int> (chromaticChords.size());
+                 ++harmony.chromaticType)
+                expect (contains (harmony), "the motif scale must contain the chromatic chord");
+        for (auto code = 0; code < 128; ++code)
+            if (ndlr::harmonic::isValidChord (code))
+            {
+                harmony.engineChord = code;
+                expect (contains (harmony), "the motif scale must contain the engine chord");
+            }
+    }
+
+    // Le mode diatonique garde la gamme choisie, depuis la tonique.
+    NdlrEngine::HarmonySettings diatonic;
+    diatonic.scale = 1;
+    diatonic.degree = 3;
+    expect (notes (diatonic) == std::array<int, 8> { 48, 50, 51, 53, 55, 57, 58, 60 },
+            "diatonic mode keeps the selected scale from the tonic");
+
+    // Bass en source KEY reste sur la tonique, quel que soit l'accord.
+    NdlrEngine engine;
+    engine.prepare (48000.0);
+    NdlrEngine::MotifSettings off;
+    off.enabled = false;
+    NdlrEngine::DroneSettings bass;
+    bass.enabled = true;
+    bass.source = 0;
+    bass.type = 0;
+    NdlrEngine::HarmonySettings key;
+    key.root = 2; // D
+    key.degree = 4;
+    key.colourMode = colourModeChromatic;
+    key.chromaticType = 9;
+    juce::MidiBuffer midi;
+    engine.process (midi, 512, hostPosition (0.0), true, {}, key, off, off, bass, {});
+    auto bassNote = -1;
+    for (const auto metadata : midi)
+        if (metadata.getMessage().isNoteOn())
+            bassNote = metadata.getMessage().getNoteNumber();
+    expect (bassNote >= 0 && bassNote % 12 == 2, "Bass KEY source must stay on the key root");
+}
 }
 
 int main()
@@ -2105,6 +2198,7 @@ int main()
     testDroneTriggersAreSampleAccurate();
     testDroneIgnoresColourChanges();
     testHarmonySequencerAlgorithm();
+    testChromaticMotifScaleFollowsChord();
     testHarmonySequencerInEngine();
     testHarmonicEngineMatchesMaxScript();
     testHarmonicEngineRulesAndMemory();
