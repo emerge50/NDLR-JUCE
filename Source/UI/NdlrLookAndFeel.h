@@ -45,6 +45,35 @@ inline juce::Rectangle<int> getIncDecValueBounds (juce::Slider& slider)
     return juce::Rectangle<int> (valueWidth, valueHeight).withCentre (bounds.getCentre());
 }
 
+// Écrit un nom d'accord en entier dans sa zone : la police se réduit à la
+// largeur disponible, et un nom long passe sur deux lignes à sa parenthèse
+// quand cela permet de l'écrire plus gros.
+inline void drawChordName (juce::Graphics& g, const juce::String& name,
+                           juce::Rectangle<float> area, float maximumSize)
+{
+    const auto fittedSize = [&] (const juce::StringArray& lines)
+    {
+        auto width = 1.0f;
+        const juce::Font font { juce::FontOptions { maximumSize, juce::Font::bold } };
+        for (const auto& line : lines)
+            width = juce::jmax (width, juce::GlyphArrangement::getStringWidth (font, line));
+        return juce::jmin (maximumSize, maximumSize * (area.getWidth() - 1.0f) / width,
+                           area.getHeight() / static_cast<float> (lines.size()));
+    };
+    juce::StringArray lines { name };
+    if (const auto bracket = name.indexOfChar ('('); bracket > 0)
+    {
+        const juce::StringArray split { name.substring (0, bracket), name.substring (bracket) };
+        if (fittedSize (split) > fittedSize (lines))
+            lines = split;
+    }
+    const auto size = fittedSize (lines);
+    g.setFont (juce::FontOptions { size, juce::Font::bold });
+    auto rows = area.withSizeKeepingCentre (area.getWidth(), size * static_cast<float> (lines.size()));
+    for (const auto& line : lines)
+        g.drawText (line, rows.removeFromTop (size), juce::Justification::centred, false);
+}
+
 class IncDecButton final : public juce::Button
 {
 public:

@@ -61,6 +61,10 @@ public:
     [[nodiscard]] NdlrEngine& getEngine() noexcept { return engine; }
     // Réglages courants du séquenceur harmonique (paramètres harmonySeq.*).
     [[nodiscard]] ndlr::sequencer::Settings getHarmonySequencerSettings() const noexcept;
+    // Accords du Step Sequencer, enregistrés avec le projet.
+    void setHarmonySteps (const ndlr::sequencer::StepChords& chords);
+    // Pas que modifie le degré en train d'être choisi sur la roue, -1 : aucun.
+    void setEditedHarmonyStep (int step) noexcept { editedHarmonyStep.store (step); }
     // Mémoire de Harmonic Engine 2 : chaque modification est recopiée dans
     // l'état sauvegardé. À appeler depuis le thread de l'interface.
     bool rateHarmonicTransition (bool liked);
@@ -243,16 +247,16 @@ private:
     std::atomic<int> harmonyTriggerCounter { 0 };
     std::atomic<int> manualDegreeChanges { 0 };
     std::atomic<bool> committingSequencerChord { false };
+    std::atomic<int> editedHarmonyStep { -1 }, manualHarmonyStep { -1 };
     int lastCommittedSequencerCounter = 0;
     struct HarmonySequencerRefs
     {
         std::atomic<float>* on = nullptr; std::atomic<float>* hold = nullptr;
-        std::atomic<float>* autoColour = nullptr; std::atomic<float>* bars = nullptr;
-        std::atomic<float>* steps = nullptr; std::atomic<float>* pulses = nullptr;
-        std::atomic<float>* rotation = nullptr; std::atomic<float>* tension = nullptr;
-        std::atomic<float>* variation = nullptr; std::atomic<float>* phrase = nullptr;
+        std::atomic<float>* bars = nullptr; std::atomic<float>* steps = nullptr;
+        std::atomic<float>* pulses = nullptr; std::atomic<float>* rotation = nullptr;
         std::atomic<float>* seed = nullptr;
     } harmonySequencer;
+    std::array<std::atomic<int>, ndlr::sequencer::maxSteps> harmonySteps {};
     struct HarmonicEngineRefs
     {
         std::atomic<float>* algorithm = nullptr; std::atomic<float>* tension = nullptr;

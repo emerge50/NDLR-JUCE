@@ -12,6 +12,7 @@
 #include "UI/LfoScope.h"
 #include "UI/PerlinDisplay.h"
 #include "UI/HarmonySequencerView.h"
+#include "UI/HarmonyStepGrid.h"
 
 class NdlrAudioProcessorEditor final : public juce::AudioProcessorEditor,
                                        private juce::MultiTimer,
@@ -55,6 +56,17 @@ private:
     void layoutHarmonicEngineTopRow();
     void layoutHarmonicEngineGrid();
     void showHarmonicMemoryMenu();
+    void migrateHarmonyStepLayoutIfNeeded();
+    void layoutHarmonyStepSequencer();
+    void selectHarmonyStep (int step);
+    void writeSelectedHarmonyStep (int degree);
+    void writeSelectedHarmonyTonality (int root, int scale);
+    void updateHarmonyScaleTarget();
+    void copyHarmonySteps();
+    void copyHarmonicEngineChords();
+    void pasteHarmonySteps();
+    void showClearHarmonyStepsMenu();
+    [[nodiscard]] ndlr::sequencer::PanelChord panelChord() const;
     void teachHarmonicProgression();
     void chooseHarmonicProfile (bool save);
     void migrateMotifSourceButtonsIfNeeded();
@@ -123,16 +135,20 @@ private:
     // Onglet Harmony Seq : séquenceur harmonique algorithmique.
     juce::Component harmonySeqTabPage;
     ndlr::ui::HarmonySequencerView harmonySeqView;
-    juce::ToggleButton harmonySeqOn { "ON" }, harmonySeqHold { "HOLD" },
-                       harmonySeqAutoColour { "AUTO COLOR" };
-    juce::ComboBox harmonySeqPhrase;
-    std::array<juce::Slider, 7> harmonySeqControls; // STEPS, PULSES, ROT, TENSION, VAR, SEED, DIV (mesures)
-    std::array<juce::Label, 8> harmonySeqLabels;    // + PHRASE
-    // Harmonic Engine 2 : remplace la deuxième ligne de réglages.
+    juce::ToggleButton harmonySeqOn { "ON" }, harmonySeqHold { "HOLD" };
+    std::array<juce::Slider, 4> harmonySeqControls; // DIV (mesures), STEPS, PULSES, ROT
+    std::array<juce::Label, 4> harmonySeqLabels;
+    // Step Sequencer : pas, sélection et presse-papiers d'accords.
+    ndlr::ui::HarmonyStepGrid harmonyStepGrid;
+    juce::TextButton harmonyStepCopy { "COPY" }, harmonyStepPaste { "PASTE" }, harmonyStepClear { "CLEAR" };
+    std::vector<int> harmonyClipboard;
+    int selectedHarmonyStep = -1;
+    int editedHarmonyColour = 0; // couleur du panneau déjà prise en compte
+    // Harmonic Engine 2.
     static constexpr int harmonicControlCount = 13, harmonicLoopIndex = 12;
     int harmonicMode = 0; // 0 majeur, 1 mineur : mode proposé pour l'apprentissage
     juce::ComboBox harmonySeqAlgorithm;
-    juce::TextButton harmonicLike { "LIKE" }, harmonicDislike { "DISLIKE" }, harmonicMemory { "MEMORY" };
+    juce::TextButton harmonicLike { "LIKE" }, harmonicDislike { "DISLIKE" }, harmonicMemory { "MEMORY" }, harmonicCopy { "COPY" };
     std::array<juce::Slider, harmonicControlCount> harmonicControls;
     std::array<juce::Label, harmonicControlCount> harmonicLabels;
     std::unique_ptr<juce::FileChooser> harmonicProfileChooser;
@@ -266,11 +282,10 @@ private:
     std::array<std::unique_ptr<SliderAttachment>,8> modSlotAmountAttachment;
     std::unique_ptr<ButtonAttachment> perlinOnAttachment, perlinM1Attachment, perlinM2Attachment;
     std::array<std::unique_ptr<SliderAttachment>, 7> perlinControlAttachments;
-    std::unique_ptr<ButtonAttachment> harmonySeqOnAttachment, harmonySeqHoldAttachment,
-                                      harmonySeqAutoColourAttachment;
-    std::unique_ptr<ComboAttachment> harmonySeqPhraseAttachment, harmonySeqAlgorithmAttachment;
+    std::unique_ptr<ButtonAttachment> harmonySeqOnAttachment, harmonySeqHoldAttachment;
+    std::unique_ptr<ComboAttachment> harmonySeqAlgorithmAttachment;
     std::array<std::unique_ptr<SliderAttachment>, harmonicControlCount> harmonicControlAttachments;
-    std::array<std::unique_ptr<SliderAttachment>, 7> harmonySeqControlAttachments;
+    std::array<std::unique_ptr<SliderAttachment>, 4> harmonySeqControlAttachments;
     std::array<bool, 20> displayedUsedSlots {};
     int displayedUsedMotif = -1;
     std::array<bool, 40> displayedRhythmUsedSlots {};

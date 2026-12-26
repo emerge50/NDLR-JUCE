@@ -118,21 +118,18 @@ NdlrAudioProcessor::~NdlrAudioProcessor()
 
 ndlr::sequencer::Settings NdlrAudioProcessor::getHarmonySequencerSettings() const noexcept
 {
-    static constexpr std::array<int, 5> phraseLengths { 0, 2, 4, 8, 16 };
     const auto& refs = harmonySequencer;
     ndlr::sequencer::Settings settings;
     settings.enabled = refs.on->load() >= 0.5f;
     settings.hold = refs.hold->load() >= 0.5f;
-    settings.autoColour = refs.autoColour->load() >= 0.5f;
     settings.gridBars = juce::jlimit (1, 32, juce::roundToInt (refs.bars->load()));
     settings.steps = juce::roundToInt (refs.steps->load());
     settings.pulses = juce::roundToInt (refs.pulses->load());
     settings.rotation = juce::roundToInt (refs.rotation->load());
-    settings.tension = juce::roundToInt (refs.tension->load());
-    settings.variation = juce::roundToInt (refs.variation->load());
-    settings.phrase = phraseLengths[static_cast<size_t> (
-        juce::jlimit (0, 4, juce::roundToInt (refs.phrase->load())))];
     settings.seed = juce::roundToInt (refs.seed->load());
+    for (size_t step = 0; step < settings.chords.size(); ++step)
+        settings.chords[step] = harmonySteps[step].load();
+    settings.manualStep = manualHarmonyStep.load();
     settings.useHarmonicEngine = harmonicEngine.algorithm->load() >= 0.5f;
     settings.harmonic.tension = juce::roundToInt (harmonicEngine.tension->load());
     settings.harmonic.chromaticism = juce::roundToInt (harmonicEngine.chroma->load());
@@ -152,6 +149,20 @@ namespace
 {
 const juce::Identifier harmonicMemoryProperty { "harmonicEngineMemory" };
 const juce::Identifier harmonicLoopProperty { "harmonicEngineLoop" }; // huit codes d'accords
+const juce::Identifier harmonyStepsProperty { "harmonyStepChords" };  // seize codes d'accords
+}
+
+void NdlrAudioProcessor::setHarmonySteps (const ndlr::sequencer::StepChords& chords)
+{
+    juce::StringArray codes;
+    for (size_t step = 0; step < chords.size(); ++step)
+    {
+        const auto code = ndlr::sequencer::isStepChord (chords[step])
+            ? chords[step] : ndlr::sequencer::emptyStep;
+        harmonySteps[step].store (code);
+        codes.add (juce::String (code));
+    }
+    parameters.state.setProperty (harmonyStepsProperty, codes.joinIntoString (" "), nullptr);
 }
 
 void NdlrAudioProcessor::storeHarmonicMemory()
@@ -207,7 +218,10 @@ void NdlrAudioProcessor::clearHarmonicMemory()
 void NdlrAudioProcessor::parameterChanged (const juce::String&, float)
 {
     if (! committingSequencerChord.load())
+    {
+        manualHarmonyStep.store (editedHarmonyStep.load());
         manualDegreeChanges.fetch_add (1);
+    }
 }
 
 float NdlrAudioProcessor::getLfoShapeValue (int lfo, double cyclePhase, uint64_t cycle) const noexcept
@@ -648,19 +662,14 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     // Séquenceur harmonique (onglet Harmony Seq).
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.on", 1 }, "Harmony Seq On", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.hold", 1 }, "Harmony Seq Hold", false));
-    layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "harmonySeq.autoColour", 1 }, "Harmony Seq Auto Color", false));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.bars", 1 }, "Harmony Seq Bars", 1, 32, 1));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.steps", 1 }, "Harmony Seq Steps", 1, 16, 4));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.pulses", 1 }, "Harmony Seq Pulses", 1, 16, 4));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.rotation", 1 }, "Harmony Seq Rotation", 0, 15, 0));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.tension", 1 }, "Harmony Seq Tension", 0, 100, 30));
-    layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.variation", 1 }, "Harmony Seq Variation", 0, 100, 10));
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.phrase", 1 }, "Harmony Seq Phrase",
-        juce::StringArray { "Off", "2", "4", "8", "16" }, 3));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonySeq.seed", 1 }, "Harmony Seq Seed", 1, 999, 1));
     // Harmonic Engine 2 (portage du patch Max) : mêmes valeurs par défaut.
     layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "harmonySeq.algorithm", 1 }, "Harmony Seq Algorithm",
-        juce::StringArray { "Functional", "Harmonic Engine 2" }, 0));
+        juce::StringArray { "Step Sequencer", "Harmonic Engine 2" }, 0));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.tension", 1 }, "Harmonic Engine Tension", 0, 100, 45));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.chroma", 1 }, "Harmonic Engine Chromaticism", 0, 100, 35));
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "harmonicEngine.complexity", 1 }, "Harmonic Engine Complexity", 0, 100, 55));
@@ -763,10 +772,10 @@ void NdlrAudioProcessor::cacheParameterPointers()
     harmonyColourMode = get ("harmony.colourMode");
     harmonyChromaticType = get ("harmony.chromaticType");
     harmonyEleventh = get ("harmony.eleventh");
-    harmonySequencer = { get ("harmonySeq.on"), get ("harmonySeq.hold"), get ("harmonySeq.autoColour"),
-                         get ("harmonySeq.bars"), get ("harmonySeq.steps"), get ("harmonySeq.pulses"),
-                         get ("harmonySeq.rotation"), get ("harmonySeq.tension"),
-                         get ("harmonySeq.variation"), get ("harmonySeq.phrase"), get ("harmonySeq.seed") };
+    harmonySequencer = { get ("harmonySeq.on"), get ("harmonySeq.hold"), get ("harmonySeq.bars"),
+                         get ("harmonySeq.steps"), get ("harmonySeq.pulses"),
+                         get ("harmonySeq.rotation"), get ("harmonySeq.seed") };
+    for (auto& chord : harmonySteps) chord.store (ndlr::sequencer::emptyStep);
     harmonicEngine = { get ("harmonySeq.algorithm"),
                        get ("harmonicEngine.tension"),
                        get ("harmonicEngine.chroma"),
@@ -941,9 +950,6 @@ void NdlrAudioProcessor::timerCallback()
         committingSequencerChord.store (true);
         set ("harmony.degree", static_cast<float> (output.degree + 1));
         committingSequencerChord.store (false);
-        if (output.colour >= 0
-            && juce::roundToInt (harmonyColourMode->load()) == ndlr::harmony::colourModeDiatonic)
-            set ("harmony.type", static_cast<float> (output.colour));
     }
 }
 
@@ -2144,6 +2150,14 @@ void NdlrAudioProcessor::setStateInformation (const void* data, int size)
                 for (auto i = 0; complete && i < codes.size(); ++i)
                     loop[static_cast<size_t> (i)] = codes[i].getIntValue();
                 engine.restoreHarmonicLoop (complete ? &loop : nullptr);
+            }
+            {
+                const auto codes = juce::StringArray::fromTokens (
+                    restoredState[harmonyStepsProperty].toString(), " ", {});
+                auto chords = ndlr::sequencer::emptySteps();
+                for (size_t step = 0; codes.size() == ndlr::sequencer::maxSteps && step < chords.size(); ++step)
+                    chords[step] = codes[static_cast<int> (step)].getIntValue();
+                setHarmonySteps (chords);
             }
             pendingMidiKey.store (-1);
             pendingMidiDegree.store (-1);
