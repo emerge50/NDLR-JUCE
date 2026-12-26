@@ -339,7 +339,6 @@ public:
         jassert (choice >= 1 && choice <= 6);
         setClickingTogglesState (true);
         setRadioGroupId (0x504144, juce::dontSendNotification);
-        setTooltip (names[static_cast<size_t> (choice - 1)]);
     }
 
     int getChoice() const noexcept { return choice; }

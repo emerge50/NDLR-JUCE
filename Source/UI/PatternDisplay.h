@@ -3,7 +3,7 @@
 
 namespace ndlr::ui
 {
-class PatternDisplay final : public juce::Component, public juce::SettableTooltipClient
+class PatternDisplay final : public juce::Component
 {
 public:
     std::function<void (int step, int value)> onStepChanged;
@@ -60,11 +60,6 @@ public:
         const auto overGate = isNearGateHandle (event.position, step);
         setMouseCursor (overGate ? juce::MouseCursor::LeftRightResizeCursor
                                 : juce::MouseCursor::UpDownResizeCursor);
-        setTooltip (overGate
-            ? "Gate step " + juce::String (step + 1) + ": "
-                + juce::String (patternGates[static_cast<size_t> (step)]) + "/127"
-            : "Pattern step " + juce::String (step + 1)
-                + ": vertical = note, horizontal = gate");
     }
 
     void paint (juce::Graphics& g) override

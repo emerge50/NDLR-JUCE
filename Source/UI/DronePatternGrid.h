@@ -10,8 +10,7 @@
 
 namespace ndlr::ui
 {
-class DronePatternGrid final : public juce::Component,
-                               public juce::SettableTooltipClient
+class DronePatternGrid final : public juce::Component
 {
 public:
     std::function<void (int step, int state)> onStateChanged;
@@ -114,37 +113,23 @@ public:
         if (rangeHandleBounds().expanded (7.0f, 5.0f).contains (event.position))
         {
             setMouseCursor (juce::MouseCursor::LeftRightResizeCursor);
-            setTooltip ("Pattern length: " + juce::String (length));
             return;
         }
 
-        const auto step = stepFromPointer (event.position);
-        const auto index = static_cast<size_t> (step);
         if (modifierArea().contains (event.position))
         {
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            setTooltip ("Step " + juce::String (step + 1) + " modifier: "
-                        + ndlr::drone::modifierName (
-                            juce::jlimit (0, ndlr::drone::count - 1, modifiers[index])));
             return;
         }
         if (toggleArea().contains (event.position))
         {
             setMouseCursor (juce::MouseCursor::PointingHandCursor);
-            setTooltip ("Step " + juce::String (step + 1)
-                        + (states[index] == 1 ? ": ON" : ": OFF"));
             return;
         }
 
         const auto gateStep = gateStepNear (event.position);
         setMouseCursor (gateStep >= 0 ? juce::MouseCursor::LeftRightResizeCursor
                                      : juce::MouseCursor::UpDownResizeCursor);
-        setTooltip ("Step " + juce::String (step + 1)
-                    + ": velocity " + juce::String (velocities[index])
-                    + ", gate " + juce::String (gates[index]) + "/127"
-                    + (extensions[index] > 0
-                           ? ", +" + juce::String (extensions[index]) + " tied step(s)"
-                           : juce::String()));
     }
 
     void paint (juce::Graphics& g) override
