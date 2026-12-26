@@ -2034,6 +2034,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
                 settings.patternSteps[static_cast<size_t> (step)] = perlinNoise.patternValue (
                     step, settings.length, motif, maximum, x, y,
                     static_cast<float> (perlinZoomValue),
+                    static_cast<float> (perlinResolutionValue),
                     static_cast<float> (perlinSpacingValue),
                     roughness, persistence, brightness);
             settings.customPattern = true;

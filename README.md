@@ -342,7 +342,7 @@ ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
 | `PER` | Quantité de petits détails |
 | `LUM` | Luminosité : plus elle est basse, plus les notes sont graves |
 | `SEED` | Change l'image, de 0 à 999 |
-| `RES` | Finesse de l'affichage, sans effet sur les notes |
+| `RES` | Largeur de l'image lue par les 16 pas. Bas : courbes douces. Haut : courbes plus agitées. Règle aussi la finesse de l'affichage. |
 
 ## Harmony Seq
 

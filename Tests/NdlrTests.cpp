@@ -1925,16 +1925,43 @@ void testPerlinPatternLengthTrimsFromTheRight()
     std::array<int, 16> fullPattern {};
     for (auto step = 0; step < 16; ++step)
         fullPattern[static_cast<size_t> (step)] = noise.patternValue (
-            step, 16, 0, 60, 241.0f, 617.0f, 42.0f, 19.0f,
+            step, 16, 0, 60, 241.0f, 617.0f, 42.0f, 32.0f, 19.0f,
             2.1f, 0.47f, 0.86f);
 
     for (auto reducedLength = 1; reducedLength < 16; ++reducedLength)
         for (auto step = 0; step < reducedLength; ++step)
             expect (noise.patternValue (step, reducedLength, 0, 60,
-                                        241.0f, 617.0f, 42.0f, 19.0f,
+                                        241.0f, 617.0f, 42.0f, 32.0f, 19.0f,
                                         2.1f, 0.47f, 0.86f)
                         == fullPattern[static_cast<size_t> (step)],
                     "reducing Perlin pattlen must preserve the left-hand values");
+}
+
+void testPerlinResolutionChangesTheCurve()
+{
+    ndlr::PerlinNoise noise;
+    noise.setSeed (73);
+    const auto value = [&noise] (int step, float resolution, int motif)
+    {
+        return noise.patternValue (step, 16, motif, 60, 241.0f, 617.0f, 12.0f,
+                                   resolution, 19.0f, 2.1f, 0.47f, 0.86f);
+    };
+
+    for (auto motif = 0; motif < 2; ++motif)
+    {
+        expect (value (0, 10.0f, motif) == value (0, 80.0f, motif),
+                "Perlin RES must keep the first step in place");
+
+        auto differences = 0;
+        for (auto step = 0; step < 16; ++step)
+            differences += value (step, 32.0f, motif) != value (step, 64.0f, motif) ? 1 : 0;
+        expect (differences > 0, "Perlin RES must change the pattern values");
+
+        // Doubler RES double la largeur lue : le pas n tombe sur l'ancien pas 2n.
+        for (auto step = 0; step < 8; ++step)
+            expect (value (step, 64.0f, motif) == value (step * 2, 32.0f, motif),
+                    "Perlin RES must scale the width covered by the pattern");
+    }
 }
 
 void testActivePatternAmplitude()
@@ -2218,6 +2245,7 @@ int main()
     testPadAutoInversionRespectsPositionRegister();
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
+    testPerlinResolutionChangesTheCurve();
     testActivePatternAmplitude();
     testExternalMidiClockTransport();
     testMidiClockOutput();
