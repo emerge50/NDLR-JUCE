@@ -73,7 +73,7 @@ target_sources(NDLR PRIVATE
     Source/UI/PadVoicingPreview.h
     Source/UI/LayoutDebugOverlay.cpp
     Source/UI/LayoutDebugOverlay.h
-    Source/UI/ModulationScope.h
+    Source/UI/LfoScope.h
     Source/UI/PerlinDisplay.h
     Source/UI/HarmonySequencerView.h
     Source/Engine/NdlrEngine.cpp

@@ -493,12 +493,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         layoutDebugOverlay.addTarget (slotLabel, "Matrix 2 / Header " + slotHeaders[i]);
     }
     modSlotLabels[5].setVisible (false);
-    modScopeLabel.setText ("SCOPE", juce::dontSendNotification);
-    modScopeLabel.setColour (juce::Label::textColourId, ndlr::ui::muted);
-    modScopeLabel.setFont (juce::FontOptions { 13.0f, juce::Font::bold });
-    modScopeLabel.setJustificationType (juce::Justification::centred);
-    modMatrix.addAndMakeVisible (modScopeLabel);
-    layoutDebugOverlay.addTarget (modScopeLabel, "Matrix 2 / Header Scope");
     for (auto* label : { &modCcNumberLabel, &modCcChannelLabel })
     {
         label->setColour (juce::Label::textColourId, ndlr::ui::muted);
@@ -578,10 +572,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         for(auto* s:{&modLfoRate[static_cast<size_t>(i)],&modLfoProbability[static_cast<size_t>(i)],&modLfoPulseWidth[static_cast<size_t>(i)],&modLfoLength[static_cast<size_t>(i)],&modLfoPhase[static_cast<size_t>(i)]}) { s->setSliderStyle(juce::Slider::IncDecButtons); s->setTextBoxStyle(juce::Slider::TextBoxLeft,false,44,20); }
         modLfoRate[n].setTextBoxStyle (juce::Slider::TextBoxLeft, false, 62, 20);
         modLfoRate[n].setTextValueSuffix (" Hz");
-        modLfoPhase[n].setTextValueSuffix (" %");
         modLfoAmplitude[n].setSliderStyle (juce::Slider::IncDecButtons);
         modLfoAmplitude[n].setTextBoxStyle (juce::Slider::TextBoxLeft, false, 48, 20);
-        modLfoAmplitude[n].setTextValueSuffix (" %");
         modLfoPulseWidth[static_cast<size_t>(i)].setEnabled (false);
         for(auto* c:std::array<juce::Component*,12>{&modLfoShape[n],&modLfoDivision[n],&modLfoMode[n],&modLfoRate[n],&modLfoProbability[n],&modLfoPulseWidth[n],&modLfoLength[n],&modLfoPhase[n],&modLfoAmplitudeSource[n],&modLfoAmplitude[n],&modLfoAmplitudeCcNumber[n],&modLfoAmplitudeCcChannel[n]}) lfoTabPages[n].addAndMakeVisible(*c);
         modLfoDivision[static_cast<size_t>(i)].setVisible (false);
@@ -590,7 +582,11 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         modLfoAmplitudeCcChannel[n].setVisible (false);
         modLfoTabLabels[n][7].setVisible (false);
         modLfoTabLabels[n][8].setVisible (false);
+        // MODE occupe la place de l'ancien libellé RATE Hz / DIV.
+        modLfoTabLabels[n][1].setVisible (false);
+        lfoTabPages[n].addAndMakeVisible (modLfoScopes[n]);
         const auto layoutPrefix = "LFO Tabs / LFO " + juce::String (i + 1) + " / ";
+        layoutDebugOverlay.addTarget (modLfoScopes[n], layoutPrefix + "Scope");
         layoutDebugOverlay.addTarget (modLfoShape[n], layoutPrefix + "Shape");
         layoutDebugOverlay.addTarget (modLfoRate[n], layoutPrefix + "Rate");
         layoutDebugOverlay.addTarget (modLfoDivision[n], layoutPrefix + "Division");
@@ -647,8 +643,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         for(auto* c:std::array<juce::Component*,5>{&modSlotOn[static_cast<size_t>(i)],&modSlotSource[static_cast<size_t>(i)],&modSlotDestination[static_cast<size_t>(i)],&modSlotAmount[static_cast<size_t>(i)],&range}) modMatrix.addAndMakeVisible(*c);
         modMatrix.addChildComponent (modSlotCcNumber[static_cast<size_t> (i)]);
         modMatrix.addChildComponent (modSlotCcChannel[static_cast<size_t> (i)]);
-        modMatrix.addAndMakeVisible (modSlotScope[static_cast<size_t> (i)]);
-        layoutDebugOverlay.addTarget(modSlotOn[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" On"); layoutDebugOverlay.addTarget(modSlotSource[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" Source"); layoutDebugOverlay.addTarget(modSlotDestination[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" Destination"); layoutDebugOverlay.addTarget(modSlotAmount[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" Amount"); layoutDebugOverlay.addTarget(range,"Matrix 3 / Slot "+juce::String(i+1)+" Range"); layoutDebugOverlay.addTarget(modSlotScope[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" Scope");
+        layoutDebugOverlay.addTarget(modSlotOn[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" On"); layoutDebugOverlay.addTarget(modSlotSource[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" Source"); layoutDebugOverlay.addTarget(modSlotDestination[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" Destination"); layoutDebugOverlay.addTarget(modSlotAmount[static_cast<size_t>(i)],"Matrix 2 / Slot "+juce::String(i+1)+" Amount"); layoutDebugOverlay.addTarget(range,"Matrix 3 / Slot "+juce::String(i+1)+" Range");
         layoutDebugOverlay.addTarget (modSlotCcNumber[static_cast<size_t> (i)], "Matrix 2 / Slot " + juce::String (i + 1) + " CC Number");
         layoutDebugOverlay.addTarget (modSlotCcChannel[static_cast<size_t> (i)], "Matrix 2 / Slot " + juce::String (i + 1) + " CC Channel");
     }
@@ -1488,6 +1483,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     // Tous les contrôles +/- partagent la même géométrie et le même geste :
     // moins à gauche, valeur éditable/glissable au centre, plus à droite.
     ndlr::ui::configureIncDecSliders (*this);
+    // Les pages d'onglets cachées n'ont pas encore de parent : le parcours
+    // ci-dessus ne les atteint pas et leurs boutons +/- seraient différents.
+    for (auto& page : lfoTabPages)
+        ndlr::ui::configureIncDecSliders (page);
 
     // Les Attachments assurent la synchronisation bidirectionnelle entre les
     // contrôles graphiques et les paramètres sauvegardés/automatisables.
@@ -1607,6 +1606,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateHarmonySeqColoursIfNeeded();
     migrateHarmonicEngineLayoutIfNeeded();
     migratePatternEditorIntoGeneratorsIfNeeded();
+    migrateLfoScopeLayoutIfNeeded();
+    migrateModMatrixLayoutIfNeeded();
     ensureGeneratorContainersAreVisible();
 
     // LENGTH occupe la même cellule que PULSE WIDTH et devient visible
@@ -2006,82 +2007,7 @@ void NdlrAudioProcessorEditor::resized()
     lfoTabs.setBounds (lfoBounds);
     modMatrix.setBounds (modulationArea);
     layoutLfoTabs();
-    auto slotsArea = modMatrix.getLocalBounds().reduced(12).withTrimmedTop(26);
-
-    auto slotHeader=slotsArea.removeFromTop(18);
-    static constexpr int modMidiCompositeWidth = 190;
-    static constexpr int modMidiDestinationWidth = 88;
-    static constexpr int modMidiCcWidth = 52;
-    static constexpr int modMidiChannelWidth = modMidiCompositeWidth
-                                             - modMidiDestinationWidth
-                                             - modMidiCcWidth;
-    auto anyMidiCcDestination = false;
-    for (auto i = 0; i < 8; ++i)
-        anyMidiCcDestination = anyMidiCcDestination
-            || juce::roundToInt (owner.getParameters().getRawParameterValue (
-                "mod.slot" + juce::String (i + 1) + ".destination")->load())
-                    == ndlr::modulation::midiCc
-            || juce::roundToInt (owner.getParameters().getRawParameterValue (
-                "mod.slot" + juce::String (i + 1) + ".source")->load()) == 6;
-
-    modSlotLabels[0].setBounds (slotHeader.removeFromLeft (38));
-    modSlotLabels[1].setBounds (slotHeader.removeFromLeft (90));
-    modSlotLabels[2].setBounds (slotHeader.removeFromLeft (
-        anyMidiCcDestination ? modMidiDestinationWidth : modMidiCompositeWidth));
-    if (anyMidiCcDestination)
-    {
-        modCcNumberLabel.setBounds (slotHeader.removeFromLeft (modMidiCcWidth));
-        modCcChannelLabel.setBounds (slotHeader.removeFromLeft (modMidiChannelWidth));
-    }
-    else
-    {
-        const auto destinationHeader = modSlotLabels[2].getBounds();
-        modCcNumberLabel.setBounds (destinationHeader.getX() + modMidiDestinationWidth,
-                                    destinationHeader.getY(), modMidiCcWidth,
-                                    destinationHeader.getHeight());
-        modCcChannelLabel.setBounds (destinationHeader.getX() + modMidiDestinationWidth + modMidiCcWidth,
-                                     destinationHeader.getY(), modMidiChannelWidth,
-                                     destinationHeader.getHeight());
-    }
-    modCcNumberLabel.setVisible (anyMidiCcDestination);
-    modCcChannelLabel.setVisible (anyMidiCcDestination);
-    modSlotLabels[3].setBounds (slotHeader.removeFromLeft (75));
-    modSlotLabels[4].setBounds (slotHeader.removeFromLeft (130));
-    modScopeLabel.setBounds (slotHeader.removeFromLeft (80));
-    for(auto i=0;i<8;++i)
-    {
-        auto row=slotsArea.removeFromTop(19);
-        const auto n = static_cast<size_t> (i);
-        const auto prefix = "mod.slot" + juce::String (i + 1) + ".";
-        const auto midiCcDestination = juce::roundToInt (owner.getParameters().getRawParameterValue (
-            prefix + "destination")->load()) == ndlr::modulation::midiCc
-            || juce::roundToInt (owner.getParameters().getRawParameterValue (
-                prefix + "source")->load()) == 6;
-        modSlotOn[static_cast<size_t>(i)].setBounds(row.removeFromLeft(38));
-        modSlotSource[static_cast<size_t>(i)].setBounds(row.removeFromLeft(90).reduced(2,1));
-        modSlotDestination[n].setBounds(row.removeFromLeft(
-            midiCcDestination ? modMidiDestinationWidth : modMidiCompositeWidth).reduced(2,1));
-        if (midiCcDestination)
-        {
-            modSlotCcNumber[n].setBounds (row.removeFromLeft (modMidiCcWidth).reduced (2, 1));
-            modSlotCcChannel[n].setBounds (row.removeFromLeft (modMidiChannelWidth).reduced (2, 1));
-        }
-        else
-        {
-            const auto destinationBounds = modSlotDestination[n].getBounds();
-            modSlotCcNumber[n].setBounds (destinationBounds.getX() + modMidiDestinationWidth,
-                                          destinationBounds.getY(), modMidiCcWidth - 4,
-                                          destinationBounds.getHeight());
-            modSlotCcChannel[n].setBounds (destinationBounds.getX() + modMidiDestinationWidth + modMidiCcWidth,
-                                           destinationBounds.getY(), modMidiChannelWidth - 4,
-                                           destinationBounds.getHeight());
-        }
-        modSlotCcNumber[n].setVisible (midiCcDestination);
-        modSlotCcChannel[n].setVisible (midiCcDestination);
-        modSlotAmount[static_cast<size_t>(i)].setBounds(row.removeFromLeft(75).reduced(2,1));
-        modSlotRange[n].setBounds(row.removeFromLeft(130).reduced(5,1));
-        modSlotScope[static_cast<size_t>(i)].setBounds(row.removeFromLeft(80).reduced(3,1));
-    }
+    layoutModMatrix();
     area.removeFromBottom (12);
 
     const auto gap = 12;
@@ -2147,47 +2073,131 @@ void NdlrAudioProcessorEditor::resized()
     if (layoutDebugOverlay.isVisible()) layoutDebugOverlay.toFront (false);
 }
 
+void NdlrAudioProcessorEditor::layoutLfoPage (size_t lfo)
+{
+    // Réglages à gauche sur une grille de 32 points, aperçu dans toute la droite.
+    const auto row = [] (int index, int x, int width)
+    { return juce::Rectangle<int> (x, 8 + index * 32, width, 24); };
+    auto& labels = modLfoTabLabels[lfo];
+    labels[0].setBounds (row (0, 8, 56));
+    modLfoShape[lfo].setBounds (row (0, 72, 192));
+    labels[4].setBounds (row (1, 8, 152));
+    modLfoPulseWidth[lfo].setBounds (row (1, 168, 96));
+    modLfoLength[lfo].setBounds (row (1, 168, 96));
+    labels[2].setBounds (row (2, 8, 40));
+    labels[1].setBounds (row (2, 80, 80));
+    modLfoMode[lfo].setBounds (row (2, 48, 112));
+    modLfoRate[lfo].setBounds (row (2, 168, 96));
+    modLfoDivision[lfo].setBounds (row (2, 168, 96));
+    labels[3].setBounds (row (3, 8, 152));
+    modLfoProbability[lfo].setBounds (row (3, 168, 96));
+    labels[5].setBounds (row (4, 8, 152));
+    modLfoAmplitudeSource[lfo].setBounds (row (4, 168, 96));
+    labels[6].setBounds (row (5, 8, 152));
+    modLfoAmplitude[lfo].setBounds (row (5, 168, 96));
+    // MOD PHASE ne sert qu'avec un autre LFO : les sources MIDI utilisent sa ligne.
+    labels[9].setBounds (row (6, 8, 152));
+    modLfoPhase[lfo].setBounds (row (6, 168, 96));
+    labels[7].setBounds (row (6, 8, 56));
+    modLfoAmplitudeCcNumber[lfo].setBounds (row (6, 64, 72));
+    labels[8].setBounds (row (6, 144, 56));
+    for (const auto index : { size_t { 7 }, size_t { 8 } })
+        labels[index].setColour (juce::Label::textColourId,
+                                 labels[6].findColour (juce::Label::textColourId));
+    modLfoAmplitudeCcChannel[lfo].setBounds (row (6, 200, 64));
+
+    const auto page = lfoTabPages[lfo].getLocalBounds();
+    modLfoScopes[lfo].setBounds (272, 8, juce::jmax (120, page.getWidth() - 280),
+                                 juce::jmax (120, page.getHeight() - 16));
+
+    for (auto* slider : { &modLfoRate[lfo], &modLfoProbability[lfo], &modLfoPulseWidth[lfo],
+                          &modLfoLength[lfo], &modLfoPhase[lfo], &modLfoAmplitude[lfo] })
+    {
+        auto& properties = slider->getProperties();
+        properties.set (ndlr::ui::incDecValueWidthProperty, 52);
+        properties.set (ndlr::ui::incDecButtonWidthProperty, 22);
+        properties.set (ndlr::ui::incDecCornerRadiusProperty, 3.0);
+        properties.set (ndlr::ui::incDecFillAlphaProperty, 0.11);
+        properties.set (ndlr::ui::incDecOutlineAlphaProperty, 0.72);
+        properties.set (ndlr::ui::incDecGlyphScaleProperty, 0.24);
+        properties.set (ndlr::ui::incDecLineWidthProperty, 1.6);
+        slider->setTextBoxStyle (slider->getTextBoxPosition(), ! slider->isTextBoxEditable(), 52, 20);
+        slider->repaint();
+    }
+}
+
+void NdlrAudioProcessorEditor::updateLfoScope (int lfo)
+{
+    const auto n = static_cast<size_t> (lfo);
+    auto& parameters = owner.getParameters();
+    const auto value = [&parameters, prefix = "mod.lfo" + juce::String (lfo + 1) + "."] (const char* id)
+    { return parameters.getRawParameterValue (prefix + id)->load(); };
+    const auto shape = juce::roundToInt (value ("shape"));
+    const auto probability = juce::roundToInt (value ("probability"));
+    const auto synced = value ("sync") >= 0.5f;
+    const auto states = owner.getLfoStates();
+    const auto position = states[n].position;
+
+    // Un cycle suffit, sauf si les cycles diffèrent entre eux. Avec un autre LFO
+    // plus lent en MOD SOURCE, on montre si possible un cycle entier de celui-ci.
+    auto cycles = shape == 6 ? 8 : probability > 0 && probability < 100 ? 4 : 1;
+    const auto source = juce::roundToInt (value ("amplitudeSource"));
+    if (source >= 1 && source <= 3 && source != lfo + 1 && value ("amplitude") > 0.0f)
+        cycles = juce::jmax (cycles, static_cast<int> (std::ceil (juce::jmin (8.0,
+            owner.getLfoPeriodSeconds (source - 1) / owner.getLfoPeriodSeconds (lfo) - 0.001))));
+    const auto firstCycle = std::floor (position / cycles) * cycles;
+
+    ndlr::ui::LfoScope::Curve curve;
+    for (auto index = 0; index < ndlr::ui::LfoScope::numSamples; ++index)
+    {
+        const auto at = (static_cast<double> (index) + 0.5) * cycles / ndlr::ui::LfoScope::numSamples;
+        const auto sample = static_cast<size_t> (index);
+        curve.values[sample] = owner.getLfoPreviewLevel (lfo, firstCycle + at, true, states);
+        curve.shape[sample] = owner.getLfoPreviewLevel (lfo, firstCycle + at, false, states);
+    }
+
+    const auto compact = [] (double number, int decimals)
+    {
+        auto text = juce::String (number, decimals);
+        if (text.containsChar ('.')) text = text.trimCharactersAtEnd ("0").trimCharactersAtEnd (".");
+        return text;
+    };
+    const auto bars = std::pow (2.0, 6 - juce::roundToInt (value ("division")));
+    const auto seconds = owner.getLfoPeriodSeconds (lfo);
+    const auto cycleName = synced ? modLfoDivision[n].getText()
+                                  : juce::String (value ("rate"), 2) + " Hz";
+    curve.title = cycles > 1 ? juce::String (cycles) + " x " + cycleName : cycleName;
+    curve.duration = seconds >= 1.0 ? compact (seconds, 2) + " s"
+                                    : compact (seconds * 1000.0, 0) + " ms";
+    if (cycles > 1 || shape >= 7)
+    {
+        // Une case par cycle, ou par pas de pattern.
+        curve.labelsInCells = true;
+        const auto cells = cycles > 1 ? cycles
+            : juce::jlimit (1, 16, juce::roundToInt (value ("length")));
+        for (auto cell = 1; cell <= cells; ++cell) curve.gridLabels.add (juce::String (cell));
+    }
+    else
+    {
+        const auto beats = synced && bars < 4.0;
+        const auto total = ! synced ? (seconds >= 1.0 ? seconds : seconds * 1000.0)
+                         : beats ? bars * 4.0 : bars;
+        for (auto quarter = 0; quarter <= 4; ++quarter)
+            curve.gridLabels.add (compact (total * quarter / 4.0, synced || seconds >= 1.0 ? 2 : 1));
+        curve.duration = (! synced ? juce::String() : beats ? juce::String ("beats  |  ")
+                                                            : juce::String ("bars  |  ")) + curve.duration;
+    }
+    modLfoScopes[n].setCurve (curve, modLfoShape[n].findColour (juce::ComboBox::textColourId));
+    // À l'arrêt, un LFO SYNC attend sur la courbe qui sera jouée.
+    const auto level = synced && ! owner.isModulationTransportRunning()
+        ? owner.getLfoPreviewLevel (lfo, position, true, states) : states[n].level;
+    modLfoScopes[n].setPlayhead (static_cast<float> ((position - firstCycle) / cycles), level);
+}
+
 void NdlrAudioProcessorEditor::layoutLfoTabs()
 {
-    for (auto i = 0; i < 3; ++i)
-    {
-        const auto n = static_cast<size_t> (i);
-        auto tabArea = lfoTabPages[n].getLocalBounds().reduced (14, 10);
-        const auto columnGap = 14;
-        const auto columnWidth = (tabArea.getWidth() - columnGap) / 2;
-        auto leftColumn = tabArea.removeFromLeft (columnWidth);
-        tabArea.removeFromLeft (columnGap);
-        auto rightColumn = tabArea;
-        const auto rowHeight = juce::jlimit (26, 34, leftColumn.getHeight() / 5);
-
-        const auto layoutRow = [rowHeight] (juce::Rectangle<int>& column,
-                                            juce::Label& label,
-                                            juce::Component& control,
-                                            int labelWidth)
-        {
-            auto row = column.removeFromTop (rowHeight);
-            label.setBounds (row.removeFromLeft (labelWidth));
-            control.setBounds (row.reduced (2, 3));
-        };
-
-        layoutRow (leftColumn, modLfoTabLabels[n][0], modLfoShape[n], 86);
-        layoutRow (leftColumn, modLfoTabLabels[n][4], modLfoPulseWidth[n], 104);
-        modLfoLength[n].setBounds (modLfoPulseWidth[n].getBounds());
-        layoutRow (leftColumn, modLfoTabLabels[n][2], modLfoMode[n], 62);
-
-        auto timingRow = leftColumn.removeFromTop (rowHeight);
-        modLfoTabLabels[n][1].setBounds (timingRow.removeFromLeft (104));
-        const auto rateOrDivisionBounds = timingRow.reduced (2, 3);
-        modLfoRate[n].setBounds (rateOrDivisionBounds);
-        modLfoDivision[n].setBounds (rateOrDivisionBounds);
-        layoutRow (leftColumn, modLfoTabLabels[n][3], modLfoProbability[n], 104);
-
-        layoutRow (rightColumn, modLfoTabLabels[n][5], modLfoAmplitudeSource[n], 92);
-        layoutRow (rightColumn, modLfoTabLabels[n][6], modLfoAmplitude[n], 104);
-        layoutRow (rightColumn, modLfoTabLabels[n][7], modLfoAmplitudeCcNumber[n], 72);
-        layoutRow (rightColumn, modLfoTabLabels[n][8], modLfoAmplitudeCcChannel[n], 72);
-        layoutRow (rightColumn, modLfoTabLabels[n][9], modLfoPhase[n], 104);
-    }
+    for (size_t lfo = 0; lfo < 3; ++lfo)
+        layoutLfoPage (lfo);
 
     auto perlinArea = perlinTabPage.getLocalBounds().reduced (10, 8);
     const auto displayWidth = juce::jmin (145, perlinArea.getWidth() / 3);
@@ -2556,6 +2566,23 @@ void NdlrAudioProcessorEditor::migrateLfoStartModeControlsIfNeeded()
     layoutDebugOverlay.saveLayout (state);
 }
 
+void NdlrAudioProcessorEditor::migrateLfoScopeLayoutIfNeeded()
+{
+    // Place une fois l'aperçu et les boutons +/- uniformes. Chaque élément reste
+    // ensuite modifiable en mode Layout.
+    constexpr auto migrationProperty = "lfoScopeLayoutVersion";
+    constexpr auto currentVersion = 1;
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion)
+        return;
+
+    for (size_t lfo = 0; lfo < 3; ++lfo)
+        layoutLfoPage (lfo);
+
+    state.setProperty (migrationProperty, currentVersion, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
 void NdlrAudioProcessorEditor::mirrorMotif1LayoutFromMotif2IfNeeded()
 {
     // M2 is the reference layout requested by the user. Copy its geometry and
@@ -2890,60 +2917,77 @@ void NdlrAudioProcessorEditor::migratePatternEditorIntoGeneratorsIfNeeded()
     layoutDebugOverlay.saveLayout (state);
 }
 
+void NdlrAudioProcessorEditor::layoutModMatrix()
+{
+    // Colonnes espacées, huit lignes réparties sur toute la hauteur du panneau.
+    constexpr auto margin = 16, headerY = 36, firstRowY = 64, controlHeight = 24;
+    const auto right = modMatrix.getWidth() - margin;
+    const auto rowPitch = juce::jmax (24, (modMatrix.getHeight() - firstRowY - 8) / 8);
+    const auto place = [&] (int y, juce::Component& on, juce::Component& source,
+                            juce::Component& destination, juce::Component& ccNumber,
+                            juce::Component& ccChannel, juce::Component& amount,
+                            juce::Component& range, int rangeHeight)
+    {
+        on.setBounds (margin, y, 40, controlHeight);
+        source.setBounds (60, y, 92, controlHeight);
+        destination.setBounds (160, y, 184, controlHeight);
+        ccNumber.setBounds (240, y, 52, controlHeight);
+        ccChannel.setBounds (296, y, 48, controlHeight);
+        amount.setBounds (352, y, 80, controlHeight);
+        range.setBounds (440, y, juce::jmax (96, right - 440), rangeHeight);
+    };
+    place (headerY, modSlotLabels[0], modSlotLabels[1], modSlotLabels[2],
+           modCcNumberLabel, modCcChannelLabel, modSlotLabels[3], modSlotLabels[4], controlHeight);
+    for (auto i = 0; i < 8; ++i)
+    {
+        const auto n = static_cast<size_t> (i);
+        place (firstRowY + i * rowPitch, modSlotOn[n], modSlotSource[n], modSlotDestination[n],
+               modSlotCcNumber[n], modSlotCcChannel[n], modSlotAmount[n], modSlotRange[n],
+               juce::jmin (36, rowPitch));
+    }
+}
+
+void NdlrAudioProcessorEditor::migrateModMatrixLayoutIfNeeded()
+{
+    // Applique une fois la disposition sans scopes. Chaque élément reste
+    // ensuite modifiable en mode Layout.
+    constexpr auto migrationProperty = "modMatrixWideLayoutVersion";
+    constexpr auto currentVersion = 1;
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion)
+        return;
+
+    layoutModMatrix();
+    state.setProperty (migrationProperty, currentVersion, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
 void NdlrAudioProcessorEditor::updateModMidiCcLayout()
 {
-    static constexpr int modMidiCompositeWidth = 190;
-    static constexpr int modMidiDestinationWidth = 88;
-    static constexpr int modMidiCcWidth = 52;
-    static constexpr int modMidiChannelWidth = modMidiCompositeWidth
-                                             - modMidiDestinationWidth
-                                             - modMidiCcWidth;
-    auto anyMidiCcDestination = false;
+    // DESTINATION cède la place à MIDI CC et MIDI CH quand ils sont affichés.
+    // Une géométrie personnalisée en mode Layout reste intacte.
+    const auto update = [] (juce::Component& destination, juce::Component& ccNumber,
+                            juce::Component& ccChannel, bool showCc)
+    {
+        const auto shortRight = ccNumber.getX() - 4;
+        const auto fullRight = ccChannel.getRight();
+        if (destination.getRight() == shortRight || destination.getRight() == fullRight)
+            destination.setBounds (destination.getBounds().withRight (showCc ? shortRight : fullRight));
+        ccNumber.setVisible (showCc);
+        ccChannel.setVisible (showCc);
+    };
+    auto anyMidiCc = false;
     for (auto i = 0; i < 8; ++i)
     {
         const auto n = static_cast<size_t> (i);
         const auto prefix = "mod.slot" + juce::String (i + 1) + ".";
-        const auto midiCcDestination = juce::roundToInt (
-            owner.getParameters().getRawParameterValue (prefix + "destination")->load())
-                == ndlr::modulation::midiCc;
-        const auto midiCcSource = juce::roundToInt (
-            owner.getParameters().getRawParameterValue (prefix + "source")->load()) == 6;
-        const auto showMidiCcControls = midiCcDestination || midiCcSource;
-        anyMidiCcDestination = anyMidiCcDestination || showMidiCcControls;
-
-        // Migration des layouts enregistrés avant l'ajout de ces deux menus.
-        // Une géométrie déjà valide appartient à l'utilisateur et reste intacte.
-        if (showMidiCcControls
-            && (modSlotCcNumber[n].getWidth() < 10 || modSlotCcChannel[n].getWidth() < 10))
-        {
-            auto destinationBounds = modSlotDestination[n].getBounds();
-            destinationBounds.setWidth (modMidiDestinationWidth - 4);
-            modSlotDestination[n].setBounds (destinationBounds);
-            modSlotCcNumber[n].setBounds (destinationBounds.getRight() + 4,
-                                          destinationBounds.getY(), modMidiCcWidth - 4,
-                                          destinationBounds.getHeight());
-            modSlotCcChannel[n].setBounds (destinationBounds.getRight() + modMidiCcWidth,
-                                           destinationBounds.getY(), modMidiChannelWidth - 4,
-                                           destinationBounds.getHeight());
-        }
-        modSlotCcNumber[n].setVisible (showMidiCcControls);
-        modSlotCcChannel[n].setVisible (showMidiCcControls);
+        const auto rawInt = [&] (const char* id)
+        { return juce::roundToInt (owner.getParameters().getRawParameterValue (prefix + id)->load()); };
+        const auto showCc = rawInt ("destination") == ndlr::modulation::midiCc || rawInt ("source") == 6;
+        anyMidiCc = anyMidiCc || showCc;
+        update (modSlotDestination[n], modSlotCcNumber[n], modSlotCcChannel[n], showCc);
     }
-
-    if (anyMidiCcDestination
-        && (modCcNumberLabel.getWidth() < 10 || modCcChannelLabel.getWidth() < 10))
-    {
-        auto destinationHeader = modSlotLabels[2].getBounds();
-        destinationHeader.setWidth (modMidiDestinationWidth);
-        modSlotLabels[2].setBounds (destinationHeader);
-        modCcNumberLabel.setBounds (destinationHeader.getRight(), destinationHeader.getY(),
-                                    modMidiCcWidth, destinationHeader.getHeight());
-        modCcChannelLabel.setBounds (destinationHeader.getRight() + modMidiCcWidth,
-                                     destinationHeader.getY(), modMidiChannelWidth,
-                                     destinationHeader.getHeight());
-    }
-    modCcNumberLabel.setVisible (anyMidiCcDestination);
-    modCcChannelLabel.setVisible (anyMidiCcDestination);
+    update (modSlotLabels[2], modCcNumberLabel, modCcChannelLabel, anyMidiCc);
 }
 
 void NdlrAudioProcessorEditor::selectMotif (int motifIndex)
@@ -3005,6 +3049,9 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
 {
     if (timerID == patternGateFeedbackTimerId)
     {
+        if (const auto tab = lfoTabs.getCurrentTabIndex(); tab >= 0 && tab < 3)
+            updateLfoScope (tab);
+
         if (! patternDisplay.isShowing())
             return;
 
@@ -3259,6 +3306,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         modLfoAmplitudeCcChannel[static_cast<size_t> (i)].setVisible (channelledAmplitudeSource);
         modLfoTabLabels[static_cast<size_t> (i)][7].setVisible (midiCcAmplitudeSource);
         modLfoTabLabels[static_cast<size_t> (i)][8].setVisible (channelledAmplitudeSource);
+        modLfoPhase[static_cast<size_t> (i)].setVisible (! channelledAmplitudeSource);
+        modLfoTabLabels[static_cast<size_t> (i)][9].setVisible (! channelledAmplitudeSource);
     }
     const auto perlinIsOn = rawInt ("perlin.on") != 0;
     const auto perlinUsesM1 = perlinIsOn && rawInt ("perlin.m1") != 0;
@@ -3292,35 +3341,6 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         const auto n = static_cast<size_t> (i);
         const auto prefix = "mod.slot" + juce::String (i + 1) + ".";
         const auto source = rawInt (prefix + "source");
-        if (source >= 1 && source <= 3)
-        {
-            const auto restartCount = owner.getLfoRestartCount (source - 1);
-            if (modScopeLastLfoSource[n] == source
-                && modScopeLastRestartCount[n] != restartCount)
-                modSlotScope[n].markRestart();
-            modScopeLastLfoSource[n] = source;
-            modScopeLastRestartCount[n] = restartCount;
-        }
-        else
-        {
-            modScopeLastLfoSource[n] = 0;
-            modScopeLastRestartCount[n] = 0;
-        }
-        std::array<float, 16> patternValues {};
-        auto patternLength = 16;
-        if (owner.getModulationPatternValues (i, patternValues, patternLength))
-            modSlotScope[n].setPattern (patternValues, patternLength);
-        else
-        {
-            modSlotScope[n].clearPattern();
-            const auto syncedLfoSource = source >= 1 && source <= 3
-                && rawInt ("mod.lfo" + juce::String (source) + ".sync") != 0;
-            if (! syncedLfoSource || owner.isModulationTransportRunning())
-                modSlotScope[n].pushValue (owner.getModulationValue (i));
-        }
-        const auto randomLfoSource = source >= 1 && source <= 3
-            && rawInt ("mod.lfo" + juce::String (source) + ".shape") == 6;
-        modSlotScope[n].setStepped (randomLfoSource);
         const auto midiCcDestination = rawInt (prefix + "destination")
                                      == ndlr::modulation::midiCc;
         const auto midiCcSource = source == 6;

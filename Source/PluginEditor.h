@@ -9,7 +9,7 @@
 #include "UI/DronePatternGrid.h"
 #include "UI/PadVoicingPreview.h"
 #include "UI/LayoutDebugOverlay.h"
-#include "UI/ModulationScope.h"
+#include "UI/LfoScope.h"
 #include "UI/PerlinDisplay.h"
 #include "UI/HarmonySequencerView.h"
 
@@ -35,11 +35,16 @@ private:
     void layoutDroneControls();
     void layoutPadControls();
     void updateModMidiCcLayout();
+    void layoutModMatrix();
+    void migrateModMatrixLayoutIfNeeded();
     void layoutLfoTabs();
     void migrateToCompiledDefaultLayoutIfNeeded();
     void migrateTabsOutOfParentPanelsIfNeeded();
     void mirrorLfo2And3LayoutFromLfo1IfNeeded();
     void migrateLfoStartModeControlsIfNeeded();
+    void migrateLfoScopeLayoutIfNeeded();
+    void layoutLfoPage (size_t lfo);
+    void updateLfoScope (int lfo);
     void mirrorMotif1LayoutFromMotif2IfNeeded();
     void migrateMotifLengthsToPatternEditorIfNeeded();
     void migrateHarmonyMidiChannelsToHeaderIfNeeded();
@@ -104,12 +109,10 @@ private:
     std::array<juce::ComboBox,8> modSlotSource, modSlotDestination;
     std::array<juce::ComboBox,8> modSlotCcNumber, modSlotCcChannel;
     std::array<juce::Slider,8> modSlotAmount, modSlotRange;
-    std::array<ndlr::ui::ModulationScope,8> modSlotScope;
-    std::array<uint64_t, 8> modScopeLastRestartCount {};
-    std::array<int, 8> modScopeLastLfoSource {};
     std::array<std::array<juce::Label, 10>, 3> modLfoTabLabels;
+    std::array<ndlr::ui::LfoScope, 3> modLfoScopes;
     std::array<juce::Label,6> modSlotLabels;
-    juce::Label modScopeLabel, modCcNumberLabel, modCcChannelLabel;
+    juce::Label modCcNumberLabel, modCcChannelLabel;
     ndlr::ui::PerlinDisplay perlinDisplay;
     ndlr::ui::PerlinProfiles perlinProfiles;
     juce::ToggleButton perlinOn { "ON" }, perlinM1 { "M1" }, perlinM2 { "M2" };

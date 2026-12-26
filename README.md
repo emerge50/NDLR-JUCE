@@ -294,7 +294,6 @@ Huit lignes relient une source à une destination.
 | `MIDI CC`, `MIDI CH` | Numéro et canal du contrôleur, affichés si la source ou la destination est `MIDI CC` |
 | `AMOUNT` | Force : à 0 le réglage ne bouge pas, à 100 il suit entièrement la source |
 | `RANGE %` | Limites basse et haute, en pourcentage de l'étendue du réglage |
-| `SCOPE` | Signal en cours |
 
 | Module | Destinations |
 |---|---|
@@ -315,6 +314,12 @@ emplacement vide laisse le rythme en cours.
 
 Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 
+Le scope à droite montre la forme sur un cycle, de 0 à 100 %, avec sa durée. La
+ligne blanche suit la lecture et le point indique le niveau réel. La courbe tient
+compte de `PROBABILITY %` et de `MOD SOURCE` ; la forme d'origine reste en
+filigrane. Le scope affiche plusieurs cycles, 8 au plus, si la forme est `Random`,
+si `PROBABILITY %` est entre 1 et 99, ou si `MOD SOURCE` est un LFO plus lent.
+
 | Commande | Rôle |
 |---|---|
 | `SHAPE` | Sine, Triangle, Ramp, Saw, Square, Pulse, Random, ou un des 40 patterns du Pattern Editor |
@@ -326,6 +331,7 @@ Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 | `MOD SOURCE` | Source qui module l'amplitude de ce LFO : un autre LFO ou un contrôle MIDI |
 | `AMPLITUDE %` | Force de cette modulation |
 | `MOD PHASE %` | Décalage de phase, si la source est un autre LFO |
+| `MIDI CC`, `MIDI CH` | Remplacent `MOD PHASE %` si la source est MIDI : numéro et canal du contrôleur |
 
 ## Perlin Noise
 

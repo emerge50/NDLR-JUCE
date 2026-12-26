@@ -69,8 +69,15 @@ public:
     [[nodiscard]] bool saveHarmonicProfile (const juce::File& file);
     void clearHarmonicMemory();
     [[nodiscard]] juce::AudioProcessorValueTreeState& getParameters() noexcept { return parameters; }
-    [[nodiscard]] float getModulationValue (int slot) const noexcept
-    { return modulationVisualization[static_cast<size_t> (juce::jlimit (0, 7, slot))].load(); }
+    // Valeur brute d'un LFO : -1 à 1 pour Sine, 0 à 1 pour les autres formes.
+    [[nodiscard]] float getLfoShapeValue (int lfo, double phase, uint64_t cycle) const noexcept;
+    // position : cycles écoulés, partie entière comprise.
+    struct LfoState { double position = 0.0; float level = 0.0f, sourceLevel = 1.0f; };
+    [[nodiscard]] std::array<LfoState, 3> getLfoStates() const noexcept;
+    [[nodiscard]] double getLfoPeriodSeconds (int lfo) const noexcept;
+    // Niveau de 0 à 1 pour l'aperçu : forme seule, ou sortie avec PROBABILITY et MOD SOURCE.
+    [[nodiscard]] float getLfoPreviewLevel (int lfo, double position, bool modulated,
+                                            const std::array<LfoState, 3>& states) const noexcept;
     [[nodiscard]] bool isModulationTransportRunning() const noexcept
     { return modulationTransportRunning.load(); }
     [[nodiscard]] bool isExternalMidiClockDetected() const noexcept
@@ -81,10 +88,6 @@ public:
     { return latestMidiHarmonyKey.load(); }
     [[nodiscard]] int getLatestMidiHarmonyDegree() const noexcept
     { return latestMidiHarmonyDegree.load(); }
-    [[nodiscard]] uint64_t getLfoRestartCount (int lfo) const noexcept
-    { return modulationRestartCount[static_cast<size_t> (juce::jlimit (0, 2, lfo))].load(); }
-    [[nodiscard]] bool getModulationPatternValues (
-        int slot, std::array<float, 16>& destination, int& length) const noexcept;
     [[nodiscard]] bool isDestinationModulated (int destination) const noexcept
     { return modulationDestinationActive[static_cast<size_t> (
         juce::jlimit (0, ndlr::modulation::midiCc - 1, destination))].load(); }
@@ -275,8 +278,9 @@ private:
     double modulationLastProcessTimeMs = 0.0;
     std::atomic<bool> modulationTransportRunning { false };
     std::atomic<bool> externalMidiClockDetected { false };
-    std::array<std::atomic<uint64_t>, 3> modulationRestartCount {};
-    std::array<std::atomic<float>, 8> modulationVisualization {};
+    std::array<std::atomic<double>, 3> lfoDisplayPosition {};
+    std::array<std::atomic<float>, 3> lfoDisplayLevel {}, lfoDisplaySourceLevel {};
+    std::atomic<uint32_t> lfoDisplaySequence { 0 };
     std::array<std::atomic<int>, ndlr::modulation::midiCc> modulationDestinationValues {};
     std::array<std::atomic<bool>, ndlr::modulation::midiCc> modulationDestinationActive {};
     std::array<std::array<std::atomic<int>, 16>, 2> modulatedPatternGates {};
