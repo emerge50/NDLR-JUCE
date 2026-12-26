@@ -1584,8 +1584,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     // contrôles du Rhythm Editor suivent ainsi immédiatement M1 ou M2.
     selectMotif (selectedMotif);
 
-    setResizable (true, true);
-    setResizeLimits (980, 850, 1800, 1600);
+    // Taille fixe : la disposition est enregistrée en pixels pour 1200 x 850.
+    setResizable (false, false);
     setSize (1200, 850);
     layoutDebugOverlay.restoreLayout (parameters.state);
     migrateToCompiledDefaultLayoutIfNeeded();
