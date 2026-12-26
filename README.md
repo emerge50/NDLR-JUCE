@@ -318,7 +318,7 @@ Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 | `PULSE WIDTH %` | Largeur de l'impulsion, pour la forme Pulse |
 | `LENGTH` | Remplace `PULSE WIDTH` quand la forme est un pattern : nombre de pas lus |
 | `MODE` | `FREE` : continu. `RETRIGGER` : repart au début à chaque `PLAY`. `SYNC` : calé sur le tempo, arrêté avec la lecture. |
-| Vitesse | De 0,01 à 20 Hz, ou de 16 mesures à 1/16 de mesure en `SYNC` |
+| Vitesse | De 0,01 à 20 Hz, ou de 64 mesures à 1/16 de mesure en `SYNC` |
 | `PROBABILITY %` | Chance que chaque cycle soit joué |
 | `MOD SOURCE` | Source qui module l'amplitude de ce LFO : un autre LFO ou un contrôle MIDI |
 | `AMPLITUDE %` | Force de cette modulation |

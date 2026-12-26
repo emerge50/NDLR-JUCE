@@ -466,7 +466,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         "Clave","Rhythmic","Pentatonic Feel","Alternating Pairs","Spiral","Linked Steps",
         "Fourth Jumps","Rotating" };
     for (auto slot = 21; slot <= 40; ++slot) modShapes.add ("User " + juce::String (slot));
-    const juce::StringArray modDivs { "16 bars","8 bars","4 bars","2 bars","1 bar","1/2 bar","1/4 bar","1/8 bar","1/16 bar" };
+    const juce::StringArray modDivs { "64 bars","32 bars","16 bars","8 bars","4 bars","2 bars","1 bar","1/2 bar","1/4 bar","1/8 bar","1/16 bar" };
     const juce::StringArray modSources { "Off","LFO 1","LFO 2","LFO 3","MIDI Vel","Pitch Bend","MIDI CC","Aftertouch" };
     const juce::StringArray modDests {
         "None",
