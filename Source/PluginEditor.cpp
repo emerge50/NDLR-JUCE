@@ -466,7 +466,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         "Clave","Rhythmic","Pentatonic Feel","Alternating Pairs","Spiral","Linked Steps",
         "Fourth Jumps","Rotating" };
     for (auto slot = 21; slot <= 40; ++slot) modShapes.add ("User " + juce::String (slot));
-    const juce::StringArray modDivs { "16 bars","8 bars","4 bars","2 bars","1 bar","1/2 bar","1/4 bar","1/8 bar","1/16 bar" };
+    const juce::StringArray modDivs { "64 bars","32 bars","16 bars","8 bars","4 bars","2 bars","1 bar","1/2 bar","1/4 bar","1/8 bar","1/16 bar" };
     const juce::StringArray modSources { "Off","LFO 1","LFO 2","LFO 3","MIDI Vel","Pitch Bend","MIDI CC","Aftertouch" };
     const juce::StringArray modDests {
         "None",
@@ -477,8 +477,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
         "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
         "M2 Division", "M2 Velocity", "M2 Active Pattern Gate", "M2 Accent", "M2 Rhythm",
-        "Perlin Zoom", "Perlin Spacing", "Perlin Roughness", "Perlin Persistence",
-        "Perlin Seed", "Perlin Resolution", "Perlin Brightness",
+        "Perlin Zoom", "Perlin Roughness", "Perlin Seed", "Perlin Brightness",
+        "Perlin Spacing", "Perlin Persistence", "Perlin Resolution", "Perlin X", "Perlin Y",
         "MIDI CC"
     };
     const juce::StringArray slotHeaders { "SLOT","SOURCE","DESTINATION","AMOUNT","RANGE %","" };
@@ -1584,8 +1584,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     // contrôles du Rhythm Editor suivent ainsi immédiatement M1 ou M2.
     selectMotif (selectedMotif);
 
-    setResizable (true, true);
-    setResizeLimits (980, 850, 1800, 1600);
+    // Taille fixe : la disposition est enregistrée en pixels pour 1200 x 850.
+    setResizable (false, false);
     setSize (1200, 850);
     layoutDebugOverlay.restoreLayout (parameters.state);
     migrateToCompiledDefaultLayoutIfNeeded();
@@ -3264,7 +3264,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     const auto perlinUsesM1 = perlinIsOn && rawInt ("perlin.m1") != 0;
     const auto perlinUsesM2 = perlinIsOn && rawInt ("perlin.m2") != 0;
     perlinDisplay.setParameters (juce::roundToInt (perlinControls[4].getValue()),
-                                 rawInt ("perlin.x"), rawInt ("perlin.y"),
+                                 modValue (ndlr::modulation::perlinX, rawInt ("perlin.x")),
+                                 modValue (ndlr::modulation::perlinY, rawInt ("perlin.y")),
                                  juce::roundToInt (perlinControls[0].getValue()),
                                  juce::roundToInt (perlinControls[1].getValue()),
                                  juce::roundToInt (perlinControls[2].getValue()),

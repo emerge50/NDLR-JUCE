@@ -19,8 +19,9 @@ enum Destination
     motif1Division, motif1Velocity, motif1Gate, motif1Accent, motif1Rhythm,
     motif2On, motif2Position, motif2Pattern, motif2ActivePattern, motif2Length, motif2Variation,
     motif2Division, motif2Velocity, motif2Gate, motif2Accent, motif2Rhythm,
-    perlinZoom, perlinSpacing, perlinRoughness, perlinPersistence,
-    perlinSeed, perlinResolution, perlinBrightness,
+    // Même ordre que les réglages de l'onglet Perlin Noise.
+    perlinZoom, perlinRoughness, perlinSeed, perlinBrightness,
+    perlinSpacing, perlinPersistence, perlinResolution, perlinX, perlinY,
     midiCc,
     count
 };

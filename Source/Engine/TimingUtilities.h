@@ -31,6 +31,15 @@ struct OffsetPhase
     return { cycles - static_cast<double> (cycle), cycle };
 }
 
+// Phase valable pour les notes d'un bloc audio : si un cycle commence pendant le
+// bloc, la note jouée sur cette frontière doit déjà recevoir le nouveau cycle.
+[[nodiscard]] inline SyncedPhase phaseForBlock (double startPpq, double lengthPpq,
+                                                double periodInQuarters) noexcept
+{
+    return phaseFromPpq (startPpq + (lengthPpq > 1.0e-9 ? lengthPpq - 1.0e-9 : 0.0),
+                         periodInQuarters);
+}
+
 [[nodiscard]] inline OffsetPhase phaseWithOffset (double phase,
                                                   double offsetInCycles) noexcept
 {

@@ -174,6 +174,10 @@ public:
 
     [[nodiscard]] double getTempo() const noexcept { return tempo.load(); }
     [[nodiscard]] bool isTransportRunning() const noexcept { return transportRunning.load(); }
+    // Position interne au début du prochain bloc ; PLAY repart de zéro.
+    // À lire depuis le thread audio, avant process().
+    [[nodiscard]] double getNextInternalPpq() const noexcept
+    { return wasInternalPlaying ? internalPpq : 0.0; }
     [[nodiscard]] int getTransportBar() const noexcept { return transportBar.load(); }
     [[nodiscard]] int getTransportBeat() const noexcept { return transportBeat.load(); }
     [[nodiscard]] int getTransportSixteenth() const noexcept { return transportSixteenth.load(); }

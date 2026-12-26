@@ -100,10 +100,12 @@ private:
         for (auto step = 0; step < 16; ++step)
         {
             profile1[static_cast<size_t> (step)] = noise.patternValue (
-                step, length1, 0, maximum1, x, y, zoom, spacing,
+                step, length1, 0, maximum1, x, y, zoom,
+                static_cast<float> (resolution), spacing,
                 1.0f + roughness * 0.035f, 0.2f + persistence * 0.0055f, brightness);
             profile2[static_cast<size_t> (step)] = noise.patternValue (
-                step, length2, 1, maximum2, x, y, zoom, spacing,
+                step, length2, 1, maximum2, x, y, zoom,
+                static_cast<float> (resolution), spacing,
                 1.0f + roughness * 0.035f, 0.2f + persistence * 0.0055f, brightness);
         }
     }

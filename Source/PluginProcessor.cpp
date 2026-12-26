@@ -1,4 +1,5 @@
 #include "PluginProcessor.h"
+#include "StandaloneMidiInputs.h"
 #include "Engine/HarmonicProfile.h"
 #include "Engine/HarmonyData.h"
 #include "Engine/DronePattern.h"
@@ -12,9 +13,11 @@ constexpr auto parameterNodeType = "PARAM";
 constexpr auto parameterIdProperty = "id";
 constexpr auto parameterValueProperty = "value";
 constexpr auto modDestinationOrderProperty = "modDestinationOrderVersion";
-constexpr auto currentModDestinationOrderVersion = 2;
+constexpr auto currentModDestinationOrderVersion = 3;
 constexpr auto lfoRateUnitProperty = "lfoRateUnitVersion";
 constexpr auto currentLfoRateUnitVersion = 1;
+constexpr auto lfoDivisionOrderProperty = "lfoDivisionOrderVersion";
+constexpr auto currentLfoDivisionOrderVersion = 1;
 constexpr auto padInversionModeProperty = "padInversionModeVersion";
 constexpr auto currentPadInversionModeVersion = 3;
 constexpr auto padVoicingProperty = "padVoicingVersion";
@@ -82,11 +85,14 @@ NdlrAudioProcessor::NdlrAudioProcessor()
                           .withOutput ("Output", juce::AudioChannelSet::stereo(), true)),
       parameters (*this, nullptr, "NDLRState", createParameterLayout())
 {
+    ndlr::standalone::prepareMidiInputs();
     incomingPitchBendValues.fill (8192);
     parameters.state.setProperty (modDestinationOrderProperty,
                                   currentModDestinationOrderVersion, nullptr);
     parameters.state.setProperty (lfoRateUnitProperty,
                                   currentLfoRateUnitVersion, nullptr);
+    parameters.state.setProperty (lfoDivisionOrderProperty,
+                                  currentLfoDivisionOrderVersion, nullptr);
     parameters.state.setProperty (padInversionModeProperty,
                                   currentPadInversionModeVersion, nullptr);
     parameters.state.setProperty (padVoicingProperty,
@@ -618,7 +624,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         "Clave", "Rhythmic", "Pentatonic Feel", "Alternating Pairs", "Spiral", "Linked Steps",
         "Fourth Jumps", "Rotating" };
     for (auto slot = 21; slot <= 40; ++slot) modShapes.add ("User " + juce::String (slot));
-    const juce::StringArray modSyncDivisions { "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2 bar", "1/4 bar", "1/8 bar", "1/16 bar" };
+    const juce::StringArray modSyncDivisions { "64 bars", "32 bars", "16 bars", "8 bars", "4 bars", "2 bars", "1 bar", "1/2 bar", "1/4 bar", "1/8 bar", "1/16 bar" };
     const juce::StringArray modSources { "Off","LFO 1","LFO 2","LFO 3","MIDI Velocity","Pitch Bend","MIDI CC","Aftertouch" };
     juce::StringArray midiCcNumbers, midiCcChannels;
     for (auto cc = 0; cc <= 127; ++cc) midiCcNumbers.add (juce::String (cc));
@@ -635,7 +641,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { p + "sync", 1 }, "LFO Sync", false));
         layout.add (std::make_unique<juce::AudioParameterBool> (
             juce::ParameterID { p + "retrigger", 1 }, "LFO Retrigger On Play", false));
-        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { p + "division", 1 }, "LFO Division", modSyncDivisions, 4));
+        layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { p + "division", 1 }, "LFO Division", modSyncDivisions, 6));
         layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { p + "probability", 1 }, "LFO Probability", 0, 100, 100));
         layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { p + "pulseWidth", 1 }, "LFO Pulse Width", 1, 99, 50));
         layout.add (std::make_unique<juce::AudioParameterInt> (
@@ -660,8 +666,8 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         "M1 Division", "M1 Velocity", "M1 Active Pattern Gate", "M1 Accent", "M1 Rhythm",
         "M2 On", "M2 Register", "M2 Pattern", "M2 Active Pattern Pitch", "M2 Length", "M2 Variation",
         "M2 Division", "M2 Velocity", "M2 Active Pattern Gate", "M2 Accent", "M2 Rhythm",
-        "Perlin Zoom", "Perlin Spacing", "Perlin Roughness", "Perlin Persistence",
-        "Perlin Seed", "Perlin Resolution", "Perlin Brightness",
+        "Perlin Zoom", "Perlin Roughness", "Perlin Seed", "Perlin Brightness",
+        "Perlin Spacing", "Perlin Persistence", "Perlin Resolution", "Perlin X", "Perlin Y",
         "MIDI CC"
     };
     for (auto slot = 1; slot <= 8; ++slot)
@@ -1165,6 +1171,21 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
                            currentLfoRateUnitVersion, nullptr);
     }
 
+    // 64 et 32 mesures ont été ajoutées en tête des divisions SYNC : les
+    // anciens indices sont décalés pour conserver la vitesse des LFO.
+    if (static_cast<int> (state.getProperty (lfoDivisionOrderProperty, 0))
+            < currentLfoDivisionOrderVersion)
+    {
+        for (auto lfo = 1; lfo <= 3; ++lfo)
+        {
+            const auto parameter = "mod.lfo" + juce::String (lfo) + ".division";
+            writeStateParameter (state, parameter,
+                juce::jlimit (0.0f, 8.0f, readStateParameter (state, parameter, 4.0f)) + 2.0f);
+        }
+        state.setProperty (lfoDivisionOrderProperty,
+                           currentLfoDivisionOrderVersion, nullptr);
+    }
+
     // La premiere liste de destinations etait ordonnee par date d'ajout. Les
     // indices sauvegardes sont convertis vers la liste desormais groupee par
     // module afin que les anciens routages conservent exactement leur cible.
@@ -1210,13 +1231,28 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
             ndlr::modulation::perlinSeed, ndlr::modulation::perlinResolution,
             ndlr::modulation::perlinBrightness, ndlr::modulation::midiCc
         };
+        // Version 2 : seules les destinations Perlin et MIDI CC ont bougé.
+        static constexpr std::array<int, 8> version2TailToCurrent {
+            ndlr::modulation::perlinZoom, ndlr::modulation::perlinSpacing,
+            ndlr::modulation::perlinRoughness, ndlr::modulation::perlinPersistence,
+            ndlr::modulation::perlinSeed, ndlr::modulation::perlinResolution,
+            ndlr::modulation::perlinBrightness, ndlr::modulation::midiCc
+        };
+        const auto fromVersion2 = [] (int saved)
+        {
+            constexpr auto firstMoved = static_cast<int> (ndlr::modulation::perlinZoom);
+            return saved < firstMoved ? juce::jmax (0, saved)
+                : version2TailToCurrent[static_cast<size_t> (juce::jmin (7, saved - firstMoved))];
+        };
         for (auto slot = 1; slot <= 8; ++slot)
         {
             const auto parameter = "mod.slot" + juce::String (slot) + ".destination";
             const auto saved = juce::roundToInt (readStateParameter (state, parameter, 0.0f));
             const auto current = savedDestinationOrderVersion < 1
                 ? legacyToCurrent[static_cast<size_t> (juce::jlimit (0, 35, saved))]
-                : version1ToCurrent[static_cast<size_t> (juce::jlimit (0, 43, saved))];
+                : savedDestinationOrderVersion < 2
+                    ? version1ToCurrent[static_cast<size_t> (juce::jlimit (0, 43, saved))]
+                    : fromVersion2 (saved);
             writeStateParameter (state, parameter, static_cast<float> (current));
         }
         state.setProperty (modDestinationOrderProperty,
@@ -1501,6 +1537,8 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     auto motif1Settings = readMotifSettings (motifParameters[0]);
     auto motif2Settings = readMotifSettings (motifParameters[1]);
     const auto perlinEnabled = perlinOn->load() >= 0.5f;
+    auto perlinXValue = juce::roundToInt (perlinX->load());
+    auto perlinYValue = juce::roundToInt (perlinY->load());
     auto perlinZoomValue = juce::roundToInt (perlinZoom->load());
     auto perlinSpacingValue = juce::roundToInt (perlinSpacing->load());
     auto perlinRoughnessValue = juce::roundToInt (perlinRoughness->load());
@@ -1563,7 +1601,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
 
     std::array<float,3> lfoValues {};
     std::array<bool,3> lfoIsBipolar {};
-    static constexpr std::array<double,9> syncedQuarters {64.0,32.0,16.0,8.0,4.0,2.0,1.0,0.5,0.25};
+    static constexpr std::array<double,11> syncedQuarters {256.0,128.0,64.0,32.0,16.0,8.0,4.0,2.0,1.0,0.5,0.25};
     const auto hostPpq = hasHostPosition ? position.getPpqPosition() : juce::Optional<double> {};
     const auto hostBpm = hasHostPosition ? position.getBpm() : juce::Optional<double> {};
     // A musical host position remains authoritative while the DAW is stopped.
@@ -1615,6 +1653,11 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
     const auto bpm = juce::jlimit (20.0, 300.0,
         hostTransportPlaying && hostBpm
             ? *hostBpm : static_cast<double> (transportSettings.internalTempo));
+    // Les LFO SYNC lisent la même position que les motifs : ils restent calés sur
+    // les mesures même si SYNC, la division ou le tempo changent en cours de jeu.
+    const auto syncStartPpq = hostTransportPlaying ? *hostPpq : engine.getNextInternalPpq();
+    const auto blockLengthPpq = static_cast<double> (audio.getNumSamples()) * bpm
+                              / (60.0 * juce::jmax (1.0, getSampleRate()));
     for (auto i=0; i<3; ++i)
     {
         const auto index = static_cast<size_t> (i);
@@ -1622,36 +1665,37 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         const auto sync = refs.sync->load() >= 0.5f;
         const auto retrigger = refs.retrigger->load() >= 0.5f;
         const auto rate = refs.rate->load();
-        const auto div = juce::jlimit (0, 8, juce::roundToInt (refs.division->load()));
+        const auto div = juce::jlimit (0, static_cast<int> (syncedQuarters.size()) - 1, juce::roundToInt (refs.division->load()));
         const auto periodInQuarters = syncedQuarters[static_cast<size_t> (div)];
-        if (sync && hostTransportPlaying)
+        if (sync)
         {
-            const auto timing = ndlr::timing::phaseFromPpq (*hostPpq, periodInQuarters);
-            modulationPhase[index] = timing.phase;
-            modulationCycle[index] = static_cast<uint64_t> (timing.cycle);
-            modulationRandom[index] = static_cast<float> (
-                (modulationCycle[index] * 1103515245u + 12345u) % 10000u) / 9999.0f;
-            if (hostTransportStarted)
+            // À l'arrêt, le LFO garde sa dernière position.
+            if (syncTransportPlaying)
+            {
+                const auto timing = ndlr::timing::phaseForBlock (
+                    syncStartPpq, blockLengthPpq, periodInQuarters);
+                modulationPhase[index] = timing.phase;
+                modulationCycle[index] = static_cast<uint64_t> (timing.cycle);
+                modulationRandom[index] = ! hostTransportPlaying && timing.cycle == 0
+                    ? 0.5f
+                    : static_cast<float> (
+                        (modulationCycle[index] * 1103515245u + 12345u) % 10000u) / 9999.0f;
+            }
+            if (syncTransportStarted)
                 modulationRestartCount[index].fetch_add (1);
         }
         else
         {
-            const auto cyclesPerSecond = sync
-                ? bpm / (periodInQuarters * 60.0)
-                : static_cast<double> (rate);
-            const auto resetOnPlay = sync
-                ? syncTransportStarted
-                : retrigger && retriggerTransportStarted;
-            if (resetOnPlay)
+            if (retrigger && retriggerTransportStarted)
             {
                 modulationPhase[index] = 0.0;
                 modulationCycle[index] = 0;
                 modulationRandom[index] = 0.5f;
                 modulationRestartCount[index].fetch_add (1);
             }
-            else if (! sync || syncTransportPlaying)
+            else
             {
-                modulationPhase[index] += audio.getNumSamples() * cyclesPerSecond
+                modulationPhase[index] += audio.getNumSamples() * static_cast<double> (rate)
                     / getSampleRate();
             }
             if (modulationPhase[index] >= 1.0)
@@ -1985,6 +2029,10 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
                 motif2RhythmSlot = m (motif2RhythmSlot, 1, 40);
                 applyRhythmMemory (motif2Settings, motif2RhythmSlot); break;
 
+            case ndlr::modulation::perlinX:
+                perlinXValue = m (perlinXValue, 1, 1000); break;
+            case ndlr::modulation::perlinY:
+                perlinYValue = m (perlinYValue, 1, 1000); break;
             case ndlr::modulation::perlinZoom:
                 perlinZoomValue = m (perlinZoomValue, 1, 100); break;
             case ndlr::modulation::perlinSpacing:
@@ -2019,8 +2067,8 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
 
     if (perlinEnabled)
     {
-        const auto x = perlinX->load();
-        const auto y = perlinY->load();
+        const auto x = static_cast<float> (perlinXValue);
+        const auto y = static_cast<float> (perlinYValue);
         const auto brightness = static_cast<float> (perlinBrightnessValue) / 100.0f;
         const auto roughness = 1.0f + static_cast<float> (perlinRoughnessValue) * 0.035f;
         const auto persistence = 0.2f + static_cast<float> (perlinPersistenceValue) * 0.0055f;
@@ -2034,6 +2082,7 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
                 settings.patternSteps[static_cast<size_t> (step)] = perlinNoise.patternValue (
                     step, settings.length, motif, maximum, x, y,
                     static_cast<float> (perlinZoomValue),
+                    static_cast<float> (perlinResolutionValue),
                     static_cast<float> (perlinSpacingValue),
                     roughness, persistence, brightness);
             settings.customPattern = true;

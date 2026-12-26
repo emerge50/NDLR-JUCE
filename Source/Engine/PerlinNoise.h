@@ -40,7 +40,7 @@ public:
     }
 
     int patternValue (int step, int length, int motif, int maximum,
-                      float x, float y, float zoom, float spacing,
+                      float x, float y, float zoom, float resolution, float spacing,
                       float roughness, float persistence, float brightness) const
     {
         const auto scale = 0.03f + zoom * 0.0045f;
@@ -48,7 +48,9 @@ public:
         // doit pas étirer/rééchantillonner la courbe : une réduction conserve
         // le préfixe gauche et retire uniquement les valeurs situées à droite.
         constexpr auto patternCapacity = 16.0f;
-        const auto stepSpacing = scale * (32.0f / patternCapacity);
+        // RES fixe la largeur de bruit parcourue par les 16 pas : c'est aussi
+        // celle que dessine PerlinDisplay (une cellule par unité de RES).
+        const auto stepSpacing = scale * (resolution / patternCapacity);
         const auto rowOffset = motif == 0 ? 0.0f : spacing * 0.025f;
         const auto value = sample (x * 0.005f + static_cast<float> (step) * stepSpacing,
                                    y * 0.005f + rowOffset, persistence, roughness) * brightness;

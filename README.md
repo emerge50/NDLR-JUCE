@@ -32,7 +32,10 @@ NDLR ne produit pas de son : il envoie des notes MIDI à un synthétiseur, un
 logiciel ou un appareil externe.
 
 1. Dans `Options` > `Audio/MIDI Settings...`, choisir la sortie MIDI et, si
-   besoin, les entrées.
+   besoin, les entrées. Si un port dont le nom contient `NDLR` et finit par `IN`
+   existe (par exemple un bus IAC `NDLR Midi IN`), il est la seule entrée active
+   à chaque lancement. Sinon, NDLR désactive seulement le bus IAC qui lui sert
+   déjà de sortie, pour éviter une boucle.
 2. Régler le canal `MIDI CH` de chaque partie sur celui de l'instrument.
 3. Activer `ON` dans Motif 1, Motif 2, Bass ou Pad.
 4. Cocher `PLAY`, puis changer de tonalité et de degré sur la roue Harmony.
@@ -299,7 +302,7 @@ Huit lignes relient une source à une destination.
 | Pad | On, Register, Inversion, Voicing, Strum (durée entre les notes), Velocity |
 | Bass | On, Position, Type, Pattern Length, Velocity |
 | M1 et M2 | On, Register, Pattern, Active Pattern Pitch, Length, Variation, Division, Velocity, Active Pattern Gate, Accent, Rhythm |
-| Perlin | Zoom, Spacing, Roughness, Persistence, Seed, Resolution, Brightness |
+| Perlin | Zoom, Roughness, Seed, Brightness, Spacing, Persistence, Resolution, X et Y (position dans l'image) |
 | Externe | MIDI CC, envoyé sur la sortie MIDI |
 
 `Active Pattern Pitch` pousse les notes du pattern vers le grave ou l'aigu, et
@@ -317,8 +320,8 @@ Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 | `SHAPE` | Sine, Triangle, Ramp, Saw, Square, Pulse, Random, ou un des 40 patterns du Pattern Editor |
 | `PULSE WIDTH %` | Largeur de l'impulsion, pour la forme Pulse |
 | `LENGTH` | Remplace `PULSE WIDTH` quand la forme est un pattern : nombre de pas lus |
-| `MODE` | `FREE` : continu. `RETRIGGER` : repart au début à chaque `PLAY`. `SYNC` : calé sur le tempo, arrêté avec la lecture. |
-| Vitesse | De 0,01 à 20 Hz, ou de 16 mesures à 1/16 de mesure en `SYNC` |
+| `MODE` | `FREE` : continu. `RETRIGGER` : repart au début à chaque `PLAY`. `SYNC` : calé sur les mesures, arrêté avec la lecture. |
+| Vitesse | De 0,01 à 20 Hz, ou de 64 mesures à 1/16 de mesure en `SYNC` |
 | `PROBABILITY %` | Chance que chaque cycle soit joué |
 | `MOD SOURCE` | Source qui module l'amplitude de ce LFO : un autre LFO ou un contrôle MIDI |
 | `AMPLITUDE %` | Force de cette modulation |
@@ -342,7 +345,7 @@ ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
 | `PER` | Quantité de petits détails |
 | `LUM` | Luminosité : plus elle est basse, plus les notes sont graves |
 | `SEED` | Change l'image, de 0 à 999 |
-| `RES` | Finesse de l'affichage, sans effet sur les notes |
+| `RES` | Largeur de l'image lue par les 16 pas. Bas : courbes douces. Haut : courbes plus agitées. Règle aussi la finesse de l'affichage. |
 
 ## Harmony Seq
 

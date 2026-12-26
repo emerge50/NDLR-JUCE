@@ -7,6 +7,7 @@
 #include "Engine/NdlrEngine.h"
 #include "Engine/PatternUtilities.h"
 #include "Engine/PerlinNoise.h"
+#include "Engine/MidiInputSelection.h"
 #include "Engine/TimingUtilities.h"
 
 #include <cmath>
@@ -56,6 +57,13 @@ void testTimingUtilities()
     const auto positive = ndlr::timing::phaseFromPpq (35.0, 32.0);
     expect (positive.cycle == 1 && std::abs (positive.phase - 0.09375) < 1.0e-12,
             "host-synced phase must follow PPQ");
+    // Mesure 2 à 4.0 : elle commence pendant le premier bloc, pas pendant le second.
+    expect (ndlr::timing::phaseForBlock (3.99, 0.02, 4.0).cycle == 1,
+            "a cycle starting inside a block must apply to that block");
+    expect (ndlr::timing::phaseForBlock (3.98, 0.02, 4.0).cycle == 0
+                && ndlr::timing::phaseForBlock (4.0, 0.02, 4.0).cycle == 1,
+            "a cycle starting on a block edge must belong to the next block");
+
     const auto negative = ndlr::timing::phaseFromPpq (-0.25, 1.0);
     expect (negative.cycle == -1 && std::abs (negative.phase - 0.75) < 1.0e-12,
             "host-synced phase must remain normalized during preroll");
@@ -1925,16 +1933,92 @@ void testPerlinPatternLengthTrimsFromTheRight()
     std::array<int, 16> fullPattern {};
     for (auto step = 0; step < 16; ++step)
         fullPattern[static_cast<size_t> (step)] = noise.patternValue (
-            step, 16, 0, 60, 241.0f, 617.0f, 42.0f, 19.0f,
+            step, 16, 0, 60, 241.0f, 617.0f, 42.0f, 32.0f, 19.0f,
             2.1f, 0.47f, 0.86f);
 
     for (auto reducedLength = 1; reducedLength < 16; ++reducedLength)
         for (auto step = 0; step < reducedLength; ++step)
             expect (noise.patternValue (step, reducedLength, 0, 60,
-                                        241.0f, 617.0f, 42.0f, 19.0f,
+                                        241.0f, 617.0f, 42.0f, 32.0f, 19.0f,
                                         2.1f, 0.47f, 0.86f)
                         == fullPattern[static_cast<size_t> (step)],
                     "reducing Perlin pattlen must preserve the left-hand values");
+}
+
+void testStartupMidiInputsAvoidFeedback()
+{
+    const juce::MidiDeviceInfo ndlrIn { "Gestionnaire IAC NDLR Midi IN", "in-1" };
+    const juce::MidiDeviceInfo ndlrOutSource { "Gestionnaire IAC NDLR Midi OUT", "in-2" };
+    const juce::MidiDeviceInfo keyboard { "Keyboard", "in-3" };
+    const juce::Array<juce::MidiDeviceInfo> outputs {
+        juce::MidiDeviceInfo { "Gestionnaire IAC NDLR Midi OUT", "out-2" },
+        juce::MidiDeviceInfo { "Keyboard", "out-3" } };
+
+    const auto makeSetup = [] (const char* outputName, const char* outputIdentifier)
+    {
+        // « Bus 1 » est l'ancien nom du bus de sortie : même identifiant.
+        auto setup = std::make_unique<juce::XmlElement> ("DEVICESETUP");
+        setup->setAttribute ("defaultMidiOutput", outputName);
+        setup->setAttribute ("defaultMidiOutputDevice", outputIdentifier);
+        for (const auto& saved : { juce::MidiDeviceInfo { "Gestionnaire IAC Bus 1", "in-2" },
+                                   juce::MidiDeviceInfo { "Keyboard", "in-3" } })
+        {
+            auto* child = setup->createNewChildElement ("MIDIINPUT");
+            child->setAttribute ("name", saved.name);
+            child->setAttribute ("identifier", saved.identifier);
+        }
+        return setup;
+    };
+    const auto identifiers = [] (const juce::XmlElement& setup)
+    {
+        juce::StringArray result;
+        for (auto* child : setup.getChildWithTagNameIterator ("MIDIINPUT"))
+            result.add (child->getStringAttribute ("identifier"));
+        return result.joinIntoString (",");
+    };
+
+    auto setup = makeSetup ("Gestionnaire IAC Bus 1", "out-2");
+    ndlr::midi::selectStartupInputs (*setup, { ndlrOutSource, ndlrIn, keyboard }, outputs);
+    expect (identifiers (*setup) == "in-1", "NDLR IN must be the only startup MIDI input");
+    expect (setup->getStringAttribute ("defaultMidiOutputDevice") == "out-2",
+            "selecting the startup inputs must keep the MIDI output");
+
+    setup = makeSetup ("Gestionnaire IAC Bus 1", "out-2");
+    ndlr::midi::selectStartupInputs (*setup, { ndlrOutSource, keyboard }, outputs);
+    expect (identifiers (*setup) == "in-3",
+            "without NDLR IN, only the IAC bus used as output must be removed");
+
+    setup = makeSetup ("Keyboard", "out-3");
+    ndlr::midi::selectStartupInputs (*setup, { ndlrOutSource, keyboard }, outputs);
+    expect (identifiers (*setup) == "in-2,in-3",
+            "a hardware device used both ways must stay enabled");
+}
+
+void testPerlinResolutionChangesTheCurve()
+{
+    ndlr::PerlinNoise noise;
+    noise.setSeed (73);
+    const auto value = [&noise] (int step, float resolution, int motif)
+    {
+        return noise.patternValue (step, 16, motif, 60, 241.0f, 617.0f, 12.0f,
+                                   resolution, 19.0f, 2.1f, 0.47f, 0.86f);
+    };
+
+    for (auto motif = 0; motif < 2; ++motif)
+    {
+        expect (value (0, 10.0f, motif) == value (0, 80.0f, motif),
+                "Perlin RES must keep the first step in place");
+
+        auto differences = 0;
+        for (auto step = 0; step < 16; ++step)
+            differences += value (step, 32.0f, motif) != value (step, 64.0f, motif) ? 1 : 0;
+        expect (differences > 0, "Perlin RES must change the pattern values");
+
+        // Doubler RES double la largeur lue : le pas n tombe sur l'ancien pas 2n.
+        for (auto step = 0; step < 8; ++step)
+            expect (value (step, 64.0f, motif) == value (step * 2, 32.0f, motif),
+                    "Perlin RES must scale the width covered by the pattern");
+    }
 }
 
 void testActivePatternAmplitude()
@@ -2218,6 +2302,8 @@ int main()
     testPadAutoInversionRespectsPositionRegister();
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
+    testPerlinResolutionChangesTheCurve();
+    testStartupMidiInputsAvoidFeedback();
     testActivePatternAmplitude();
     testExternalMidiClockTransport();
     testMidiClockOutput();
