@@ -98,10 +98,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     transportTempo.setTextValueSuffix (" BPM");
     addAndMakeVisible (transportTempo);
     transportClockSource.addItemList ({ "INT", "EXT" }, 1);
-    transportClockSource.setTooltip ("MIDI clock source");
     addAndMakeVisible (transportClockSource);
     transportClockOut.setClickingTogglesState (true);
-    transportClockOut.setTooltip ("Send MIDI Clock, Start, Continue and Stop");
     addAndMakeVisible (transportClockOut);
     const auto panicRed = juce::Colour { 0xff8f1818 };
     panicButton.getProperties().set ("layoutSolidActionButton", true);
@@ -332,15 +330,11 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         }
     }
     harmonyEleventh.setClickingTogglesState (true);
-    harmonyEleventh.setTooltip ("13th chords: play the 11th");
     for (auto channel = 1; channel <= 16; ++channel)
     {
         harmonyKeyMidiChannel.addItem (juce::String (channel), channel);
         harmonyDegreeMidiChannel.addItem (juce::String (channel), channel);
     }
-    harmonyKeyMidiChannel.setTooltip ("MIDI notes on this channel select the harmony key");
-    harmonyDegreeMidiChannel.setTooltip (
-        "MIDI notes C, D, E, F, G, A and B on this channel select degrees I to VII");
     for (auto* menu : { &harmonyScale, &harmonyType, &harmonyColourMode, &harmonyChromaticType,
                         &harmonyKeyMidiChannel, &harmonyDegreeMidiChannel })
     {
@@ -577,13 +571,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         modLfoMode[n].addItemList ({ "FREE", "RETRIGGER", "SYNC" }, 1);
         modLfoAmplitudeSource[n].addItemList (modSources, 1);
         modLfoAmplitudeSource[n].setItemEnabled (i + 2, false);
-        modLfoAmplitudeSource[n].setTooltip (
-            "Source controlling this LFO's amplitude; an LFO cannot modulate itself");
         for (auto cc = 0; cc <= 127; ++cc)
             modLfoAmplitudeCcNumber[n].addItem (juce::String (cc), cc + 1);
         for (auto channel = 1; channel <= 16; ++channel)
             modLfoAmplitudeCcChannel[n].addItem (juce::String (channel), channel);
-        modLfoMode[n].setTooltip ("FREE: continuous; RETRIGGER: restart on Play; SYNC: follow host PPQ");
         modLfoSync[n].setClickingTogglesState (true);
         modLfoRetrigger[n].setClickingTogglesState (true);
         modLfoDivision[static_cast<size_t>(i)].setVisible (false);
@@ -591,15 +582,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         modLfoRate[n].setTextBoxStyle (juce::Slider::TextBoxLeft, false, 62, 20);
         modLfoRate[n].setTextValueSuffix (" Hz");
         modLfoPhase[n].setTextValueSuffix (" %");
-        modLfoPhase[n].setTooltip (
-            "Phase offset applied only to the selected LFO modulation source");
         modLfoAmplitude[n].setSliderStyle (juce::Slider::IncDecButtons);
         modLfoAmplitude[n].setTextBoxStyle (juce::Slider::TextBoxLeft, false, 48, 20);
         modLfoAmplitude[n].setTextValueSuffix (" %");
         modLfoPulseWidth[static_cast<size_t>(i)].setEnabled (false);
-        modLfoPulseWidth[static_cast<size_t>(i)].setTooltip (
-            "Pulse width is available when the LFO shape is Pulse");
-        modLfoLength[n].setTooltip ("Number of active steps in the LFO pattern");
         for(auto* c:std::array<juce::Component*,12>{&modLfoShape[n],&modLfoDivision[n],&modLfoMode[n],&modLfoRate[n],&modLfoProbability[n],&modLfoPulseWidth[n],&modLfoLength[n],&modLfoPhase[n],&modLfoAmplitudeSource[n],&modLfoAmplitude[n],&modLfoAmplitudeCcNumber[n],&modLfoAmplitudeCcChannel[n]}) lfoTabPages[n].addAndMakeVisible(*c);
         modLfoDivision[static_cast<size_t>(i)].setVisible (false);
         modLfoLength[n].setVisible (false);
@@ -627,8 +613,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         modSlotSource[static_cast<size_t>(i)].addItemList(modSources,1); modSlotDestination[static_cast<size_t>(i)].addItemList(modDests,1);
         for (auto cc = 0; cc <= 127; ++cc) modSlotCcNumber[static_cast<size_t> (i)].addItem (juce::String (cc), cc + 1);
         for (auto channel = 1; channel <= 16; ++channel) modSlotCcChannel[static_cast<size_t> (i)].addItem (juce::String (channel), channel);
-        modSlotCcNumber[static_cast<size_t> (i)].setTooltip ("MIDI CC number");
-        modSlotCcChannel[static_cast<size_t> (i)].setTooltip ("MIDI channel");
         modSlotCcNumber[static_cast<size_t> (i)].setName ("Mod MIDI CC Number");
         modSlotCcChannel[static_cast<size_t> (i)].setName ("Mod MIDI CC Channel");
         modSlotAmount[static_cast<size_t>(i)].setSliderStyle(juce::Slider::IncDecButtons);
@@ -638,7 +622,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         range.setRange (0.0, 100.0, 1.0);
         range.setMinAndMaxValues (0.0, 100.0, juce::dontSendNotification);
         range.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        range.setTooltip ("Modulation range: drag the left and right handles");
         range.setColour (juce::Slider::backgroundColourId, ndlr::ui::panelEdge);
         range.setColour (juce::Slider::trackColourId, ndlr::ui::green.withAlpha (0.75f));
         range.onDragStart = [this, i]
@@ -723,18 +706,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             toggle->setClickingTogglesState (true);
             harmonySeqTabPage.addAndMakeVisible (*toggle);
         }
-        harmonySeqOn.setTooltip ("Le séquenceur fait évoluer le degré selon l'harmonie fonctionnelle. "
-                                 "Un accord joué à la main (MIDI, roue) devient le nouveau point de départ.");
-        harmonySeqHold.setTooltip ("Fige l'accord courant sans arrêter le séquenceur.");
-        harmonySeqAutoColour.setTooltip ("Choisit la couleur diatonique selon la fonction et la tension.");
         layoutDebugOverlay.addTarget (harmonySeqOn, "LFO Tabs / Harmony Seq / On");
         layoutDebugOverlay.addTarget (harmonySeqHold, "LFO Tabs / Harmony Seq / Hold");
         layoutDebugOverlay.addTarget (harmonySeqAutoColour, "LFO Tabs / Harmony Seq / Auto Color");
         harmonySeqPhrase.addItemList ({ "Off", "2", "4", "8", "16" }, 1);
-        harmonySeqPhrase.setTooltip ("Longueur de phrase : les deux derniers accords forment une cadence (V ou IV, puis I).");
         harmonySeqTabPage.addAndMakeVisible (harmonySeqPhrase);
         layoutDebugOverlay.addTarget (harmonySeqPhrase, "LFO Tabs / Harmony Seq / PHRASE");
-        harmonySeqControls[6].setTooltip ("Durée d'un pas du rythme, en mesures.");
         for (auto i = 0; i < 7; ++i)
         {
             auto& slider = harmonySeqControls[static_cast<size_t> (i)];
@@ -745,8 +722,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             layoutDebugOverlay.addTarget (slider, "LFO Tabs / Harmony Seq / "
                                                     + (i == 6 ? juce::String ("DIV") : labelText[static_cast<size_t> (i)]));
         }
-        harmonySeqControls[3].setTooltip ("0 : enchaînements simples (I IV V). 100 : plus de II, VII, rompues.");
-        harmonySeqControls[4].setTooltip ("Part de hasard ajoutée aux règles fonctionnelles.");
         for (auto i = 0; i < 8; ++i)
         {
             auto& label = harmonySeqLabels[static_cast<size_t> (i)];
@@ -762,14 +737,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     {
         // Harmonic Engine 2 : choix de l'algorithme, évaluation et réglages.
         harmonySeqAlgorithm.addItemList ({ "Functional", "Harmonic Engine 2" }, 1);
-        harmonySeqAlgorithm.setTooltip (juce::String::fromUTF8 ("Functional : degrés de la gamme. Harmonic Engine 2 : accords complets, "
-                                        "emprunts, dominantes secondaires et apprentissage."));
         harmonySeqTabPage.addAndMakeVisible (harmonySeqAlgorithm);
         layoutDebugOverlay.addTarget (harmonySeqAlgorithm, "LFO Tabs / Harmony Seq / Algorithm");
 
-        harmonicLike.setTooltip (juce::String::fromUTF8 ("Favorise la transition qui vient d'être jouée (une évaluation par transition)."));
-        harmonicDislike.setTooltip (juce::String::fromUTF8 ("Pénalise la transition qui vient d'être jouée (une évaluation par transition)."));
-        harmonicMemory.setTooltip (juce::String::fromUTF8 ("Transitions apprises : enseigner une progression, charger, sauvegarder, effacer."));
         harmonicLike.onClick = [this] { owner.rateHarmonicTransition (true); };
         harmonicDislike.onClick = [this] { owner.rateHarmonicTransition (false); };
         harmonicMemory.onClick = [this] { showHarmonicMemoryMenu(); };
@@ -783,27 +753,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         const std::array<const char*, harmonicControlCount> names {
             "TENSION", "CHROMA", "COMPLEX", "PREDICT", "VOICE LD", "ADAPT",
             "DIVERSITY", "PHRASE", "INFLUENCE", "LEARN", "FORGET", "SEED", "LOOP" };
-        const std::array<const char*, harmonicControlCount> tips {
-            "Tension harmonique visée.",
-            "Part d'accords hors gamme : emprunts, dominantes secondaires, subV. 0 : aucun.",
-            "Richesse des accords : 7e, puis 9e, puis 11e et 13e.",
-            "Haut : suit les enchaînements usuels. Bas : plus aventureux.",
-            "Préfère les accords ayant des notes communes. Le placement des voix reste réglé dans Pad.",
-            "Influence de la phrase : montée de tension, cadence, notes communes.",
-            "Pénalise les degrés entendus récemment.",
-            "Longueur de phrase, en accords.",
-            "Poids des préférences apprises. 0 : mémoire ignorée, sans être effacée.",
-            "Effet d'un LIKE, d'un DISLIKE ou d'une progression enseignée. 0 : n'apprend plus.",
-            "Part des anciennes préférences oubliée à chaque apprentissage.",
-            "Graine : la même graine redonne la même suite. Commune aux deux algorithmes.",
-            "Verrouille l'accord en cours et les suivants, et les joue en boucle (2 à 8 accords)." };
         for (auto i = 0; i < harmonicControlCount; ++i)
         {
             const auto n = static_cast<size_t> (i);
             auto& slider = harmonicControls[n];
             slider.setSliderStyle (juce::Slider::IncDecButtons);
             slider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 34, 18);
-            slider.setTooltip (juce::String::fromUTF8 (tips[n]));
             harmonySeqTabPage.addChildComponent (slider);
             layoutDebugOverlay.addTarget (slider, "LFO Tabs / Harmony Seq / HE2 " + juce::String (names[n]));
             auto& label = harmonicLabels[n];
@@ -869,7 +824,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         "H-L-H-L-H-L-L-L (8)"
     };
     motif1Accent.addItemList (accentNames, 1);
-    motif1Accent.setTooltip ("Accent velocity: H = motif velocity, L = 55% of motif velocity");
     motif1Accent.setColour (juce::ComboBox::textColourId, ndlr::ui::cyan);
     motif1Accent.setColour (juce::ComboBox::arrowColourId, ndlr::ui::cyan);
     motif1RhythmLength.setSliderStyle (juce::Slider::IncDecButtons);
@@ -952,7 +906,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     }
     motif2On.setClickingTogglesState (true);
     motif2Accent.addItemList (accentNames, 1);
-    motif2Accent.setTooltip ("Accent velocity: H = motif velocity, L = 55% of motif velocity");
     motif2Accent.setColour (juce::ComboBox::textColourId, ndlr::ui::orange);
     motif2Accent.setColour (juce::ComboBox::arrowColourId, ndlr::ui::orange);
     for (auto* slider : { &motif2Velocity, &motif2Humanize })
