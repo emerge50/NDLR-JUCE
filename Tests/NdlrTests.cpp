@@ -1994,14 +1994,35 @@ void testStartupMidiInputsAvoidFeedback()
             "a hardware device used both ways must stay enabled");
 }
 
+void testPerlinSpacingStaysInsideTheImage()
+{
+    // Le bord bas de l'image carrée est à RES / 2 cellules de la rangée centrale.
+    for (const auto zoom : { 1.0f, 28.0f, 100.0f })
+        for (const auto resolution : { 10.0f, 52.0f, 80.0f })
+        {
+            const auto cells = [&] (float spacing)
+            {
+                return ndlr::PerlinNoise::motif2Offset (spacing, zoom, resolution)
+                    / ndlr::PerlinNoise::cellSize (zoom);
+            };
+            expect (std::abs (cells (0.0f)) < 0.001f, "Perlin SPC 0 must overlay both curves");
+            expect (std::abs (cells (50.0f) * 2.0f - cells (100.0f)) < 0.001f,
+                    "Perlin SPC 50 must be halfway to SPC 100");
+            expect (cells (100.0f) > resolution * 0.4f && cells (100.0f) < resolution * 0.5f,
+                    "Perlin SPC 100 must reach the bottom of the image without leaving it");
+        }
+}
+
 void testPerlinResolutionChangesTheCurve()
 {
     ndlr::PerlinNoise noise;
     noise.setSeed (73);
     const auto value = [&noise] (int step, float resolution, int motif)
     {
+        // SPC suit la hauteur de l'image, donc RES : à 0, seule la largeur change.
+        const auto spacing = motif == 0 ? 19.0f : 0.0f;
         return noise.patternValue (step, 16, motif, 60, 241.0f, 617.0f, 12.0f,
-                                   resolution, 19.0f, 2.1f, 0.47f, 0.86f);
+                                   resolution, spacing, 2.1f, 0.47f, 0.86f);
     };
 
     for (auto motif = 0; motif < 2; ++motif)
@@ -2362,6 +2383,7 @@ int main()
     testPadAutoInversionRespectsPositionRegister();
     testPadFixedChordInversions();
     testPerlinPatternLengthTrimsFromTheRight();
+    testPerlinSpacingStaysInsideTheImage();
     testPerlinResolutionChangesTheCurve();
     testRandomLfoHasNoPattern();
     testProbabilityGateHasNoPattern();

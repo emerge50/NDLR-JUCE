@@ -73,7 +73,8 @@ public:
                     cellWidth + 0.5f, cellHeight + 0.5f });
             }
         const auto m1Y = field.getY() + (static_cast<float> (motif1Row) + 0.5f) * cellHeight;
-        const auto m2Y = m1Y + ndlr::PerlinNoise::motif2Offset (spacing) / scale * cellHeight;
+        const auto m2Y = m1Y + ndlr::PerlinNoise::motif2Offset (
+            spacing, zoom, static_cast<float> (resolution)) / scale * cellHeight;
         g.setColour (cyan);
         g.drawHorizontalLine (juce::roundToInt (m1Y), field.getX(), field.getRight());
         g.setColour (orange);
