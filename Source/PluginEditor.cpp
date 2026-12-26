@@ -1006,6 +1006,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     // Écrit une valeur réelle (non normalisée) dans un paramètre APVTS.
     // Les gestes begin/end permettent au DAW d'enregistrer correctement l'automation.
     auto& parameters = owner.getParameters();
+    layoutDebugOverlay.onResetRequested = [this] { confirmLayoutReset(); };
     layoutDebugOverlay.onLayoutChanged = [this]
     {
         auto& state = owner.getParameters().state;
@@ -2634,6 +2635,44 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("incDecButtonsVersion", 1, nullptr);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     state.setProperty (fingerprintProperty, compiledFingerprint, nullptr);
+}
+
+void NdlrAudioProcessorEditor::confirmLayoutReset()
+{
+    const juce::Component::SafePointer<NdlrAudioProcessorEditor> safeThis { this };
+    juce::AlertWindow::showAsync (
+        juce::MessageBoxOptions()
+            .withIconType (juce::MessageBoxIconType::WarningIcon)
+            .withTitle (juce::String::fromUTF8 ("R\xc3\xa9initialiser le layout"))
+            .withMessage (juce::String::fromUTF8 (
+                "La disposition d'origine de cette version remplacera la v\xc3\xb4tre. "
+                "Les r\xc3\xa9glages, les motifs et le MIDI ne changent pas."))
+            .withButton (juce::String::fromUTF8 ("R\xc3\xa9initialiser"))
+            .withButton ("Annuler")
+            .withAssociatedComponent (this),
+        [safeThis] (int result)
+        {
+            if (result == 1 && safeThis != nullptr)
+                safeThis->resetLayoutToCompiledDefault();
+        });
+}
+
+void NdlrAudioProcessorEditor::resetLayoutToCompiledDefault()
+{
+    auto& state = owner.getParameters().state;
+    if (! layoutDebugOverlay.installCompiledDefaultLayout (state))
+        return;
+
+    // Comme au demarrage : les editeurs partages reprennent la couleur du
+    // motif affiche, et DESTINATION suit la presence des controles MIDI CC.
+    ensureGeneratorContainersAreVisible();
+    if (const auto visibleTab = generatorTabs.getCurrentTabIndex();
+        visibleTab == 0 || visibleTab == 1)
+        selectMotif (visibleTab);
+    updateModMidiCcLayout();
+    layoutDebugOverlay.saveLayout (state);
+    exportLayoutForNextBuild (state);
+    layoutDebugOverlay.clearSelection();
 }
 
 void NdlrAudioProcessorEditor::migrateTabsOutOfParentPanelsIfNeeded()

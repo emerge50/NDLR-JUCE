@@ -492,6 +492,7 @@ les réglages.
 | `Option` pendant le glissement | Ignore la grille |
 | Clic droit | Change sa couleur |
 | Panneau d'attributs | Règle précisément la position, la taille, la couleur et l'aspect des boutons `-` et `+` |
+| `Réinitialiser le layout` | Après confirmation, remet la disposition d'origine de la version installée, sans toucher aux réglages, aux motifs ni au MIDI |
 
 Décocher `LAYOUT` pour revenir à l'utilisation normale.
 

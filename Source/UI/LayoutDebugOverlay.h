@@ -147,8 +147,19 @@ public:
             addAndMakeVisible (*field);
         }
         showIncDecFields (false);
+
+        resetButton.setButtonText (juce::String::fromUTF8 ("R\xc3\xa9initialiser le layout"));
+        resetButton.setColour (juce::TextButton::buttonColourId, orange.withAlpha (0.30f));
+        resetButton.setColour (juce::TextButton::textColourOffId, juce::Colours::white);
+        resetButton.onClick = [this]
+        {
+            if (onResetRequested != nullptr)
+                onResetRequested();
+        };
+        addAndMakeVisible (resetButton);
     }
 
+    std::function<void()> onResetRequested;
     std::function<void(int, double)> onGeometryChanged;
     std::function<void(int, double)> onIncDecChanged;
     std::function<void(juce::Colour)> onColourChanged;
@@ -218,6 +229,7 @@ public:
     void resized() override
     {
         auto area = getLocalBounds().reduced (10, 7);
+        resetButton.setBounds (area.removeFromBottom (28));
         title.setBounds (area.removeFromTop (28));
         selection.setBounds (area.removeFromTop (34));
         auto colourRow = area.removeFromTop (30);
@@ -274,6 +286,7 @@ private:
 
     juce::Label title, selection, colourLabel, sectionGeometry, sectionIncDec;
     juce::ComboBox colour;
+    juce::TextButton resetButton;
     LayoutNumericField xField { "X", 0 }, yField { "Y", 0 };
     LayoutNumericField widthField { "Largeur", 0 }, heightField { "Hauteur", 0 };
     LayoutNumericField valueWidthField { "Largeur valeur", 0 };
@@ -292,10 +305,16 @@ class LayoutDebugOverlay final : public juce::Component
 {
 public:
     std::function<void()> onLayoutChanged;
+    std::function<void()> onResetRequested;
 
     LayoutDebugOverlay()
     {
         addAndMakeVisible (attributePanel);
+        attributePanel.onResetRequested = [this]
+        {
+            if (onResetRequested != nullptr)
+                onResetRequested();
+        };
         attributePanel.onGeometryChanged = [this] (int attribute, double value)
         {
             applyGeometryAttribute (attribute, value);
@@ -325,7 +344,7 @@ public:
         {
             // L'overlay couvre aussi l'en-tete. Conserver le panneau sous sa
             // separation laisse toutes les cibles de l'en-tete accessibles.
-            attributePanel.setBounds (juce::jmax (8, getWidth() - 346), 88, 338, 452);
+            attributePanel.setBounds (juce::jmax (8, getWidth() - 346), 88, 338, 490);
             panelPositioned = true;
         }
         else
@@ -577,6 +596,15 @@ public:
                     }
                     break;
                 }
+        repaint();
+    }
+
+    void clearSelection()
+    {
+        active = nullptr;
+        activeTarget = nullptr;
+        selectedTarget = nullptr;
+        updateAttributePanel();
         repaint();
     }
 

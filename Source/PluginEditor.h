@@ -41,6 +41,8 @@ private:
     void migrateModMatrixLayoutIfNeeded();
     void layoutLfoTabs();
     void migrateToCompiledDefaultLayoutIfNeeded();
+    void confirmLayoutReset();
+    void resetLayoutToCompiledDefault();
     void migrateTabsOutOfParentPanelsIfNeeded();
     void mirrorLfo2And3LayoutFromLfo1IfNeeded();
     void migrateLfoStartModeControlsIfNeeded();
