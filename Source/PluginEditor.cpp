@@ -188,7 +188,6 @@ void configureSingleSlider (juce::Slider& slider)
     slider.setSliderStyle (juce::Slider::LinearHorizontal);
     slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
     slider.setColour (juce::Slider::backgroundColourId, ndlr::ui::panelEdge);
-    slider.setColour (juce::Slider::trackColourId, ndlr::ui::green.withAlpha (0.75f));
 }
 
 // Nom et valeur au-dessus, curseur en dessous.
@@ -602,8 +601,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     configureDroneLabel (droneChannelLabel, "MIDI CH");
     for (auto* toggle : { &padOn, &padStrum, &padGroup, &padVoiceLeading })
         toggle->setClickingTogglesState (true);
-    padVelocity.setSliderStyle (juce::Slider::IncDecButtons);
-    padVelocity.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 38, 22);
     padStrumDivision.addItemList ({ "1nd","1n","1nt","2nd","2n","2nt","4nd","4n","4nt","8nd","8n","8nt","16nd","16n","16nt","32nd","32n","32nt","64nd","64n","128n" }, 1);
     for (auto channel=1; channel<=16; ++channel) padChannel.addItem (juce::String (channel), channel);
     padQuantize.addItemList ({ "Off", "1/4", "1/8" }, 1);
@@ -966,8 +963,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif1Variation.addItemList ({ "Forward", "Reverse", "Ping-pong", "Ping-pong hold", "Odds / evens", "Random" }, 1);
     motif1Length.setSliderStyle (juce::Slider::IncDecButtons);
     motif1Length.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
-    motif1Velocity.setSliderStyle (juce::Slider::IncDecButtons);
-    motif1Velocity.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
     for (auto channel = 1; channel <= 16; ++channel)
         motif1Channel.addItem (juce::String (channel), channel);
     patternSelector.addItemList (factoryPatternNames(), 1);
@@ -1082,11 +1077,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif2Accent.addItemList (accentNames, 1);
     motif2Accent.setColour (juce::ComboBox::textColourId, ndlr::ui::orange);
     motif2Accent.setColour (juce::ComboBox::arrowColourId, ndlr::ui::orange);
-    for (auto* slider : { &motif2Velocity, &motif2Humanize })
-    {
-        slider->setSliderStyle (juce::Slider::IncDecButtons);
-        slider->setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
-    }
+    motif2Humanize.setSliderStyle (juce::Slider::IncDecButtons);
+    motif2Humanize.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
     configureHumanizeDisplay (motif2Humanize);
     for (auto* component : std::array<juce::Component*, 6> {
              &motif2On, &motif2Variation,
@@ -1108,6 +1100,14 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     configureMotif2Label (motif2AccentLabel, "ACCENT");
     configureMotif2Label (motif2PatternTypeLabel, "SOURCE");
     configureMotif2Label (motif2PositionLabel, "REGISTER");
+    for (auto* slider : { &motif1Velocity, &motif2Velocity, &padVelocity })
+    {
+        configureSingleSlider (*slider);
+        slider->onValueChange = [this] { updateVelocityLabels(); };
+    }
+    // Aligné à gauche, le nom reste fixe quand la valeur change de longueur.
+    for (auto* label : { &velocityLabel, &motif2VelocityLabel, &padVelocityLabel })
+        label->setJustificationType (juce::Justification::centredLeft);
 
     auto configureSourceButtons = [] (ndlr::ui::SectionPanel& panel,
                                       std::array<juce::TextButton, 3>& buttons,
@@ -1700,6 +1700,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateIncDecButtonsIfNeeded();
     migratePerlinSlidersIfNeeded();
     migrateLfoSlidersIfNeeded();
+    migrateVelocitySlidersIfNeeded();
     // Toutes les migrations n'exportent pas leur resultat : sans cela,
     // NDLRSyncLayout importerait un layout perime dans ndlr-state.
     if (! parameters.state.getChildWithName ("UILayout").isEquivalentTo (layoutBeforeMigrations))
@@ -2720,6 +2721,7 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("incDecButtonsVersion", 1, nullptr);
     state.setProperty ("perlinSliderLayoutVersion", 1, nullptr);
     state.setProperty ("lfoSliderLayoutVersion", 1, nullptr);
+    state.setProperty ("velocitySliderLayoutVersion", 1, nullptr);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     state.setProperty (fingerprintProperty, compiledFingerprint, nullptr);
 }
@@ -3403,6 +3405,41 @@ void NdlrAudioProcessorEditor::migrateLfoSlidersIfNeeded()
     layoutDebugOverlay.saveLayout (state);
 }
 
+void NdlrAudioProcessorEditor::updateVelocityLabels()
+{
+    const auto update = [] (juce::Label& label, const juce::Slider& slider)
+    {
+        label.setText ("VELOCITY  " + juce::String (juce::roundToInt (slider.getValue())),
+                       juce::dontSendNotification);
+    };
+    update (velocityLabel, motif1Velocity);
+    update (motif2VelocityLabel, motif2Velocity);
+    update (padVelocityLabel, padVelocity);
+}
+
+void NdlrAudioProcessorEditor::migrateVelocitySlidersIfNeeded()
+{
+    // VELOCITY passe une fois en haut à droite, juste avant MIDI CH.
+    constexpr auto migrationProperty = "velocitySliderLayoutVersion";
+    constexpr auto currentVersion = 1;
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion)
+        return;
+
+    const auto place = [] (const juce::Label& midiLabel, juce::Label& label,
+                           juce::Slider& slider, int labelWidth)
+    {
+        const auto midi = midiLabel.getBounds();
+        slider.setBounds (midi.getX() - 104, midi.getY() + 2, 96, 20);
+        label.setBounds (slider.getX() - labelWidth, midi.getY(), labelWidth, 24);
+    };
+    place (channelLabel, velocityLabel, motif1Velocity, 104);
+    place (motif2ChannelLabel, motif2VelocityLabel, motif2Velocity, 104);
+    place (padChannelLabel, padVelocityLabel, padVelocity, 80);
+    state.setProperty (migrationProperty, currentVersion, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
 void NdlrAudioProcessorEditor::migrateModMatrixLayoutIfNeeded()
 {
     // Applique une fois la disposition sans scopes. Chaque élément reste
@@ -3808,6 +3845,7 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     }
     for (auto index = 0; index < 7; ++index)
         updatePerlinLabel (index);
+    updateVelocityLabels();
     const auto perlinIsOn = rawInt ("perlin.on") != 0;
     const auto perlinUsesM1 = perlinIsOn && rawInt ("perlin.m1") != 0;
     const auto perlinUsesM2 = perlinIsOn && rawInt ("perlin.m2") != 0;

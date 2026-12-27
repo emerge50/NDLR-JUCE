@@ -393,7 +393,8 @@ public:
             const auto alpha = slider.isEnabled() ? 1.0f : 0.35f;
             g.setColour (slider.findColour (juce::Slider::backgroundColourId));
             g.drawLine (static_cast<float> (x), centreY, static_cast<float> (x + width), centreY, trackWidth);
-            g.setColour (slider.findColour (juce::Slider::trackColourId).withMultipliedAlpha (alpha));
+            // La ligne suit la couleur de la poignée, propre à chaque module.
+            g.setColour (slider.findColour (juce::Slider::thumbColourId).withMultipliedAlpha (0.75f * alpha));
             g.drawLine (static_cast<float> (x), centreY, sliderPos, centreY, trackWidth + 1.0f);
             g.setColour (slider.findColour (juce::Slider::thumbColourId).withMultipliedAlpha (alpha));
             g.fillEllipse (sliderPos - 5.0f, centreY - 5.0f, 10.0f, 10.0f);

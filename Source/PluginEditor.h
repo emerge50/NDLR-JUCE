@@ -42,6 +42,8 @@ private:
     void migrateModMatrixLayoutIfNeeded();
     void migratePerlinSlidersIfNeeded();
     void migrateLfoSlidersIfNeeded();
+    void migrateVelocitySlidersIfNeeded();
+    void updateVelocityLabels();
     void updateLfoLabels (int lfo);
     void placeLfoRate (size_t lfo);
     void updatePerlinLabel (int index);

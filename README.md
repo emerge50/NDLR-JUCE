@@ -103,7 +103,7 @@ ouvert : bleu pour Motif 1, orange pour Motif 2.
 | `ON` | Active le motif |
 | `MIDI CH` | Canal de sortie |
 | `VARIATION` | Ordre de lecture du pattern |
-| `VELOCITY` | Vélocité générale, de 1 à 127 |
+| `VELOCITY` | Vélocité générale, de 1 à 127 : curseur en haut à droite, valeur après le nom |
 | `ACCENT` | Façon de calculer la vélocité de chaque note |
 | `HUMANIZE` | Variation aléatoire de la vélocité. Agit seulement avec l'accent `Humanized`. |
 | `SOURCE` | Notes disponibles, voir [Notes des motifs](#notes-des-motifs) |
@@ -276,7 +276,7 @@ jouées.
 | `GROUP` | Avec `STRUM`, joue d'abord trois notes ensemble, puis les autres une à une |
 | `DIV` | Temps entre deux notes de `STRUM` |
 | `QUANTIZE` | Attend la noire (`1/4`) ou la croche (`1/8`) suivante pour changer d'accord |
-| `VELOCITY` | Vélocité, de 1 à 127 |
+| `VELOCITY` | Vélocité, de 1 à 127 : curseur en haut à droite, valeur après le nom |
 
 | `VOICING` | Disposition |
 |---|---|
