@@ -323,24 +323,27 @@ emplacement vide laisse le rythme en cours.
 
 Un LFO n'agit que s'il est choisi comme source dans la Mod Matrix.
 
+La valeur de chaque curseur s'affiche après son nom. La molette la règle plus
+finement.
+
 Le scope à droite montre la forme sur un cycle, de 0 à 100 %, avec sa durée. La
 ligne blanche suit la lecture et le point indique le niveau réel. La courbe tient
-compte de `PROBABILITY %` et de `MOD SOURCE` ; la forme d'origine reste en
+compte de `PROBABILITY` et de `MOD SOURCE` ; la forme d'origine reste en
 filigrane. Le scope affiche plusieurs cycles, 8 au plus, si la forme est `Random`,
-si `PROBABILITY %` est entre 1 et 99, ou si `MOD SOURCE` est un LFO plus lent.
+si `PROBABILITY` est entre 1 et 99, ou si `MOD SOURCE` est un LFO plus lent.
 
 | Commande | Rôle |
 |---|---|
 | `SHAPE` | Sine, Triangle, Ramp, Saw, Square, Pulse, Random, ou un des 40 patterns du Pattern Editor |
-| `PULSE WIDTH %` | Largeur de l'impulsion, pour la forme Pulse |
+| `PULSE WIDTH` | Largeur de l'impulsion, pour la forme Pulse |
 | `LENGTH` | Remplace `PULSE WIDTH` quand la forme est un pattern : nombre de pas lus |
 | `MODE` | `FREE` : continu. `RETRIGGER` : repart au début à chaque `PLAY`. `SYNC` : calé sur les mesures, arrêté avec la lecture. |
-| Vitesse | De 0,01 à 20 Hz, ou de 64 mesures à 1/16 de mesure en `SYNC` |
-| `PROBABILITY %` | Chance que chaque cycle soit joué |
+| `RATE` | Vitesse, de 0,01 à 20 Hz, ou de 64 mesures à 1/16 de mesure en `SYNC` |
+| `PROBABILITY` | Chance que chaque cycle soit joué |
 | `MOD SOURCE` | Source qui module l'amplitude de ce LFO : un autre LFO ou un contrôle MIDI |
-| `AMPLITUDE %` | Force de cette modulation |
-| `MOD PHASE %` | Décalage de phase, si la source est un autre LFO |
-| `MIDI CC`, `MIDI CH` | Remplacent `MOD PHASE %` si la source est MIDI : numéro et canal du contrôleur |
+| `AMPLITUDE` | Force de cette modulation |
+| `MOD PHASE` | Décalage de phase, si la source est un autre LFO |
+| `MIDI CC`, `MIDI CH` | Remplacent `MOD PHASE` si la source est MIDI : numéro et canal du contrôleur |
 
 ## Perlin Noise
 

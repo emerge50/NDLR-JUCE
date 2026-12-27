@@ -182,8 +182,17 @@ void showSaveMenu (juce::Component& button, const juce::ComboBox& slots, int fir
 
 const std::array<juce::String, 7> perlinLabelText { "ZOOM", "SPC", "RUFF", "PER", "SEED", "RES", "LUM" };
 
+// Curseur simple : la valeur s'affiche avec le nom du réglage, pas ici.
+void configureSingleSlider (juce::Slider& slider)
+{
+    slider.setSliderStyle (juce::Slider::LinearHorizontal);
+    slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+    slider.setColour (juce::Slider::backgroundColourId, ndlr::ui::panelEdge);
+    slider.setColour (juce::Slider::trackColourId, ndlr::ui::green.withAlpha (0.75f));
+}
+
 // Nom et valeur au-dessus, curseur en dessous.
-void placePerlinControl (juce::Component& label, juce::Component& slider, juce::Rectangle<int> cell)
+void placeSliderUnderLabel (juce::Component& label, juce::Component& slider, juce::Rectangle<int> cell)
 {
     label.setBounds (cell.removeFromTop (14));
     slider.setBounds (cell.removeFromTop (16));
@@ -735,11 +744,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         modLfoSync[n].setClickingTogglesState (true);
         modLfoRetrigger[n].setClickingTogglesState (true);
         modLfoDivision[static_cast<size_t>(i)].setVisible (false);
-        for(auto* s:{&modLfoRate[static_cast<size_t>(i)],&modLfoProbability[static_cast<size_t>(i)],&modLfoPulseWidth[static_cast<size_t>(i)],&modLfoLength[static_cast<size_t>(i)],&modLfoPhase[static_cast<size_t>(i)]}) { s->setSliderStyle(juce::Slider::IncDecButtons); s->setTextBoxStyle(juce::Slider::TextBoxLeft,false,44,20); }
-        modLfoRate[n].setTextBoxStyle (juce::Slider::TextBoxLeft, false, 62, 20);
-        modLfoRate[n].setTextValueSuffix (" Hz");
-        modLfoAmplitude[n].setSliderStyle (juce::Slider::IncDecButtons);
-        modLfoAmplitude[n].setTextBoxStyle (juce::Slider::TextBoxLeft, false, 48, 20);
+        for (auto* slider : { &modLfoRate[n], &modLfoProbability[n], &modLfoPulseWidth[n],
+                              &modLfoLength[n], &modLfoPhase[n], &modLfoAmplitude[n] })
+        {
+            configureSingleSlider (*slider);
+            slider->onValueChange = [this, i] { updateLfoLabels (i); };
+        }
         modLfoPulseWidth[static_cast<size_t>(i)].setEnabled (false);
         for(auto* c:std::array<juce::Component*,12>{&modLfoShape[n],&modLfoDivision[n],&modLfoMode[n],&modLfoRate[n],&modLfoProbability[n],&modLfoPulseWidth[n],&modLfoLength[n],&modLfoPhase[n],&modLfoAmplitudeSource[n],&modLfoAmplitude[n],&modLfoAmplitudeCcNumber[n],&modLfoAmplitudeCcChannel[n]}) lfoTabPages[n].addAndMakeVisible(*c);
         modLfoDivision[static_cast<size_t>(i)].setVisible (false);
@@ -829,12 +839,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     {
         auto& slider = perlinControls[static_cast<size_t> (i)];
         auto& label = perlinLabels[static_cast<size_t> (i)];
-        slider.setSliderStyle (juce::Slider::LinearHorizontal);
+        configureSingleSlider (slider);
         slider.setRange (perlinRanges[static_cast<size_t> (i)].first,
                          perlinRanges[static_cast<size_t> (i)].second, 1.0);
-        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
-        slider.setColour (juce::Slider::backgroundColourId, ndlr::ui::panelEdge);
-        slider.setColour (juce::Slider::trackColourId, ndlr::ui::green.withAlpha (0.75f));
         slider.onValueChange = [this, i] { updatePerlinLabel (i); };
         updatePerlinLabel (i);
         label.setColour (juce::Label::textColourId, ndlr::ui::muted);
@@ -1692,6 +1699,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateModMatrixLayoutIfNeeded();
     migrateIncDecButtonsIfNeeded();
     migratePerlinSlidersIfNeeded();
+    migrateLfoSlidersIfNeeded();
     // Toutes les migrations n'exportent pas leur resultat : sans cela,
     // NDLRSyncLayout importerait un layout perime dans ndlr-state.
     if (! parameters.state.getChildWithName ("UILayout").isEquivalentTo (layoutBeforeMigrations))
@@ -2173,10 +2181,9 @@ void NdlrAudioProcessorEditor::layoutLfoPage (size_t lfo)
     modLfoPulseWidth[lfo].setBounds (row (1, 168, 96));
     modLfoLength[lfo].setBounds (row (1, 168, 96));
     labels[2].setBounds (row (2, 8, 40));
-    labels[1].setBounds (row (2, 80, 80));
     modLfoMode[lfo].setBounds (row (2, 48, 112));
-    modLfoRate[lfo].setBounds (row (2, 168, 96));
     modLfoDivision[lfo].setBounds (row (2, 168, 96));
+    placeLfoRate (lfo);
     labels[3].setBounds (row (3, 8, 152));
     modLfoProbability[lfo].setBounds (row (3, 168, 96));
     labels[5].setBounds (row (4, 8, 152));
@@ -2197,10 +2204,32 @@ void NdlrAudioProcessorEditor::layoutLfoPage (size_t lfo)
     const auto page = lfoTabPages[lfo].getLocalBounds();
     modLfoScopes[lfo].setBounds (272, 8, juce::jmax (120, page.getWidth() - 280),
                                  juce::jmax (120, page.getHeight() - 16));
+}
 
-    for (auto* slider : { &modLfoRate[lfo], &modLfoProbability[lfo], &modLfoPulseWidth[lfo],
-                          &modLfoLength[lfo], &modLfoPhase[lfo], &modLfoAmplitude[lfo] })
-        ndlr::ui::standardiseIncDecSliders (*slider);
+void NdlrAudioProcessorEditor::placeLfoRate (size_t lfo)
+{
+    // MODE occupe la gauche de la ligne : la vitesse et sa valeur partagent
+    // l'emplacement du menu DIV, affiché à leur place en SYNC.
+    const auto division = modLfoDivision[lfo].getBounds();
+    placeSliderUnderLabel (modLfoTabLabels[lfo][1], modLfoRate[lfo],
+                           division.withY (division.getY() - 6).withHeight (30));
+}
+
+void NdlrAudioProcessorEditor::updateLfoLabels (int lfo)
+{
+    const auto n = static_cast<size_t> (lfo);
+    auto& labels = modLfoTabLabels[n];
+    const auto percent = [] (const juce::String& name, const juce::Slider& slider)
+    { return name + "  " + juce::String (juce::roundToInt (slider.getValue())) + " %"; };
+    const auto pattern = modLfoLength[n].isVisible();
+    labels[1].setText ("RATE  " + juce::String (modLfoRate[n].getValue(), 2) + " Hz",
+                       juce::dontSendNotification);
+    labels[3].setText (percent ("PROBABILITY", modLfoProbability[n]), juce::dontSendNotification);
+    labels[4].setText (pattern ? "LENGTH  " + juce::String (juce::roundToInt (modLfoLength[n].getValue()))
+                               : percent ("PULSE WIDTH", modLfoPulseWidth[n]),
+                       juce::dontSendNotification);
+    labels[6].setText (percent ("AMPLITUDE", modLfoAmplitude[n]), juce::dontSendNotification);
+    labels[9].setText (percent ("MOD PHASE", modLfoPhase[n]), juce::dontSendNotification);
 }
 
 void NdlrAudioProcessorEditor::updateLfoScope (int lfo)
@@ -2298,8 +2327,8 @@ void NdlrAudioProcessorEditor::layoutLfoTabs()
         auto cell = juce::Rectangle<int> (perlinArea.getX() + column * perlinArea.getWidth() / 2,
                                           perlinArea.getY() + row * perlinRowHeight,
                                           perlinArea.getWidth() / 2, perlinRowHeight).reduced (2, 1);
-        placePerlinControl (perlinLabels[static_cast<size_t> (index)],
-                            perlinControls[static_cast<size_t> (index)], cell);
+        placeSliderUnderLabel (perlinLabels[static_cast<size_t> (index)],
+                               perlinControls[static_cast<size_t> (index)], cell);
     }
 
     // Harmony Seq : réglages en haut, accords en bas.
@@ -2690,6 +2719,7 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("modMatrixWideLayoutVersion", 1, nullptr);
     state.setProperty ("incDecButtonsVersion", 1, nullptr);
     state.setProperty ("perlinSliderLayoutVersion", 1, nullptr);
+    state.setProperty ("lfoSliderLayoutVersion", 1, nullptr);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     state.setProperty (fingerprintProperty, compiledFingerprint, nullptr);
 }
@@ -3349,10 +3379,26 @@ void NdlrAudioProcessorEditor::migratePerlinSlidersIfNeeded()
     for (size_t n = 0; n < perlinControls.size(); ++n)
     {
         const auto previous = perlinLabels[n].getBounds().getUnion (perlinControls[n].getBounds());
-        placePerlinControl (perlinLabels[n], perlinControls[n],
-                            previous.withY (juce::jmax (0, previous.getY() - 4)).reduced (4, 0)
-                                    .withHeight (30));
+        placeSliderUnderLabel (perlinLabels[n], perlinControls[n],
+                               previous.withY (juce::jmax (0, previous.getY() - 4)).reduced (4, 0)
+                                       .withHeight (30));
     }
+    state.setProperty (migrationProperty, currentVersion, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
+void NdlrAudioProcessorEditor::migrateLfoSlidersIfNeeded()
+{
+    // Seule la vitesse change de place : les autres curseurs reprennent celle
+    // des boutons - / +, leur valeur s'ajoutant au nom déjà présent à gauche.
+    constexpr auto migrationProperty = "lfoSliderLayoutVersion";
+    constexpr auto currentVersion = 1;
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion)
+        return;
+
+    for (size_t lfo = 0; lfo < 3; ++lfo)
+        placeLfoRate (lfo);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     layoutDebugOverlay.saveLayout (state);
 }
@@ -3739,12 +3785,11 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         modLfoMode[static_cast<size_t> (i)].setSelectedItemIndex (
             synced ? 2 : retrigger ? 1 : 0, juce::dontSendNotification);
         modLfoRate[static_cast<size_t> (i)].setVisible (! synced);
+        modLfoTabLabels[static_cast<size_t> (i)][1].setVisible (! synced);
         modLfoDivision[static_cast<size_t> (i)].setVisible (synced);
         modLfoPulseWidth[static_cast<size_t> (i)].setVisible (! pattern);
         modLfoPulseWidth[static_cast<size_t> (i)].setEnabled (pulse);
         modLfoLength[static_cast<size_t> (i)].setVisible (pattern);
-        modLfoTabLabels[static_cast<size_t> (i)][4].setText (
-            pattern ? "LENGTH" : "PULSE WIDTH %", juce::dontSendNotification);
         const auto amplitudeSource = rawInt (prefix + "amplitudeSource");
         const auto midiCcAmplitudeSource = amplitudeSource == 6;
         const auto channelledAmplitudeSource = amplitudeSource >= 5 && amplitudeSource <= 7;
@@ -3759,6 +3804,7 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         modLfoTabLabels[static_cast<size_t> (i)][8].setVisible (channelledAmplitudeSource);
         modLfoPhase[static_cast<size_t> (i)].setVisible (! channelledAmplitudeSource);
         modLfoTabLabels[static_cast<size_t> (i)][9].setVisible (! channelledAmplitudeSource);
+        updateLfoLabels (i);
     }
     for (auto index = 0; index < 7; ++index)
         updatePerlinLabel (index);

@@ -305,6 +305,13 @@ public:
         return label;
     }
 
+    // Même marge quelle que soit la hauteur : les curseurs simples s'alignent.
+    int getSliderThumbRadius (juce::Slider& slider) override
+    {
+        return slider.getSliderStyle() == juce::Slider::LinearHorizontal
+            ? 6 : juce::LookAndFeel_V4::getSliderThumbRadius (slider);
+    }
+
     juce::Slider::SliderLayout getSliderLayout (juce::Slider& slider) override
     {
         if (slider.getSliderStyle() != juce::Slider::IncDecButtons)
@@ -381,11 +388,12 @@ public:
         if (style == juce::Slider::LinearHorizontal)
         {
             const auto centreY = static_cast<float> (y) + static_cast<float> (height) * 0.5f;
+            const auto alpha = slider.isEnabled() ? 1.0f : 0.35f;
             g.setColour (slider.findColour (juce::Slider::backgroundColourId));
             g.drawLine (static_cast<float> (x), centreY, static_cast<float> (x + width), centreY, 4.0f);
-            g.setColour (slider.findColour (juce::Slider::trackColourId));
+            g.setColour (slider.findColour (juce::Slider::trackColourId).withMultipliedAlpha (alpha));
             g.drawLine (static_cast<float> (x), centreY, sliderPos, centreY, 5.0f);
-            g.setColour (slider.findColour (juce::Slider::thumbColourId));
+            g.setColour (slider.findColour (juce::Slider::thumbColourId).withMultipliedAlpha (alpha));
             g.fillEllipse (sliderPos - 5.0f, centreY - 5.0f, 10.0f, 10.0f);
             return;
         }
