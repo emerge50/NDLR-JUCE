@@ -1674,28 +1674,28 @@ NdlrEngine::PadVoicing NdlrEngine::calculatePadVoicing (
             // si l'accord en a une. Une triade garde sa fondamentale à l'octave
             // (sinon il ne resterait que deux notes). L'inversion est ignorée :
             // ces voicings définissent leur propre basse.
-            std::array<int, 12> tones {};
+            std::array<int, 12> rootlessTones {};
             auto toneCount = 0;
             for (auto i = 1; i < baseCount; ++i)
-                tones[static_cast<size_t> (toneCount++)] = base[static_cast<size_t> (i)];
+                rootlessTones[static_cast<size_t> (toneCount++)] = base[static_cast<size_t> (i)];
             const auto hasNinth = extensionCount > 0
                 && extensions[0] - root - 12 < 4;
             if (hasNinth)
-                tones[static_cast<size_t> (toneCount++)] = extensions[0];
+                rootlessTones[static_cast<size_t> (toneCount++)] = extensions[0];
             else if (baseCount <= 3)
-                tones[static_cast<size_t> (toneCount++)] = root + 12;
+                rootlessTones[static_cast<size_t> (toneCount++)] = root + 12;
 
             // Rootless B commence sur la septième (7-9-3-5, ou 7-3-5 sans 9e) ;
             // pour une triade, sur la quinte.
             const auto seventhIndex = (hasNinth || baseCount <= 3) ? toneCount - 2
                                                                    : toneCount - 1;
             const auto rotation = voicing == padRootlessB ? seventhIndex : 0;
-            auto first = tones[static_cast<size_t> (rotation)];
-            while (first > tones[0]) first -= 12;
-            if (voicing == padRootlessB && first == tones[0]) first -= 12;
+            auto first = rootlessTones[static_cast<size_t> (rotation)];
+            while (first > rootlessTones[0]) first -= 12;
+            if (voicing == padRootlessB && first == rootlessTones[0]) first -= 12;
             add (first);
             for (auto i = 1; i < toneCount; ++i)
-                add (addAboveClass (tones[static_cast<size_t> ((i + rotation) % toneCount)] % 12,
+                add (addAboveClass (rootlessTones[static_cast<size_t> ((i + rotation) % toneCount)] % 12,
                                     voiced[static_cast<size_t> (voicedCount - 1)] + 1));
             stackExtensions (hasNinth ? 1 : 0);
             break;

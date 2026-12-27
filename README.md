@@ -176,13 +176,17 @@ largeur la durée (gate). Le pas en cours est jaune.
 |---|---|
 | Glisser verticalement | Change la note |
 | Glisser horizontalement | Change la durée. `Maj` ou le bord droit de la barre règle directement la durée. |
-| Menu | Charge un pattern : 20 patterns d'usine, puis User 21 à 40 |
+| Menu | Charge un pattern : 20 patterns d'usine, puis User 21 à 40. Rechoisir un pattern annule ses modifications. |
 | `LENGTH` | Nombre de pas joués, de 1 à 16 |
-| `SAVE` | Enregistre l'emplacement User choisi. Inactif sur un pattern d'usine. |
+| `SAVE` | Ouvre un menu pour choisir l'emplacement User où enregistrer le pattern. Inactif quand Perlin Noise remplace les notes. |
 
 La hauteur maximale dépend de la source : 20 pour `CHORD`, 40 pour `SCALE` et 60
-pour `CHROMATIC`. Les emplacements User sont communs aux deux motifs et leurs
-modifications y sont écrites directement.
+pour `CHROMATIC`. Les emplacements User sont communs aux deux motifs.
+
+Modifier un pattern crée une copie propre au motif affiché, signalée par un
+astérisque (`Root Pivot *`). L'original ne change pas : `SAVE` enregistre la copie
+dans l'emplacement choisi, et choisir un pattern dans le menu l'abandonne. Les
+durées d'un pattern d'usine restent réglées par motif, sans astérisque.
 
 Le pattern n'avance que sur les notes jouées. Avec un pattern et un rythme de
 longueurs différentes, la combinaison évolue avant de se répéter.
@@ -208,13 +212,18 @@ longueur d'un rayon est la vélocité du pas.
 | `BEATS` | Nombre de notes du mode Euclidean |
 | `LENGTH` | Nombre de pas, de 4 à 32 |
 | Menu | Charge aussitôt un des 40 rythmes, communs aux deux motifs |
-| `SAVE` | Enregistre le rythme dans l'emplacement choisi |
+| `SAVE` | Ouvre un menu pour choisir l'emplacement où enregistrer le rythme. Inactif quand la modulation change de rythme. |
 
 Repasser de `EUCLIDEAN` à `NORMAL` garde le rythme calculé, pour le retoucher.
 
 `[USED]` signale un emplacement enregistré et `[----]` un emplacement vide, qui
-remet l'éditeur à ses valeurs de départ. Choisir un autre emplacement remplace
-les modifications en cours : utiliser `SAVE` avant pour les garder.
+remet l'éditeur à ses valeurs de départ. Un astérisque (`[USED] User 3 *`)
+signale des modifications non enregistrées. Rechoisir l'emplacement les annule,
+en choisir un autre les remplace : utiliser `SAVE` avant pour les garder.
+
+`SAVE` propose tous les emplacements, celui affiché étant coché. L'éditeur passe
+sur l'emplacement choisi, et le précédent garde sa version enregistrée. Choisir
+un emplacement `[USED]` remplace son contenu.
 
 ## Bass
 

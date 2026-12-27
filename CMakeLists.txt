@@ -69,6 +69,7 @@ target_sources(NDLR PRIVATE
     Source/UI/RhythmWheel.cpp
     Source/UI/RhythmWheel.h
     Source/UI/PatternDisplay.h
+    Source/UI/ChoiceComboBox.h
     Source/UI/DronePatternGrid.h
     Source/UI/PadVoicingPreview.h
     Source/UI/LayoutDebugOverlay.cpp

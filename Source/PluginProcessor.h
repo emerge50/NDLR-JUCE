@@ -148,6 +148,7 @@ private:
         std::atomic<float>* customPatternSource = nullptr;
         std::array<std::atomic<float>*, 16> patternSteps {};
         std::array<std::atomic<float>*, 16> patternGates {};
+        std::array<std::atomic<float>*, 16> userGates {};
         std::array<std::atomic<float>*, 32> rhythmStates {};
         std::array<std::atomic<float>*, 32> rhythmVelocities {};
         std::array<std::atomic<float>*, 32> rhythmRatchets {};
