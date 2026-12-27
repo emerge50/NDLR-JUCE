@@ -43,6 +43,8 @@ private:
     void migratePerlinSlidersIfNeeded();
     void migrateLfoSlidersIfNeeded();
     void migrateVelocitySlidersIfNeeded();
+    std::vector<std::pair<juce::Component*, juce::Component*>> motifLayoutPairs();
+    void migrateMotifCompactLayoutIfNeeded();
     void updateVelocityLabels();
     void updateLfoLabels (int lfo);
     void placeLfoRate (size_t lfo);

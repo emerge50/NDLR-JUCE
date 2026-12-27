@@ -1654,6 +1654,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migratePerlinSlidersIfNeeded();
     migrateLfoSlidersIfNeeded();
     migrateVelocitySlidersIfNeeded();
+    migrateMotifCompactLayoutIfNeeded();
     // Toutes les migrations n'exportent pas leur resultat : sans cela,
     // NDLRSyncLayout importerait un layout perime dans ndlr-state.
     if (! parameters.state.getChildWithName ("UILayout").isEquivalentTo (layoutBeforeMigrations))
@@ -2671,6 +2672,7 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("perlinSliderLayoutVersion", 1, nullptr);
     state.setProperty ("lfoSliderLayoutVersion", 1, nullptr);
     state.setProperty ("velocitySliderLayoutVersion", 2, nullptr);
+    state.setProperty ("motifCompactLayoutVersion", 1, nullptr);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     state.setProperty (fingerprintProperty, compiledFingerprint, nullptr);
 }
@@ -2885,6 +2887,68 @@ void NdlrAudioProcessorEditor::migrateLfoScopeLayoutIfNeeded()
     layoutDebugOverlay.saveLayout (state);
 }
 
+std::vector<std::pair<juce::Component*, juce::Component*>> NdlrAudioProcessorEditor::motifLayoutPairs()
+{
+    // Chaque élément de Motif 1 avec son équivalent dans Motif 2.
+    std::vector<std::pair<juce::Component*, juce::Component*>> pairs {
+        { &motif1, &motif2 }, { &motif1On, &motif2On },
+        { &motif1Register, &motif2Register }, { &motif1Humanize, &motif2Humanize },
+        { &motif1Accent, &motif2Accent }, { &motif1Variation, &motif2Variation },
+        { &motif1Velocity, &motif2Velocity }, { &motif1Channel, &motif2Channel },
+        { &patternTypeLabel, &motif2PatternTypeLabel }, { &positionLabel, &motif2PositionLabel },
+        { &humanizeLabel, &motif2HumanizeLabel }, { &accentLabel, &motif2AccentLabel },
+        { &variationLabel, &motif2VariationLabel }, { &velocityLabel, &motif2VelocityLabel },
+        { &channelLabel, &motif2ChannelLabel }
+    };
+    for (size_t index = 0; index < motif1PatternTypeButtons.size(); ++index)
+        pairs.emplace_back (&motif1PatternTypeButtons[index], &motif2PatternTypeButtons[index]);
+    return pairs;
+}
+
+void NdlrAudioProcessorEditor::migrateMotifCompactLayoutIfNeeded()
+{
+    // Motif 2 reprend une fois la disposition de Motif 1, puis leur panneau
+    // s'ajuste à son contenu et laisse la place au Pattern Editor.
+    constexpr auto migrationProperty = "motifCompactLayoutVersion";
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
+        return;
+
+    const auto pairs = motifLayoutPairs();
+    // Des motifs différents : Motif 1 a été réorganisé en mode Layout, on le garde.
+    if (std::all_of (pairs.begin(), pairs.end(), [] (const auto& pair)
+                     { return pair.first->getBounds() == pair.second->getBounds(); }))
+    {
+        variationLabel.setBounds (16, 40, 80, 24);
+        motif1Variation.setBounds (96, 40, 152, 24);
+        humanizeLabel.setBounds (360, 40, 72, 24);
+        motif1Humanize.setBounds (432, 40, 96, 24);
+        accentLabel.setBounds (16, 72, 56, 24);
+        motif1Accent.setBounds (80, 72, 168, 24);
+        positionLabel.setBounds (360, 72, 72, 24);
+        motif1Register.setBounds (432, 72, 96, 24);
+        patternTypeLabel.setBounds (16, 104, 64, 24);
+        motif1PatternTypeButtons[0].setBounds (80, 104, 144, 24);
+        motif1PatternTypeButtons[1].setBounds (224, 104, 152, 24);
+        motif1PatternTypeButtons[2].setBounds (376, 104, 152, 24);
+    }
+
+    auto contentBottom = 0;
+    for (const auto& pair : pairs)
+        if (pair.first != &motif1)
+            contentBottom = juce::jmax (contentBottom, pair.first->getBottom());
+    motif1.setSize (motif1.getWidth(), contentBottom + 8);
+    for (const auto& [first, second] : pairs)
+        layoutDebugOverlay.copyTargetLayout (*first, *second, false);
+
+    const auto previousHeight = patternEditorPanel.getHeight();
+    patternEditorPanel.setBounds (patternEditorPanel.getBounds().withTop (motif1.getBottom() + 8));
+    patternDisplay.setSize (patternDisplay.getWidth(),
+                            patternDisplay.getHeight() + patternEditorPanel.getHeight() - previousHeight);
+    state.setProperty (migrationProperty, 1, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
 void NdlrAudioProcessorEditor::mirrorMotif1LayoutFromMotif2IfNeeded()
 {
     // M2 is the reference layout requested by the user. Copy its geometry and
@@ -2896,31 +2960,8 @@ void NdlrAudioProcessorEditor::mirrorMotif1LayoutFromMotif2IfNeeded()
     if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion)
         return;
 
-    const auto copy = [this] (juce::Component& source, juce::Component& destination)
-    {
-        layoutDebugOverlay.copyTargetLayout (source, destination, false);
-    };
-
-    copy (motif2, motif1);
-    copy (motif2On, motif1On);
-    for (auto index = 0; index < 3; ++index)
-        copy (motif2PatternTypeButtons[static_cast<size_t> (index)],
-              motif1PatternTypeButtons[static_cast<size_t> (index)]);
-    copy (motif2Register, motif1Register);
-
-    copy (motif2Humanize, motif1Humanize);
-    copy (motif2Accent, motif1Accent);
-    copy (motif2Variation, motif1Variation);
-    copy (motif2Velocity, motif1Velocity);
-    copy (motif2Channel, motif1Channel);
-
-    copy (motif2PatternTypeLabel, patternTypeLabel);
-    copy (motif2PositionLabel, positionLabel);
-    copy (motif2HumanizeLabel, humanizeLabel);
-    copy (motif2AccentLabel, accentLabel);
-    copy (motif2VariationLabel, variationLabel);
-    copy (motif2VelocityLabel, velocityLabel);
-    copy (motif2ChannelLabel, channelLabel);
+    for (const auto& [first, second] : motifLayoutPairs())
+        layoutDebugOverlay.copyTargetLayout (*second, *first, false);
 
     state.setProperty (migrationProperty, currentVersion, nullptr);
     layoutDebugOverlay.saveLayout (state);
