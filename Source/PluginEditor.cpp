@@ -35,6 +35,95 @@ const juce::StringArray& factoryPatternNames()
     return names;
 }
 
+// Contenu d'un emplacement User : identifiant du paramètre et valeur. Sert à la
+// fois à le charger et à savoir si l'éditeur s'en est écarté. Un emplacement
+// vide donne les valeurs initiales.
+using SlotValues = std::vector<std::pair<juce::String, float>>;
+
+bool isUsedSlot (const juce::ValueTree& memory)
+{
+    return memory.isValid() && static_cast<bool> (memory.getProperty ("used", false));
+}
+
+SlotValues rhythmSlotValues (const juce::ValueTree& state, const juce::String& prefix, int slot)
+{
+    const auto memories = state.getChildWithName ("RhythmMemories");
+    const auto number = juce::String (slot);
+    auto memory = memories.getChildWithName ("User" + number);
+    // Lecture des anciennes mémoires séparées 21–40. Si M1 et M2
+    // utilisaient le même numéro, M1 est prioritaire lors de la migration.
+    if (! isUsedSlot (memory) && slot >= 21)
+    {
+        memory = memories.getChildWithName ("M1User" + number);
+        if (! isUsedSlot (memory))
+            memory = memories.getChildWithName ("M2User" + number);
+    }
+    if (! isUsedSlot (memory))
+        memory = {};
+
+    SlotValues values;
+    const auto add = [&] (const juce::String& parameter, const juce::String& property, int initial)
+    { values.emplace_back (prefix + parameter, static_cast<float> (memory.getProperty (property, initial))); };
+    add ("rhythmMode", "rhythmMode", 0);                   // Normal
+    add ("division", "division", 7);                       // 4n
+    add ("rhythmLength", "rhythmLength", 8);
+    add ("euclideanPulses", "euclideanPulses", 4);
+    add ("rotation", "rotation", 0);
+    add ("ratchetVelocityMode", "ratchetVelocityMode", 0); // Equal
+    for (auto step = 1; step <= 32; ++step)
+    {
+        const auto stepNumber = juce::String (step);
+        add ("rhythmState" + stepNumber, "state" + stepNumber, 1); // NOTE
+        add ("rhythmVelocity" + stepNumber, "velocity" + stepNumber, 100);
+        add ("rhythmRatchet" + stepNumber, "ratchet" + stepNumber, 1);
+    }
+    return values;
+}
+
+SlotValues droneSlotValues (const juce::ValueTree& state, int slot)
+{
+    auto memory = state.getChildWithName ("DronePatternMemories")
+                       .getChildWithName ("User" + juce::String (slot));
+    const auto used = isUsedSlot (memory);
+    if (! used)
+        memory = {};
+
+    SlotValues values;
+    const auto add = [&] (const juce::String& parameter, const juce::String& property, int initial)
+    { values.emplace_back ("drone." + parameter, static_cast<float> (memory.getProperty (property, initial))); };
+    add ("source", "source", 1);
+    add ("division", "division", 7);
+    add ("patternLength", "patternLength", 16);
+    for (auto step = 1; step <= 16; ++step)
+    {
+        const auto stepNumber = juce::String (step);
+        add ("patternState" + stepNumber, "state" + stepNumber, step == 1 ? 1 : 0);
+        add ("patternVelocity" + stepNumber, "velocity" + stepNumber, 90);
+        add ("patternGate" + stepNumber, "gate" + stepNumber, 127);
+        // Pattern initial : un seul pas, long de toute la grille.
+        add ("patternExtension" + stepNumber, "extension" + stepNumber, ! used && step == 1 ? 15 : 0);
+        add ("patternModifier" + stepNumber, "modifier" + stepNumber, 0);
+    }
+    return values;
+}
+
+bool differsFromSlot (juce::AudioProcessorValueTreeState& parameters, const SlotValues& values)
+{
+    return std::any_of (values.begin(), values.end(), [&parameters] (const auto& entry)
+    {
+        const auto* parameter = parameters.getParameter (entry.first);
+        // Même arrondi et mêmes limites que lors du chargement.
+        return parameter != nullptr
+            && juce::roundToInt (parameter->convertFrom0to1 (parameter->convertTo0to1 (entry.second)))
+                != juce::roundToInt (parameters.getRawParameterValue (entry.first)->load());
+    });
+}
+
+juce::String userSlotText (int slot, bool used, bool edited)
+{
+    return (used ? "[USED] User " : "[----] User ") + juce::String (slot) + (edited ? " *" : "");
+}
+
 void colourSelectableButton (juce::TextButton& button, juce::Colour colour)
 {
     button.setColour (juce::TextButton::buttonColourId, colour.withAlpha (0.30f));
@@ -396,7 +485,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     for (auto slot = 1; slot <= 20; ++slot)
         dronePatternSlot.addItem ("[----] User " + juce::String (slot), slot);
     for (auto channel = 1; channel <= 16; ++channel) droneChannel.addItem (juce::String (channel), channel);
-    for (auto* menu : { &dronePosition, &droneType, &droneDivision, &droneChannel, &dronePatternSlot })
+    for (auto* menu : std::array<juce::ComboBox*, 5> {
+             &dronePosition, &droneType, &droneDivision, &droneChannel, &dronePatternSlot })
     {
         menu->setColour (juce::ComboBox::textColourId, ndlr::ui::green);
         menu->setColour (juce::ComboBox::arrowColourId, ndlr::ui::green);
@@ -1090,22 +1180,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     {
         setParameter ("drone.patternLength", static_cast<float> (length));
     };
-    // Pattern Drone par défaut : un seul pas long, valeurs initiales.
-    auto resetDronePattern = [setParameter]
-    {
-        setParameter ("drone.source", 1.0f);
-        setParameter ("drone.division", 7.0f);
-        setParameter ("drone.patternLength", 16.0f);
-        for (auto step = 0; step < 16; ++step)
-        {
-            const auto number = juce::String (step + 1);
-            setParameter ("drone.patternState" + number, step == 0 ? 1.0f : 0.0f);
-            setParameter ("drone.patternVelocity" + number, 90.0f);
-            setParameter ("drone.patternGate" + number, 127.0f);
-            setParameter ("drone.patternExtension" + number, step == 0 ? 15.0f : 0.0f);
-            setParameter ("drone.patternModifier" + number, 0.0f);
-        }
-    };
     dronePatternSave.onClick = [this, &parameters, setParameter]
     {
         const auto slot = dronePatternSlot.getSelectedId();
@@ -1136,42 +1210,20 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter ("drone.patternSlot", static_cast<float> (slot));
         displayedDronePatternSlotsValid = false;
     };
-    // Choisir un emplacement le charge aussitôt ; un emplacement vide remet la
-    // grille à ses valeurs initiales. Pas d'attachement APVTS ici : seul un
+    // Choisir un emplacement le charge aussitôt, même s'il est déjà sélectionné ;
+    // un emplacement vide remet la grille à ses valeurs initiales. Pas d'attachement APVTS ici : seul un
     // choix de l'utilisateur doit agir (le timer recopie le paramètre dans le
     // menu sans notification).
-    dronePatternSlot.onChange = [this, &parameters, setParameter, resetDronePattern]
+    dronePatternSlot.onChange = [this, &parameters, setParameter]
     {
         const auto slot = dronePatternSlot.getSelectedId();
         if (slot < 1 || slot > 20)
             return;
         displayedDronePatternSlot = -1;
-        const auto memories = parameters.state.getChildWithName ("DronePatternMemories");
-        const auto memory = memories.getChildWithName ("User" + juce::String (slot));
         setParameter ("drone.patternSlot", static_cast<float> (slot));
-        if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
-        {
-            resetDronePattern();
-            return;
-        }
-
-        for (const auto& name : { "source", "division", "patternLength" })
-            setParameter ("drone." + juce::String (name),
-                          static_cast<float> (memory.getProperty (name)));
-        for (auto step = 0; step < 16; ++step)
-        {
-            const auto number = juce::String (step + 1);
-            setParameter ("drone.patternState" + number,
-                          static_cast<float> (memory.getProperty ("state" + number, step == 0 ? 1 : 0)));
-            setParameter ("drone.patternVelocity" + number,
-                          static_cast<float> (memory.getProperty ("velocity" + number, 90)));
-            setParameter ("drone.patternGate" + number,
-                          static_cast<float> (memory.getProperty ("gate" + number, 127)));
-            setParameter ("drone.patternExtension" + number,
-                          static_cast<float> (memory.getProperty ("extension" + number, 0)));
-            setParameter ("drone.patternModifier" + number,
-                          static_cast<float> (memory.getProperty ("modifier" + number, 0)));
-        }
+        for (const auto& [id, value] : droneSlotValues (parameters.state, slot))
+            setParameter (id, value);
+        timerCallback (mainUiTimerId);
     };
     harmonyWheel.onKeyChanged = [this, setParameter] (int key)
     {
@@ -1409,7 +1461,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         owner.refreshRhythmMemoryCache();
         displayedRhythmSlotsValid = false;
     };
-    // Comme dans le Pattern Editor, choisir un emplacement le charge aussitôt.
+    // Comme dans le Pattern Editor, choisir un emplacement le charge aussitôt,
+    // même s'il est déjà sélectionné.
     rhythmUserSlot.onChange = [this, &parameters, setParameter]
     {
         const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
@@ -1417,53 +1470,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         if (slotNumber < 1 || slotNumber > 40)
             return;
         displayedRhythmSlot = -1;
-        const auto memories = parameters.state.getChildWithName ("RhythmMemories");
-        auto memory = memories.getChildWithName ("User" + juce::String (slotNumber));
-        // Lecture des anciennes mémoires séparées 21–40. Si M1 et M2
-        // utilisaient le même numéro, M1 est prioritaire lors de la migration.
-        if ((! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
-            && slotNumber >= 21)
-        {
-            memory = memories.getChildWithName ("M1User" + juce::String (slotNumber));
-            if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
-                memory = memories.getChildWithName ("M2User" + juce::String (slotNumber));
-        }
-        if (! memory.isValid() || ! static_cast<bool> (memory.getProperty ("used", false)))
-        {
-            // Choisir un emplacement libre cree un point de depart neutre sans
-            // le marquer comme utilise : SAVE reste l'action qui l'enregistre.
-            setParameter (prefix + "rhythmSlot", static_cast<float> (slotNumber));
-            setParameter (prefix + "rhythmMode", 0.0f);           // Normal
-            setParameter (prefix + "division", 7.0f);             // 4n
-            setParameter (prefix + "rhythmLength", 8.0f);
-            setParameter (prefix + "euclideanPulses", 4.0f);
-            setParameter (prefix + "rotation", 0.0f);
-            setParameter (prefix + "ratchetVelocityMode", 0.0f);  // Equal
-            for (auto step = 0; step < 32; ++step)
-            {
-                const auto number = juce::String (step + 1);
-                setParameter (prefix + "rhythmState" + number, 1.0f);      // NOTE
-                setParameter (prefix + "rhythmVelocity" + number, 100.0f);
-                setParameter (prefix + "rhythmRatchet" + number, 1.0f);
-            }
-            previousRhythmMode[static_cast<size_t> (selectedMotif)] = 0;
-            return;
-        }
-
+        // Un emplacement libre donne un point de depart neutre sans etre marque
+        // comme utilise : SAVE reste l'action qui l'enregistre.
         setParameter (prefix + "rhythmSlot", static_cast<float> (slotNumber));
-        for (const auto& name : { "rhythmLength", "rhythmMode", "euclideanPulses",
-                                  "rotation", "division", "ratchetVelocityMode" })
-            setParameter (prefix + name, static_cast<float> (memory.getProperty (name)));
-        for (auto step = 0; step < 32; ++step)
-        {
-            const auto number = juce::String (step + 1);
-            setParameter (prefix + "rhythmState" + number,
-                          static_cast<float> (memory.getProperty ("state" + number, 1)));
-            setParameter (prefix + "rhythmVelocity" + number,
-                          static_cast<float> (memory.getProperty ("velocity" + number, 100)));
-            setParameter (prefix + "rhythmRatchet" + number,
-                          static_cast<float> (memory.getProperty ("ratchet" + number, 1)));
-        }
+        for (const auto& [id, value] : rhythmSlotValues (parameters.state, prefix, slotNumber))
+            setParameter (id, value);
+        timerCallback (mainUiTimerId);
     };
 
     for (auto* component : std::array<juce::Component*, 15> {
@@ -3604,26 +3616,29 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         droneUsedSlots[static_cast<size_t> (slot)] = static_cast<bool> (
             droneMemories.getChildWithName ("User" + juce::String (slot + 1))
                 .getProperty ("used", false));
-    if (! displayedDronePatternSlotsValid || droneUsedSlots != displayedDronePatternUsedSlots)
+    const auto savedDroneSlot = juce::jlimit (1, 20, rawInt ("drone.patternSlot"));
+    const auto editedDroneSlot = differsFromSlot (
+        parameters, droneSlotValues (parameters.state, savedDroneSlot)) ? savedDroneSlot : -1;
+    if (! displayedDronePatternSlotsValid || droneUsedSlots != displayedDronePatternUsedSlots
+        || editedDroneSlot != displayedEditedDroneSlot)
     {
         const auto selectedSlot = juce::jmax (1, dronePatternSlot.getSelectedId());
         dronePatternSlot.clear (juce::dontSendNotification);
         for (auto slot = 1; slot <= 20; ++slot)
-            dronePatternSlot.addItem ((droneUsedSlots[static_cast<size_t> (slot - 1)]
-                                           ? "[USED] User " : "[----] User ")
-                                      + juce::String (slot), slot);
+            dronePatternSlot.addItem (userSlotText (
+                slot, droneUsedSlots[static_cast<size_t> (slot - 1)], slot == editedDroneSlot), slot);
         dronePatternSlot.setSelectedId (selectedSlot, juce::dontSendNotification);
         displayedDronePatternUsedSlots = droneUsedSlots;
+        displayedEditedDroneSlot = editedDroneSlot;
         displayedDronePatternSlotsValid = true;
     }
     // Le menu suit le paramètre (session chargée) sans déclencher onChange. Il
-    // n'est réécrit que si le paramètre change : onChange est asynchrone, et un
-    // choix encore en attente ne doit pas être écrasé.
-    if (const auto savedSlot = juce::jlimit (1, 20, rawInt ("drone.patternSlot"));
-        ! dronePatternSlot.isPopupActive() && displayedDronePatternSlot != savedSlot)
+    // n'est réécrit que si le paramètre change : un choix au clavier est notifié
+    // de façon asynchrone et ne doit pas être écrasé.
+    if (! dronePatternSlot.isPopupActive() && displayedDronePatternSlot != savedDroneSlot)
     {
-        dronePatternSlot.setSelectedId (savedSlot, juce::dontSendNotification);
-        displayedDronePatternSlot = savedSlot;
+        dronePatternSlot.setSelectedId (savedDroneSlot, juce::dontSendNotification);
+        displayedDronePatternSlot = savedDroneSlot;
     }
     showToggle (motif1On, ndlr::modulation::motif1On, "motif1.on");
     showRegisterButtons (motif1RegisterButtons, ndlr::modulation::motif1Position,
@@ -3964,26 +3979,31 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         }
         rhythmUsedSlots[static_cast<size_t> (slot)] = used;
     }
-    if (! displayedRhythmSlotsValid || rhythmUsedSlots != displayedRhythmUsedSlots)
+    // Un slot modulé montre directement la mémoire jouée : rien n'y est modifié,
+    // et SAVE y écrirait le rythme de base, qui n'est pas celui affiché.
+    const auto rhythmIsModulated = owner.isDestinationModulated (rhythmDestination);
+    rhythmSave.setEnabled (! rhythmIsModulated);
+    const auto savedRhythmSlot = juce::jlimit (1, 40, rawInt (editorPrefix + "rhythmSlot"));
+    const auto editedRhythmSlot = ! rhythmIsModulated && differsFromSlot (
+        parameters, rhythmSlotValues (parameters.state, editorPrefix, savedRhythmSlot))
+            ? savedRhythmSlot : -1;
+    if (! displayedRhythmSlotsValid || rhythmUsedSlots != displayedRhythmUsedSlots
+        || editedRhythmSlot != displayedEditedRhythmSlot)
     {
         const auto selectedSlot = juce::jmax (1, rhythmUserSlot.getSelectedId());
         rhythmUserSlot.clear (juce::dontSendNotification);
-        for (auto slot = 0; slot < 40; ++slot)
-            rhythmUserSlot.addItem ((rhythmUsedSlots[static_cast<size_t> (slot)]
-                                         ? "[USED] User " : "[----] User ")
-                                    + juce::String (slot + 1), slot + 1);
+        for (auto slot = 1; slot <= 40; ++slot)
+            rhythmUserSlot.addItem (userSlotText (
+                slot, rhythmUsedSlots[static_cast<size_t> (slot - 1)], slot == editedRhythmSlot), slot);
         rhythmUserSlot.setSelectedId (selectedSlot, juce::dontSendNotification);
         displayedRhythmUsedSlots = rhythmUsedSlots;
+        displayedEditedRhythmSlot = editedRhythmSlot;
         displayedRhythmSlotsValid = true;
     }
-    const auto selectedRhythmDestination = selectedMotif == 0 ? ndlr::modulation::motif1Rhythm
-                                                              : ndlr::modulation::motif2Rhythm;
     // Même règle que pour Bass : le menu montre l'emplacement du motif affiché.
-    const auto rhythmSlot = juce::jlimit (1, 40,
-        owner.isDestinationModulated (selectedRhythmDestination)
-            ? juce::roundToInt (owner.getModulatedDestinationValue (selectedRhythmDestination))
-            : juce::roundToInt (parameters.getRawParameterValue (
-                  selectedMotif == 0 ? "motif1.rhythmSlot" : "motif2.rhythmSlot")->load()));
+    const auto rhythmSlot = rhythmIsModulated
+        ? juce::jlimit (1, 40, juce::roundToInt (owner.getModulatedDestinationValue (rhythmDestination)))
+        : savedRhythmSlot;
     if (! rhythmUserSlot.isPopupActive() && displayedRhythmSlot != rhythmSlot)
     {
         rhythmUserSlot.setSelectedId (rhythmSlot, juce::dontSendNotification);

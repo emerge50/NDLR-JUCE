@@ -5,7 +5,7 @@
 namespace ndlr::ui
 {
 // Menu qui signale aussi le choix de l'élément déjà sélectionné. ComboBox
-// l'ignore, alors que rechoisir un pattern doit recharger ses notes d'usine.
+// l'ignore, alors que rechoisir un pattern ou un emplacement doit le recharger.
 class ChoiceComboBox final : public juce::ComboBox
 {
 public:

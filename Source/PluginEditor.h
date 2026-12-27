@@ -99,7 +99,8 @@ private:
     ndlr::ui::HarmonyWheel harmonyWheel;
     juce::Label placeholderText;
     juce::ToggleButton droneOn { "ON" };
-    juce::ComboBox dronePosition, droneType, droneDivision, droneChannel, dronePatternSlot;
+    juce::ComboBox dronePosition, droneType, droneDivision, droneChannel;
+    ndlr::ui::ChoiceComboBox dronePatternSlot;
     juce::Slider droneVelocity, dronePatternLength;
     std::array<juce::TextButton, 2> droneSourceButtons;
     juce::TextButton dronePatternSave { "SAVE" };
@@ -207,7 +208,7 @@ private:
     juce::Label rhythmLengthLabel;
     juce::Label rhythmBeatsLabel;
     juce::Label rhythmRotateLabel;
-    juce::ComboBox rhythmUserSlot;
+    ndlr::ui::ChoiceComboBox rhythmUserSlot;
     juce::TextButton rhythmSave { "SAVE" };
     juce::Slider motif1Humanize;
     juce::ComboBox motif1Accent;
@@ -298,9 +299,11 @@ private:
     std::array<bool, 40> displayedRhythmUsedSlots {};
     bool displayedRhythmSlotsValid = false;
     int displayedRhythmSlot = -1;
+    int displayedEditedRhythmSlot = -1;
     std::array<bool, 20> displayedDronePatternUsedSlots {};
     bool displayedDronePatternSlotsValid = false;
     int displayedDronePatternSlot = -1;
+    int displayedEditedDroneSlot = -1;
     std::array<int, 2> previousRhythmMode { 0, 0 };
 
     JUCE_DECLARE_NON_COPYABLE_WITH_LEAK_DETECTOR (NdlrAudioProcessorEditor)
