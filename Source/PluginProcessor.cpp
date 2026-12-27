@@ -414,7 +414,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "motif1.customPattern", 1 }, "Motif 1 Custom Pattern", false));
     layout.add (std::make_unique<juce::AudioParameterInt> (
-        juce::ParameterID { "motif1.customPatternSource", 1 }, "Motif 1 Custom Pattern Source", 1, 20, 1));
+        juce::ParameterID { "motif1.customPatternSource", 1 }, "Motif 1 Custom Pattern Source", 1, 40, 1));
     for (auto step = 0; step < 16; ++step)
     {
         layout.add (std::make_unique<juce::AudioParameterInt> (
@@ -424,6 +424,11 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { "motif1.patternGate" + juce::String (step + 1), 1 },
             "Motif 1 Pattern Gate " + juce::String (step + 1), 5, 127, 102));
+        // Durées en attente d'un emplacement User modifié mais non enregistré,
+        // séparées de patternGate qui garde celles des patterns d'usine.
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { "motif1.userGate" + juce::String (step + 1), 1 },
+            "Motif 1 User Gate " + juce::String (step + 1), 5, 127, 102));
     }
     for (auto slot = 0; slot < 20; ++slot)
     {
@@ -522,7 +527,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterBool> (
         juce::ParameterID { "motif2.customPattern", 1 }, "Motif 2 Custom Pattern", false));
     layout.add (std::make_unique<juce::AudioParameterInt> (
-        juce::ParameterID { "motif2.customPatternSource", 1 }, "Motif 2 Custom Pattern Source", 1, 20, 1));
+        juce::ParameterID { "motif2.customPatternSource", 1 }, "Motif 2 Custom Pattern Source", 1, 40, 1));
     layout.add (std::make_unique<juce::AudioParameterInt> (
         juce::ParameterID { "motif2.rhythmLength", 1 }, "Motif 2 Rhythm Length", 4, 32, 8));
     layout.add (std::make_unique<juce::AudioParameterInt> (
@@ -551,6 +556,9 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
         layout.add (std::make_unique<juce::AudioParameterInt> (
             juce::ParameterID { "motif2.patternGate" + juce::String (step + 1), 1 },
             "Motif 2 Pattern Gate " + juce::String (step + 1), 5, 127, 102));
+        layout.add (std::make_unique<juce::AudioParameterInt> (
+            juce::ParameterID { "motif2.userGate" + juce::String (step + 1), 1 },
+            "Motif 2 User Gate " + juce::String (step + 1), 5, 127, 102));
     }
     for (auto slot = 0; slot < 20; ++slot)
     {
@@ -822,6 +830,8 @@ void NdlrAudioProcessor::cacheParameterPointers()
                 prefix + "patternStep" + juce::String (step + 1));
             refs.patternGates[static_cast<size_t> (step)] = get (
                 prefix + "patternGate" + juce::String (step + 1));
+            refs.userGates[static_cast<size_t> (step)] = get (
+                prefix + "userGate" + juce::String (step + 1));
         }
         for (auto step = 0; step < 32; ++step)
         {
@@ -1587,9 +1597,9 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
             // Les gates des patterns d'usine appartiennent au motif et ne
             // dépendent pas du buffer mélodique customPattern. Ils restent
             // donc stables lorsqu'on change de preset puis qu'on y revient.
-            const auto* gate = settings.pattern >= 20 && ! useEditBuffer
-                ? sharedPatternGates[static_cast<size_t> (userSlot)][index]
-                : refs.patternGates[index];
+            const auto* gate = settings.pattern < 20 ? refs.patternGates[index]
+                : useEditBuffer ? refs.userGates[index]
+                                : sharedPatternGates[static_cast<size_t> (userSlot)][index];
             settings.patternGates[index] = juce::roundToInt (gate->load());
         }
         return settings;

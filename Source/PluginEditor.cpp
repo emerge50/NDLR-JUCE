@@ -124,6 +124,49 @@ juce::String userSlotText (int slot, bool used, bool edited)
     return (used ? "[USED] User " : "[----] User ") + juce::String (slot) + (edited ? " *" : "");
 }
 
+struct PatternContent
+{
+    std::array<int, 16> steps {}, gates {};
+    bool operator!= (const PatternContent& other) const
+    { return steps != other.steps || gates != other.gates; }
+};
+
+int rawParameter (juce::AudioProcessorValueTreeState& parameters, const juce::String& id)
+{
+    return juce::roundToInt (parameters.getRawParameterValue (id)->load());
+}
+
+// Un motif garde au plus une copie modifiée, celle du pattern customPatternSource.
+bool isEditingPattern (juce::AudioProcessorValueTreeState& parameters,
+                       const juce::String& prefix, int pattern)
+{
+    return rawParameter (parameters, prefix + "customPattern") != 0
+        && rawParameter (parameters, prefix + "customPatternSource") - 1 == pattern;
+}
+
+// Contenu d'un pattern (0-19 : usine, 20-39 : User) : la version enregistrée ou
+// la copie modifiée du motif. Les durées des patterns d'usine appartiennent
+// toujours au motif.
+PatternContent readPattern (juce::AudioProcessorValueTreeState& parameters,
+                            const juce::String& prefix, int pattern, bool edited)
+{
+    const auto slot = "pattern.user" + juce::String (pattern - 19) + ".";
+    PatternContent content;
+    for (auto step = 0; step < 16; ++step)
+    {
+        const auto number = juce::String (step + 1);
+        const auto index = static_cast<size_t> (step);
+        content.steps[index] = edited ? rawParameter (parameters, prefix + "patternStep" + number)
+            : pattern < 20 ? NdlrEngine::motifPatternValue (pattern, step)
+                           : rawParameter (parameters, slot + "step" + number);
+        content.gates[index] = rawParameter (parameters,
+            pattern < 20 ? prefix + "patternGate" + number
+                : edited ? prefix + "userGate" + number
+                         : slot + "gate" + number);
+    }
+    return content;
+}
+
 // Demande dans quel emplacement User enregistrer. L'emplacement affiché est
 // coché ; rien n'est écrit si le menu est fermé sans choix.
 void showSaveMenu (juce::Component& button, const juce::ComboBox& slots, int firstId, int lastId,
@@ -1152,8 +1195,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             return;
 
         const juce::String motifPrefix = selectedMotif == 0 ? "motif1." : "motif2.";
-        // Choisir un pattern abandonne les notes modifiées du précédent : un
-        // pattern d'usine revient donc toujours à ses notes d'origine.
+        // Choisir un pattern abandonne les modifications en attente : il revient
+        // donc toujours à ses notes d'usine ou à sa version enregistrée.
         setParameter (motifPrefix + "customPattern", 0.0f);
         setParameter (motifPrefix + "pattern", static_cast<float> (selectedPattern));
         setParameter (selectedMotif == 0 ? "perlin.m1" : "perlin.m2", 0.0f);
@@ -1308,105 +1351,67 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     };
     rhythmModeButtons[0].onClick = [setRhythmMode] { setRhythmMode (0); };
     rhythmModeButtons[1].onClick = [setRhythmMode] { setRhythmMode (1); };
-    const auto prepareBuiltInPatternEdit = [&parameters, setParameter]
+    // La première modification copie le pattern affiché ; l'original ne change
+    // qu'avec SAVE.
+    const auto preparePatternEdit = [&parameters, setParameter]
         (const juce::String& prefix, int selectedPattern)
     {
-        const auto preset = juce::jlimit (0, 19, selectedPattern);
-        const auto source = juce::roundToInt (
-            parameters.getRawParameterValue (prefix + "customPatternSource")->load()) - 1;
-        const auto editing = parameters.getRawParameterValue (prefix + "customPattern")->load() >= 0.5f
-                          && source == preset;
-        if (! editing)
+        if (isEditingPattern (parameters, prefix, selectedPattern))
+            return;
+        const auto content = readPattern (parameters, prefix, selectedPattern, false);
+        for (auto step = 0; step < 16; ++step)
         {
-            for (auto i = 0; i < 16; ++i)
-                setParameter (prefix + "patternStep" + juce::String (i + 1),
-                              static_cast<float> (NdlrEngine::motifPatternValue (preset, i)));
+            const auto number = juce::String (step + 1);
+            const auto index = static_cast<size_t> (step);
+            setParameter (prefix + "patternStep" + number, static_cast<float> (content.steps[index]));
+            if (selectedPattern >= 20)
+                setParameter (prefix + "userGate" + number, static_cast<float> (content.gates[index]));
         }
-        setParameter (prefix + "customPatternSource", static_cast<float> (preset + 1));
+        setParameter (prefix + "customPatternSource", static_cast<float> (selectedPattern + 1));
         setParameter (prefix + "customPattern", 1.0f);
     };
     patternDisplay.onStepChanged = [this, &parameters, setParameter,
-                                    prepareBuiltInPatternEdit] (int step, int value)
+                                    preparePatternEdit] (int step, int value)
     {
         const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
-        const auto selectedPattern = juce::roundToInt (parameters.getRawParameterValue (prefix + "pattern")->load());
-        if (selectedPattern < 20)
-        {
-            prepareBuiltInPatternEdit (prefix, selectedPattern);
-            setParameter (prefix + "patternStep" + juce::String (step + 1), static_cast<float> (value));
-            return;
-        }
-        const auto userSlot = juce::jlimit (0, 19, selectedPattern - 20);
-        setParameter ("pattern.user" + juce::String (userSlot + 1)
-                      + ".step" + juce::String (step + 1), static_cast<float> (value));
-        setParameter ("pattern.user" + juce::String (userSlot + 1) + ".used", 1.0f);
+        preparePatternEdit (prefix, rawParameter (parameters, prefix + "pattern"));
+        setParameter (prefix + "patternStep" + juce::String (step + 1), static_cast<float> (value));
     };
-    patternDisplay.onGateChanged = [this, &parameters, setParameter] (int step, int gate)
+    patternDisplay.onGateChanged = [this, &parameters, setParameter,
+                                    preparePatternEdit] (int step, int gate)
     {
         const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
-        const auto selectedPattern = juce::roundToInt (
-            parameters.getRawParameterValue (prefix + "pattern")->load());
-        if (selectedPattern < 20)
-        {
-            setParameter (prefix + "patternGate" + juce::String (step + 1),
-                          static_cast<float> (gate));
-            return;
-        }
-        const auto userSlot = juce::jlimit (0, 19, selectedPattern - 20);
-        setParameter ("pattern.user" + juce::String (userSlot + 1)
-                      + ".gate" + juce::String (step + 1), static_cast<float> (gate));
-        setParameter ("pattern.user" + juce::String (userSlot + 1) + ".used", 1.0f);
+        const auto selectedPattern = rawParameter (parameters, prefix + "pattern");
+        if (selectedPattern >= 20)
+            preparePatternEdit (prefix, selectedPattern);
+        setParameter (prefix + (selectedPattern < 20 ? "patternGate" : "userGate")
+                          + juce::String (step + 1), static_cast<float> (gate));
     };
-    const auto savePatternToUserSlot = [this, &parameters, setParameter] (int motifIndex,
+    const auto savePatternToUserSlot = [this, &parameters, setParameter] (const juce::String& prefix,
                                                                           int destination)
     {
-        const juce::String prefix = motifIndex == 0 ? "motif1." : "motif2.";
-        destination = juce::jlimit (0, 19, destination);
-        const auto selected = juce::roundToInt (parameters.getRawParameterValue (prefix + "pattern")->load());
-        const auto source = juce::roundToInt (parameters.getRawParameterValue (prefix + "customPatternSource")->load()) - 1;
-        const auto editBuffer = selected < 20
-            && parameters.getRawParameterValue (prefix + "customPattern")->load() >= 0.5f && source == selected;
+        const auto selected = rawParameter (parameters, prefix + "pattern");
+        const auto content = readPattern (parameters, prefix, selected,
+                                          isEditingPattern (parameters, prefix, selected));
+        const auto slot = "pattern.user" + juce::String (destination - 19) + ".";
         for (auto step = 0; step < 16; ++step)
         {
-            auto value = selected < 20 ? NdlrEngine::motifPatternValue (selected, step)
-                                       : juce::roundToInt (parameters.getRawParameterValue (
-                                           "pattern.user" + juce::String (selected - 19)
-                                           + ".step" + juce::String (step + 1))->load());
-            if (editBuffer) value = juce::roundToInt (parameters.getRawParameterValue (
-                prefix + "patternStep" + juce::String (step + 1))->load());
-            setParameter ("pattern.user" + juce::String (destination + 1)
-                          + ".step" + juce::String (step + 1), static_cast<float> (value));
-
-            auto gate = juce::roundToInt (parameters.getRawParameterValue (
-                prefix + "patternGate" + juce::String (step + 1))->load());
-            if (selected >= 20)
-                gate = juce::roundToInt (parameters.getRawParameterValue (
-                    "pattern.user" + juce::String (selected - 19)
-                    + ".gate" + juce::String (step + 1))->load());
-            setParameter ("pattern.user" + juce::String (destination + 1)
-                          + ".gate" + juce::String (step + 1), static_cast<float> (gate));
+            const auto number = juce::String (step + 1);
+            const auto index = static_cast<size_t> (step);
+            setParameter (slot + "step" + number, static_cast<float> (content.steps[index]));
+            setParameter (slot + "gate" + number, static_cast<float> (content.gates[index]));
         }
-        setParameter ("pattern.user" + juce::String (destination + 1) + ".used", 1.0f);
+        setParameter (slot + "used", 1.0f);
         setParameter (prefix + "customPattern", 0.0f);
-        setParameter (prefix + "pattern", static_cast<float> (20 + destination));
+        setParameter (prefix + "pattern", static_cast<float> (destination));
         displayedUsedMotif = -1;
     };
-    patternSave.onClick = [this, &parameters, savePatternToUserSlot]
+    patternSave.onClick = [this, savePatternToUserSlot]
     {
-        const auto motifToSave = selectedMotif;
-        const juce::String prefix = motifToSave == 0 ? "motif1." : "motif2.";
-        const auto selected = juce::roundToInt (
-            parameters.getRawParameterValue (prefix + "pattern")->load());
-        if (selected >= 20)
-        {
-            savePatternToUserSlot (motifToSave, selected - 20);
-            return;
-        }
-
-        // Un pattern d'usine n'est jamais remplacé : on choisit où l'enregistrer.
+        const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
         showSaveMenu (patternSave, patternSelector, 21, 40,
-                      [savePatternToUserSlot, motifToSave] (int id)
-                      { savePatternToUserSlot (motifToSave, id - 21); });
+                      [savePatternToUserSlot, prefix] (int id)
+                      { savePatternToUserSlot (prefix, id - 1); });
     };
     auto displayedToBaseStep = [this, &parameters] (int step)
     {
@@ -3962,14 +3967,23 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
                 != NdlrEngine::motifPatternValue (0, step);
         usedSlots[static_cast<size_t> (slot)] = used;
     }
-    if (displayedUsedMotif != selectedMotif || usedSlots != displayedUsedSlots)
+    // L'astérisque signale un pattern modifié mais non enregistré.
+    const auto editSource = rawInt (editorPrefix + "customPatternSource") - 1;
+    const auto editedPattern = isEditingPattern (parameters, editorPrefix, editSource)
+        && readPattern (parameters, editorPrefix, editSource, true)
+            != readPattern (parameters, editorPrefix, editSource, false) ? editSource : -1;
+    if (displayedUsedMotif != selectedMotif || usedSlots != displayedUsedSlots
+        || editedPattern != displayedEditedPattern)
     {
+        for (auto index = 0; index < 20; ++index)
+            patternSelector.changeItemText (
+                index + 1, factoryPatternNames()[index] + (index == editedPattern ? " *" : ""));
         for (auto slot = 0; slot < 20; ++slot)
             patternSelector.changeItemText (
-                slot + 21,
-                (usedSlots[static_cast<size_t> (slot)] ? "[USED] User " : "[----] User ")
-                    + juce::String (slot + 21));
+                slot + 21, userSlotText (slot + 21, usedSlots[static_cast<size_t> (slot)],
+                                         slot + 20 == editedPattern));
         displayedUsedSlots = usedSlots;
+        displayedEditedPattern = editedPattern;
         displayedUsedMotif = selectedMotif;
     }
 
@@ -4023,8 +4037,6 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         displayedRhythmSlot = rhythmSlot;
     }
 
-    std::array<int, 16> patternValues {};
-    std::array<int, 16> patternGates {};
     const auto patternIndex = modValue (selectedMotif == 0 ? ndlr::modulation::motif1Pattern
                                                            : ndlr::modulation::motif2Pattern,
                                         rawInt (editorPrefix + "pattern"));
@@ -4032,50 +4044,15 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
                                                             : ndlr::modulation::motif2Length,
                                          rawInt (editorPrefix + "length"));
     const auto patternType = juce::roundToInt (parameters.getRawParameterValue (editorPrefix + "patternType")->load());
-    const auto editSource = juce::roundToInt (
-        parameters.getRawParameterValue (editorPrefix + "customPatternSource")->load()) - 1;
-    const auto editBuffer = patternIndex < 20
-        && parameters.getRawParameterValue (editorPrefix + "customPattern")->load() >= 0.5f
-        && editSource == patternIndex;
-    // L'astérisque signale un pattern d'usine dont les notes ont été modifiées.
-    auto editedPattern = -1;
-    if (parameters.getRawParameterValue (editorPrefix + "customPattern")->load() >= 0.5f)
-        for (auto step = 0; step < 16 && editedPattern < 0; ++step)
-            if (rawInt (editorPrefix + "patternStep" + juce::String (step + 1))
-                != NdlrEngine::motifPatternValue (editSource, step))
-                editedPattern = editSource;
-    if (editedPattern != displayedEditedPattern)
-    {
-        for (const auto index : { displayedEditedPattern, editedPattern })
-            if (index >= 0)
-                patternSelector.changeItemText (
-                    index + 1, factoryPatternNames()[index] + (index == editedPattern ? " *" : ""));
-        displayedEditedPattern = editedPattern;
-    }
-    const auto customPattern = patternIndex >= 20;
-    const auto selectedUserSlot = juce::jlimit (0, 19, patternIndex - 20);
     const auto selectedPerlinIsActive = selectedMotif == 0 ? perlinUsesM1 : perlinUsesM2;
     // Avec Perlin, les barres affichées ne sont pas les notes que SAVE écrirait.
     patternSave.setEnabled (! selectedPerlinIsActive);
-    for (auto step = 0; step < 16; ++step)
-    {
-        patternValues[static_cast<size_t> (step)] = selectedPerlinIsActive
-            ? perlinDisplay.getPatternValue (selectedMotif, step)
-            : editBuffer
-                ? juce::roundToInt (parameters.getRawParameterValue (
-                    editorPrefix + "patternStep" + juce::String (step + 1))->load())
-                : customPattern
-                    ? juce::roundToInt (parameters.getRawParameterValue (
-                        "pattern.user" + juce::String (selectedUserSlot + 1)
-                        + ".step" + juce::String (step + 1))->load())
-                    : NdlrEngine::motifPatternValue (juce::jlimit (0, 19, patternIndex), step);
-        patternGates[static_cast<size_t> (step)] = customPattern
-                ? juce::roundToInt (parameters.getRawParameterValue (
-                    "pattern.user" + juce::String (selectedUserSlot + 1)
-                    + ".gate" + juce::String (step + 1))->load())
-                : juce::roundToInt (parameters.getRawParameterValue (
-                    editorPrefix + "patternGate" + juce::String (step + 1))->load());
-    }
+    auto [patternValues, patternGates] = readPattern (
+        parameters, editorPrefix, patternIndex,
+        isEditingPattern (parameters, editorPrefix, patternIndex));
+    if (selectedPerlinIsActive)
+        for (auto step = 0; step < 16; ++step)
+            patternValues[static_cast<size_t> (step)] = perlinDisplay.getPatternValue (selectedMotif, step);
     if (owner.isPatternGateModulated (selectedMotif))
         for (auto step = 0; step < 16; ++step)
             patternGates[static_cast<size_t> (step)] = owner.getModulatedPatternGate (

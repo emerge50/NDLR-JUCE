@@ -176,17 +176,17 @@ largeur la durée (gate). Le pas en cours est jaune.
 |---|---|
 | Glisser verticalement | Change la note |
 | Glisser horizontalement | Change la durée. `Maj` ou le bord droit de la barre règle directement la durée. |
-| Menu | Charge un pattern : 20 patterns d'usine, puis User 21 à 40. Rechoisir un pattern d'usine rétablit ses notes d'origine. |
+| Menu | Charge un pattern : 20 patterns d'usine, puis User 21 à 40. Rechoisir un pattern annule ses modifications. |
 | `LENGTH` | Nombre de pas joués, de 1 à 16 |
-| `SAVE` | Enregistre l'emplacement User choisi. Sur un pattern d'usine, un menu demande dans quel emplacement l'enregistrer. Inactif quand Perlin Noise remplace les notes. |
+| `SAVE` | Ouvre un menu pour choisir l'emplacement User où enregistrer le pattern. Inactif quand Perlin Noise remplace les notes. |
 
 La hauteur maximale dépend de la source : 20 pour `CHORD`, 40 pour `SCALE` et 60
-pour `CHROMATIC`. Les emplacements User sont communs aux deux motifs et leurs
-modifications y sont écrites directement.
+pour `CHROMATIC`. Les emplacements User sont communs aux deux motifs.
 
-Modifier les notes d'un pattern d'usine crée une copie propre au motif affiché,
-signalée par un astérisque (`Root Pivot *`). Choisir un pattern dans le menu
-abandonne cette copie : l'enregistrer d'abord avec `SAVE` pour la garder.
+Modifier un pattern crée une copie propre au motif affiché, signalée par un
+astérisque (`Root Pivot *`). L'original ne change pas : `SAVE` enregistre la copie
+dans l'emplacement choisi, et choisir un pattern dans le menu l'abandonne. Les
+durées d'un pattern d'usine restent réglées par motif, sans astérisque.
 
 Le pattern n'avance que sur les notes jouées. Avec un pattern et un rythme de
 longueurs différentes, la combinaison évolue avant de se répéter.
