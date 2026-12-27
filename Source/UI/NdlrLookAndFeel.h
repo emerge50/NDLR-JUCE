@@ -377,6 +377,19 @@ public:
                            float sliderPos, float minSliderPos, float maxSliderPos,
                            juce::Slider::SliderStyle style, juce::Slider& slider) override
     {
+        // Un seul curseur : même dessin que RANGE, sans graduation.
+        if (style == juce::Slider::LinearHorizontal)
+        {
+            const auto centreY = static_cast<float> (y) + static_cast<float> (height) * 0.5f;
+            g.setColour (slider.findColour (juce::Slider::backgroundColourId));
+            g.drawLine (static_cast<float> (x), centreY, static_cast<float> (x + width), centreY, 4.0f);
+            g.setColour (slider.findColour (juce::Slider::trackColourId));
+            g.drawLine (static_cast<float> (x), centreY, sliderPos, centreY, 5.0f);
+            g.setColour (slider.findColour (juce::Slider::thumbColourId));
+            g.fillEllipse (sliderPos - 5.0f, centreY - 5.0f, 10.0f, 10.0f);
+            return;
+        }
+
         if (style != juce::Slider::TwoValueHorizontal)
         {
             juce::LookAndFeel_V4::drawLinearSlider (g, x, y, width, height, sliderPos,
