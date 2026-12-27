@@ -6,6 +6,7 @@
 #include "UI/HarmonyWheel.h"
 #include "UI/RhythmWheel.h"
 #include "UI/PatternDisplay.h"
+#include "UI/ChoiceComboBox.h"
 #include "UI/DronePatternGrid.h"
 #include "UI/PadVoicingPreview.h"
 #include "UI/LayoutDebugOverlay.h"
@@ -173,7 +174,7 @@ private:
     ndlr::ui::SectionPanel rhythmEditor { "Rhythm Editor", ndlr::ui::green };
     ndlr::ui::RhythmWheel rhythmWheel;
     ndlr::ui::PatternDisplay patternDisplay;
-    juce::ComboBox patternSelector;
+    ndlr::ui::ChoiceComboBox patternSelector;
     juce::TextButton patternSave { "SAVE" };
 
     juce::ToggleButton motif1On { "ON" };
@@ -245,7 +246,6 @@ private:
     std::unique_ptr<ComboAttachment> motif1VariationAttachment;
     std::unique_ptr<SliderAttachment> motif1VelocityAttachment;
     std::unique_ptr<ComboAttachment> motif1ChannelAttachment;
-    std::unique_ptr<ComboAttachment> patternSelectorAttachment;
     std::unique_ptr<SliderAttachment> motif1RhythmLengthAttachment;
     std::unique_ptr<SliderAttachment> motif1EuclideanPulsesAttachment;
     std::unique_ptr<SliderAttachment> motif1RotationAttachment;
@@ -262,7 +262,6 @@ private:
     static constexpr int patternGateFeedbackTimerId = 3;
     uint64_t displayedMidiHarmonyGeneration = 0;
     bool showingModulatedPatternGates = false;
-    bool updatingPatternSelector = false;
     void selectMotif (int motifIndex);
     std::unique_ptr<SliderAttachment> motif1HumanizeAttachment;
     std::unique_ptr<ComboAttachment> motif1AccentAttachment;
@@ -295,6 +294,7 @@ private:
     std::array<std::unique_ptr<SliderAttachment>, 4> harmonySeqControlAttachments;
     std::array<bool, 20> displayedUsedSlots {};
     int displayedUsedMotif = -1;
+    int displayedEditedPattern = -1;
     std::array<bool, 40> displayedRhythmUsedSlots {};
     bool displayedRhythmSlotsValid = false;
     int displayedRhythmSlot = -1;

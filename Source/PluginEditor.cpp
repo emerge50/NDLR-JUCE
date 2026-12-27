@@ -24,6 +24,17 @@ void exportLayoutForNextBuild (const juce::ValueTree& state)
         directory.getChildFile ("current-layout.xml").replaceWithText (xml->toString());
 }
 
+const juce::StringArray& factoryPatternNames()
+{
+    static const juce::StringArray names {
+        "Up-Down", "Third Jumps", "Root Pivot", "Rising Zigzag", "High Drone",
+        "Cascade", "Odds-Evens", "Alberti", "Chord Staircase", "Bass + Chord",
+        "Double Echo", "Mirror", "Clave", "Rhythmic", "Pentatonic Feel",
+        "Alternating Pairs", "Spiral", "Linked Steps", "Fourth Jumps", "Rotating"
+    };
+    return names;
+}
+
 void colourSelectableButton (juce::TextButton& button, juce::Colour colour)
 {
     button.setColour (juce::TextButton::buttonColourId, colour.withAlpha (0.30f));
@@ -795,15 +806,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif1Velocity.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
     for (auto channel = 1; channel <= 16; ++channel)
         motif1Channel.addItem (juce::String (channel), channel);
-    patternSelector.addItemList ({ "Up-Down", "Third Jumps", "Root Pivot", "Rising Zigzag",
-                                   "High Drone", "Cascade", "Odds-Evens", "Alberti", "Chord Staircase",
-                                   "Bass + Chord", "Double Echo", "Mirror", "Clave", "Rhythmic",
-                                   "Pentatonic Feel", "Alternating Pairs", "Spiral", "Linked Steps",
-                                   "Fourth Jumps", "Rotating", "User 21", "User 22", "User 23", "User 24",
-                                   "User 25", "User 26", "User 27", "User 28", "User 29", "User 30",
-                                   "User 31", "User 32", "User 33", "User 34", "User 35", "User 36",
-                                   "User 37", "User 38", "User 39", "User 40" }, 1);
-    patternSave.setEnabled (false);
+    patternSelector.addItemList (factoryPatternNames(), 1);
+    for (auto slot = 21; slot <= 40; ++slot)
+        patternSelector.addItem ("User " + juce::String (slot), slot);
     for (auto* menu : { &motif1Variation, &motif1Channel })
     {
         menu->setColour (juce::ComboBox::textColourId, ndlr::ui::cyan);
@@ -1034,18 +1039,19 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
             setParameter (prefix + "retrigger", mode == 1 ? 1.0f : 0.0f);
         };
     }
+    // Pas d'attachement APVTS ici : il déclencherait aussi onChange au chargement
+    // d'un projet, alors que seul un choix de l'utilisateur doit recharger les
+    // notes d'usine. Le timer recopie le paramètre dans le menu sans notification.
     patternSelector.onChange = [this, setParameter]
     {
         const auto selectedPattern = patternSelector.getSelectedItemIndex();
-        patternSave.setEnabled (selectedPattern >= 20 && selectedPattern < 40);
-
-        if (updatingPatternSelector)
-            return;
-
         if (selectedPattern < 0)
             return;
 
         const juce::String motifPrefix = selectedMotif == 0 ? "motif1." : "motif2.";
+        // Choisir un pattern abandonne les notes modifiées du précédent : un
+        // pattern d'usine revient donc toujours à ses notes d'origine.
+        setParameter (motifPrefix + "customPattern", 0.0f);
         setParameter (motifPrefix + "pattern", static_cast<float> (selectedPattern));
         setParameter (selectedMotif == 0 ? "perlin.m1" : "perlin.m2", 0.0f);
         timerCallback (mainUiTimerId);
@@ -1325,8 +1331,20 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         const juce::String prefix = motifToSave == 0 ? "motif1." : "motif2.";
         const auto selected = juce::roundToInt (
             parameters.getRawParameterValue (prefix + "pattern")->load());
-        if (selected >= 20 && selected < 40)
+        if (selected >= 20)
+        {
             savePatternToUserSlot (motifToSave, selected - 20);
+            return;
+        }
+
+        // Un pattern d'usine n'est jamais remplacé : on choisit où l'enregistrer.
+        juce::PopupMenu menu;
+        menu.addSectionHeader ("Save to");
+        for (auto slot = 0; slot < 20; ++slot)
+            menu.addItem (patternSelector.getItemText (20 + slot),
+                          [savePatternToUserSlot, motifToSave, slot]
+                          { savePatternToUserSlot (motifToSave, slot); });
+        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (patternSave));
     };
     auto displayedToBaseStep = [this, &parameters] (int step)
     {
@@ -1543,10 +1561,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     motif1VariationAttachment = std::make_unique<ComboAttachment> (parameters, "motif1.variation", motif1Variation);
     motif1VelocityAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.velocity", motif1Velocity);
     motif1ChannelAttachment = std::make_unique<ComboAttachment> (parameters, "motif1.channel", motif1Channel);
-    updatingPatternSelector = true;
-    patternSelectorAttachment = std::make_unique<ComboAttachment> (
-        parameters, "motif1.pattern", patternSelector);
-    updatingPatternSelector = false;
     motif1HumanizeAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.humanize", motif1Humanize);
     motif1AccentAttachment = std::make_unique<ComboAttachment> (parameters, "motif1.accent", motif1Accent);
     motif1RhythmLengthAttachment = std::make_unique<SliderAttachment> (parameters, "motif1.rhythmLength", motif1RhythmLength);
@@ -3352,15 +3366,10 @@ void NdlrAudioProcessorEditor::selectMotif (int motifIndex)
     {
         auto& parameters = owner.getParameters();
         const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
-        patternSelectorAttachment.reset();
         motif1LengthAttachment.reset();
         motif1RhythmLengthAttachment.reset();
         motif1EuclideanPulsesAttachment.reset();
         motif1RotationAttachment.reset();
-        updatingPatternSelector = true;
-        patternSelectorAttachment = std::make_unique<ComboAttachment> (
-            parameters, prefix + "pattern", patternSelector);
-        updatingPatternSelector = false;
         motif1LengthAttachment = std::make_unique<SliderAttachment> (
             parameters, prefix + "length", motif1Length);
         motif1RhythmLengthAttachment = std::make_unique<SliderAttachment> (parameters, prefix + "rhythmLength", motif1RhythmLength);
@@ -3995,9 +4004,26 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     const auto editBuffer = patternIndex < 20
         && parameters.getRawParameterValue (editorPrefix + "customPattern")->load() >= 0.5f
         && editSource == patternIndex;
+    // L'astérisque signale un pattern d'usine dont les notes ont été modifiées.
+    auto editedPattern = -1;
+    if (parameters.getRawParameterValue (editorPrefix + "customPattern")->load() >= 0.5f)
+        for (auto step = 0; step < 16 && editedPattern < 0; ++step)
+            if (rawInt (editorPrefix + "patternStep" + juce::String (step + 1))
+                != NdlrEngine::motifPatternValue (editSource, step))
+                editedPattern = editSource;
+    if (editedPattern != displayedEditedPattern)
+    {
+        for (const auto index : { displayedEditedPattern, editedPattern })
+            if (index >= 0)
+                patternSelector.changeItemText (
+                    index + 1, factoryPatternNames()[index] + (index == editedPattern ? " *" : ""));
+        displayedEditedPattern = editedPattern;
+    }
     const auto customPattern = patternIndex >= 20;
     const auto selectedUserSlot = juce::jlimit (0, 19, patternIndex - 20);
     const auto selectedPerlinIsActive = selectedMotif == 0 ? perlinUsesM1 : perlinUsesM2;
+    // Avec Perlin, les barres affichées ne sont pas les notes que SAVE écrirait.
+    patternSave.setEnabled (! selectedPerlinIsActive);
     for (auto step = 0; step < 16; ++step)
     {
         patternValues[static_cast<size_t> (step)] = selectedPerlinIsActive
