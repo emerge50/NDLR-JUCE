@@ -1996,10 +1996,10 @@ void NdlrAudioProcessorEditor::layoutPadControls()
     layoutCell (row1, padRegisterLabel, padRegister);
 
     auto layoutInline = [] (juce::Rectangle<int> cell, juce::Label& label,
-                            juce::Component& control, int labelWidth)
+                            juce::Component& control, int labelWidth, float fontHeight = 9.0f)
     {
         cell = cell.reduced (2, 1);
-        label.setFont (juce::FontOptions { 9.0f, juce::Font::bold });
+        label.setFont (juce::FontOptions { fontHeight, juce::Font::bold });
         label.setMinimumHorizontalScale (0.64f);
         label.setBounds (cell.removeFromLeft (juce::jmin (labelWidth, cell.getWidth() / 2)));
         control.setBounds (cell.reduced (1, 1));
@@ -2011,8 +2011,9 @@ void NdlrAudioProcessorEditor::layoutPadControls()
     {
         return row2.removeFromLeft (juce::jmin (preferred, row2.getWidth()));
     };
-    layoutInline (takeWidth (105), padVelocityLabel, padVelocity, 53);
-    layoutInline (takeWidth (88), padChannelLabel, padChannel, 38);
+    // Même taille que dans Motif 1 et 2, dont la ligne du haut est identique.
+    layoutInline (takeWidth (105), padVelocityLabel, padVelocity, 53, 13.0f);
+    layoutInline (takeWidth (88), padChannelLabel, padChannel, 38, 13.0f);
     padStrum.setBounds (takeWidth (70).reduced (2, 2));
     layoutInline (takeWidth (96), padDivisionLabel, padStrumDivision, 25);
     padGroup.setBounds (takeWidth (70).reduced (2, 2));
@@ -2721,7 +2722,7 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("incDecButtonsVersion", 1, nullptr);
     state.setProperty ("perlinSliderLayoutVersion", 1, nullptr);
     state.setProperty ("lfoSliderLayoutVersion", 1, nullptr);
-    state.setProperty ("velocitySliderLayoutVersion", 1, nullptr);
+    state.setProperty ("velocitySliderLayoutVersion", 2, nullptr);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     state.setProperty (fingerprintProperty, compiledFingerprint, nullptr);
 }
@@ -3419,23 +3420,30 @@ void NdlrAudioProcessorEditor::updateVelocityLabels()
 
 void NdlrAudioProcessorEditor::migrateVelocitySlidersIfNeeded()
 {
-    // VELOCITY passe une fois en haut à droite, juste avant MIDI CH.
+    // Version 1 : VELOCITY passe en haut à droite, juste avant MIDI CH.
+    // Version 2 : Pad reprend la taille de texte et les positions des motifs.
     constexpr auto migrationProperty = "velocitySliderLayoutVersion";
-    constexpr auto currentVersion = 1;
+    constexpr auto currentVersion = 2;
     auto& state = owner.getParameters().state;
-    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion)
+    const auto savedVersion = static_cast<int> (state.getProperty (migrationProperty, 0));
+    if (savedVersion >= currentVersion)
         return;
 
-    const auto place = [] (const juce::Label& midiLabel, juce::Label& label,
-                           juce::Slider& slider, int labelWidth)
+    const auto place = [] (const juce::Label& midiLabel, juce::Label& label, juce::Slider& slider)
     {
         const auto midi = midiLabel.getBounds();
         slider.setBounds (midi.getX() - 104, midi.getY() + 2, 96, 20);
-        label.setBounds (slider.getX() - labelWidth, midi.getY(), labelWidth, 24);
+        label.setBounds (slider.getX() - 104, midi.getY(), 104, 24);
     };
-    place (channelLabel, velocityLabel, motif1Velocity, 104);
-    place (motif2ChannelLabel, motif2VelocityLabel, motif2Velocity, 104);
-    place (padChannelLabel, padVelocityLabel, padVelocity, 80);
+    if (savedVersion < 1)
+    {
+        place (channelLabel, velocityLabel, motif1Velocity);
+        place (motif2ChannelLabel, motif2VelocityLabel, motif2Velocity);
+    }
+    padChannelLabel.setBounds (padChannel.getX() - 64, padChannel.getY(), 64, 24);
+    place (padChannelLabel, padVelocityLabel, padVelocity);
+    // Le texte agrandi de VELOCITY toucherait sinon celui de VOICE LEADING.
+    padVoiceLeading.setTopLeftPosition (padOn.getRight(), padVoiceLeading.getY());
     state.setProperty (migrationProperty, currentVersion, nullptr);
     layoutDebugOverlay.saveLayout (state);
 }
