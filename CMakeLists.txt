@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.22)
 
-project(NDLR_JUCE VERSION 0.5.0 LANGUAGES C CXX)
+project(NDLR_JUCE VERSION 0.6.0 LANGUAGES C CXX)
 
 include(CTest)
 
