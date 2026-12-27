@@ -40,6 +40,8 @@ private:
     void updateModMidiCcLayout();
     void layoutModMatrix();
     void migrateModMatrixLayoutIfNeeded();
+    void migratePerlinSlidersIfNeeded();
+    void updatePerlinLabel (int index);
     void layoutLfoTabs();
     void migrateToCompiledDefaultLayoutIfNeeded();
     void confirmLayoutReset();

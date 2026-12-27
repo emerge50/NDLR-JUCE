@@ -180,6 +180,15 @@ void showSaveMenu (juce::Component& button, const juce::ComboBox& slots, int fir
     menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button));
 }
 
+const std::array<juce::String, 7> perlinLabelText { "ZOOM", "SPC", "RUFF", "PER", "SEED", "RES", "LUM" };
+
+// Nom et valeur au-dessus, curseur en dessous.
+void placePerlinControl (juce::Component& label, juce::Component& slider, juce::Rectangle<int> cell)
+{
+    label.setBounds (cell.removeFromTop (14));
+    slider.setBounds (cell.removeFromTop (16));
+}
+
 void colourSelectableButton (juce::TextButton& button, juce::Colour colour)
 {
     button.setColour (juce::TextButton::buttonColourId, colour.withAlpha (0.30f));
@@ -805,7 +814,6 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         layoutDebugOverlay.addTarget (modSlotCcChannel[static_cast<size_t> (i)], "Matrix 2 / Slot " + juce::String (i + 1) + " CC Channel");
     }
 
-    const std::array<juce::String, 7> perlinLabelText { "ZOOM", "SPC", "RUFF", "PER", "SEED", "RES", "LUM" };
     const std::array<std::pair<double, double>, 7> perlinRanges {{
         { 1.0, 100.0 }, { 0.0, 100.0 }, { 1.0, 100.0 }, { 1.0, 100.0 },
         { 0.0, 999.0 }, { 10.0, 80.0 }, { 0.0, 100.0 }
@@ -821,13 +829,16 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     {
         auto& slider = perlinControls[static_cast<size_t> (i)];
         auto& label = perlinLabels[static_cast<size_t> (i)];
-        slider.setSliderStyle (juce::Slider::IncDecButtons);
+        slider.setSliderStyle (juce::Slider::LinearHorizontal);
         slider.setRange (perlinRanges[static_cast<size_t> (i)].first,
                          perlinRanges[static_cast<size_t> (i)].second, 1.0);
-        slider.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 34, 18);
-        label.setText (perlinLabelText[static_cast<size_t> (i)], juce::dontSendNotification);
+        slider.setTextBoxStyle (juce::Slider::NoTextBox, false, 0, 0);
+        slider.setColour (juce::Slider::backgroundColourId, ndlr::ui::panelEdge);
+        slider.setColour (juce::Slider::trackColourId, ndlr::ui::green.withAlpha (0.75f));
+        slider.onValueChange = [this, i] { updatePerlinLabel (i); };
+        updatePerlinLabel (i);
         label.setColour (juce::Label::textColourId, ndlr::ui::muted);
-        label.setFont (juce::FontOptions { 9.0f, juce::Font::bold });
+        label.setFont (juce::FontOptions { 11.0f, juce::Font::bold });
         label.setJustificationType (juce::Justification::centred);
         perlinTabPage.addAndMakeVisible (slider);
         perlinTabPage.addAndMakeVisible (label);
@@ -1680,6 +1691,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateLfoScopeLayoutIfNeeded();
     migrateModMatrixLayoutIfNeeded();
     migrateIncDecButtonsIfNeeded();
+    migratePerlinSlidersIfNeeded();
     // Toutes les migrations n'exportent pas leur resultat : sans cela,
     // NDLRSyncLayout importerait un layout perime dans ndlr-state.
     if (! parameters.state.getChildWithName ("UILayout").isEquivalentTo (layoutBeforeMigrations))
@@ -2278,7 +2290,7 @@ void NdlrAudioProcessorEditor::layoutLfoTabs()
     perlinM1.setBounds (perlinToggleRow.removeFromLeft (toggleWidth).reduced (2, 3));
     perlinM2.setBounds (perlinToggleRow.removeFromLeft (toggleWidth).reduced (2, 3));
 
-    const auto perlinRowHeight = juce::jmax (22, perlinArea.getHeight() / 4);
+    const auto perlinRowHeight = juce::jmax (32, perlinArea.getHeight() / 4);
     for (auto index = 0; index < 7; ++index)
     {
         const auto row = index / 2;
@@ -2286,8 +2298,8 @@ void NdlrAudioProcessorEditor::layoutLfoTabs()
         auto cell = juce::Rectangle<int> (perlinArea.getX() + column * perlinArea.getWidth() / 2,
                                           perlinArea.getY() + row * perlinRowHeight,
                                           perlinArea.getWidth() / 2, perlinRowHeight).reduced (2, 1);
-        perlinLabels[static_cast<size_t> (index)].setBounds (cell.removeFromLeft (38));
-        perlinControls[static_cast<size_t> (index)].setBounds (cell.reduced (1, 2));
+        placePerlinControl (perlinLabels[static_cast<size_t> (index)],
+                            perlinControls[static_cast<size_t> (index)], cell);
     }
 
     // Harmony Seq : réglages en haut, accords en bas.
@@ -2677,6 +2689,7 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("lfoScopeLayoutVersion", 1, nullptr);
     state.setProperty ("modMatrixWideLayoutVersion", 1, nullptr);
     state.setProperty ("incDecButtonsVersion", 1, nullptr);
+    state.setProperty ("perlinSliderLayoutVersion", 1, nullptr);
     state.setProperty (migrationProperty, currentVersion, nullptr);
     state.setProperty (fingerprintProperty, compiledFingerprint, nullptr);
 }
@@ -3315,6 +3328,35 @@ void NdlrAudioProcessorEditor::layoutModMatrix()
     }
 }
 
+void NdlrAudioProcessorEditor::updatePerlinLabel (int index)
+{
+    const auto n = static_cast<size_t> (index);
+    perlinLabels[n].setText (perlinLabelText[n] + "  "
+                                 + juce::String (juce::roundToInt (perlinControls[n].getValue())),
+                             juce::dontSendNotification);
+}
+
+void NdlrAudioProcessorEditor::migratePerlinSlidersIfNeeded()
+{
+    // Les boutons - / + deviennent des curseurs : chacun reprend la place de
+    // son ancien couple nom et boutons, nom et valeur passant au-dessus.
+    constexpr auto migrationProperty = "perlinSliderLayoutVersion";
+    constexpr auto currentVersion = 1;
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= currentVersion)
+        return;
+
+    for (size_t n = 0; n < perlinControls.size(); ++n)
+    {
+        const auto previous = perlinLabels[n].getBounds().getUnion (perlinControls[n].getBounds());
+        placePerlinControl (perlinLabels[n], perlinControls[n],
+                            previous.withY (juce::jmax (0, previous.getY() - 4)).reduced (4, 0)
+                                    .withHeight (30));
+    }
+    state.setProperty (migrationProperty, currentVersion, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
 void NdlrAudioProcessorEditor::migrateModMatrixLayoutIfNeeded()
 {
     // Applique une fois la disposition sans scopes. Chaque élément reste
@@ -3718,6 +3760,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
         modLfoPhase[static_cast<size_t> (i)].setVisible (! channelledAmplitudeSource);
         modLfoTabLabels[static_cast<size_t> (i)][9].setVisible (! channelledAmplitudeSource);
     }
+    for (auto index = 0; index < 7; ++index)
+        updatePerlinLabel (index);
     const auto perlinIsOn = rawInt ("perlin.on") != 0;
     const auto perlinUsesM1 = perlinIsOn && rawInt ("perlin.m1") != 0;
     const auto perlinUsesM2 = perlinIsOn && rawInt ("perlin.m2") != 0;

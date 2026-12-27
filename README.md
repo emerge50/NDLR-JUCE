@@ -354,6 +354,7 @@ ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
 |---|---|
 | `ON` | Active le module |
 | `M1`, `M2` | Motifs concernés. Choisir un pattern dans le Pattern Editor désactive celui du motif affiché. |
+| Curseurs | Le nom et la valeur s'affichent au-dessus. La molette règle la valeur plus finement. |
 | `ZOOM` | Bas : courbes douces. Haut : grands écarts entre les pas. |
 | `SPC` | Écart entre les deux lignes. À 0, les deux motifs lisent la même courbe. À 100, Motif 2 lit le bas de l'image. |
 | `RUFF` | Contraste entre les notes graves et aiguës |
