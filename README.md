@@ -107,7 +107,7 @@ ouvert : bleu pour Motif 1, orange pour Motif 2.
 | `ACCENT` | Façon de calculer la vélocité de chaque note |
 | `HUMANIZE` | Variation aléatoire de la vélocité. Agit seulement avec l'accent `Humanized`. |
 | `SOURCE` | Notes disponibles, voir [Notes des motifs](#notes-des-motifs) |
-| `REGISTER` | Hauteur générale, de -2 à 2 |
+| `REGISTER` | Hauteur générale, de -2 à +2 |
 
 | `VARIATION` | Lecture |
 |---|---|

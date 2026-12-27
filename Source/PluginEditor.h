@@ -82,7 +82,7 @@ private:
     void teachHarmonicProgression();
     void chooseHarmonicProfile (bool save);
     void migrateMotifSourceButtonsIfNeeded();
-    void migrateMotifRegisterButtonsIfNeeded();
+    void migrateMotifRegisterMenusIfNeeded();
     void migrateRhythmModeButtonsIfNeeded();
     void migrateDronePatternGridIfNeeded();
     void migrateLoadButtonsRemovalIfNeeded();
@@ -206,7 +206,7 @@ private:
     juce::Label harmonyKeyMidiChannelLabel, harmonyDegreeMidiChannelLabel;
     juce::ComboBox motif1Channel;
     std::array<juce::TextButton, 3> motif1PatternTypeButtons;
-    std::array<juce::TextButton, 5> motif1RegisterButtons;
+    juce::ComboBox motif1Register;
     juce::Slider motif1RhythmLength;
     std::array<juce::TextButton, 2> rhythmModeButtons;
     juce::Slider motif1EuclideanPulses;
@@ -229,7 +229,7 @@ private:
     juce::Slider motif2Velocity;
     juce::ComboBox motif2Channel;
     std::array<juce::TextButton, 3> motif2PatternTypeButtons;
-    std::array<juce::TextButton, 5> motif2RegisterButtons;
+    juce::ComboBox motif2Register;
     juce::Slider motif2Humanize;
     juce::ComboBox motif2Accent;
     juce::Label motif2VariationLabel;
@@ -253,14 +253,14 @@ private:
     std::unique_ptr<SliderAttachment> motif1LengthAttachment;
     std::unique_ptr<ComboAttachment> motif1VariationAttachment;
     std::unique_ptr<SliderAttachment> motif1VelocityAttachment;
-    std::unique_ptr<ComboAttachment> motif1ChannelAttachment;
+    std::unique_ptr<ComboAttachment> motif1ChannelAttachment, motif1RegisterAttachment;
     std::unique_ptr<SliderAttachment> motif1RhythmLengthAttachment;
     std::unique_ptr<SliderAttachment> motif1EuclideanPulsesAttachment;
     std::unique_ptr<SliderAttachment> motif1RotationAttachment;
     std::unique_ptr<ButtonAttachment> motif2OnAttachment;
     std::unique_ptr<ComboAttachment> motif2VariationAttachment;
     std::unique_ptr<SliderAttachment> motif2VelocityAttachment;
-    std::unique_ptr<ComboAttachment> motif2ChannelAttachment;
+    std::unique_ptr<ComboAttachment> motif2ChannelAttachment, motif2RegisterAttachment;
     std::unique_ptr<SliderAttachment> motif2HumanizeAttachment;
     std::unique_ptr<ComboAttachment> motif2AccentAttachment;
 
