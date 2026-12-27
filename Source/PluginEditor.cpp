@@ -124,6 +124,19 @@ juce::String userSlotText (int slot, bool used, bool edited)
     return (used ? "[USED] User " : "[----] User ") + juce::String (slot) + (edited ? " *" : "");
 }
 
+// Demande dans quel emplacement User enregistrer. L'emplacement affiché est
+// coché ; rien n'est écrit si le menu est fermé sans choix.
+void showSaveMenu (juce::Component& button, const juce::ComboBox& slots, int firstId, int lastId,
+                   std::function<void (int)> save)
+{
+    juce::PopupMenu menu;
+    menu.addSectionHeader ("Save to");
+    for (auto id = firstId; id <= lastId; ++id)
+        menu.addItem (slots.getItemText (slots.indexOfItemId (id)).upToLastOccurrenceOf (" *", false, false),
+                      true, id == slots.getSelectedId(), [save, id] { save (id); });
+    menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (button));
+}
+
 void colourSelectableButton (juce::TextButton& button, juce::Colour colour)
 {
     button.setColour (juce::TextButton::buttonColourId, colour.withAlpha (0.30f));
@@ -1180,11 +1193,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     {
         setParameter ("drone.patternLength", static_cast<float> (length));
     };
-    dronePatternSave.onClick = [this, &parameters, setParameter]
+    const auto saveDroneToSlot = [this, &parameters, setParameter] (int slot)
     {
-        const auto slot = dronePatternSlot.getSelectedId();
-        if (slot < 1 || slot > 20)
-            return;
         auto memories = parameters.state.getOrCreateChildWithName (
             "DronePatternMemories", nullptr);
         auto memory = memories.getOrCreateChildWithName (
@@ -1209,6 +1219,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         }
         setParameter ("drone.patternSlot", static_cast<float> (slot));
         displayedDronePatternSlotsValid = false;
+    };
+    dronePatternSave.onClick = [this, saveDroneToSlot]
+    {
+        showSaveMenu (dronePatternSave, dronePatternSlot, 1, 20, saveDroneToSlot);
     };
     // Choisir un emplacement le charge aussitôt, même s'il est déjà sélectionné ;
     // un emplacement vide remet la grille à ses valeurs initiales. Pas d'attachement APVTS ici : seul un
@@ -1390,13 +1404,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         }
 
         // Un pattern d'usine n'est jamais remplacé : on choisit où l'enregistrer.
-        juce::PopupMenu menu;
-        menu.addSectionHeader ("Save to");
-        for (auto slot = 0; slot < 20; ++slot)
-            menu.addItem (patternSelector.getItemText (20 + slot),
-                          [savePatternToUserSlot, motifToSave, slot]
-                          { savePatternToUserSlot (motifToSave, slot); });
-        menu.showMenuAsync (juce::PopupMenu::Options().withTargetComponent (patternSave));
+        showSaveMenu (patternSave, patternSelector, 21, 40,
+                      [savePatternToUserSlot, motifToSave] (int id)
+                      { savePatternToUserSlot (motifToSave, id - 21); });
     };
     auto displayedToBaseStep = [this, &parameters] (int step)
     {
@@ -1435,12 +1445,9 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter (selectedMotif == 0 ? "motif1.ratchetVelocityMode" : "motif2.ratchetVelocityMode",
                       static_cast<float> (mode));
     };
-    rhythmSave.onClick = [this, &parameters, setParameter]
+    const auto saveRhythmToSlot = [this, &parameters, setParameter] (const juce::String& prefix,
+                                                                     int slotNumber)
     {
-        const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
-        const auto slotNumber = rhythmUserSlot.getSelectedId();
-        if (slotNumber < 1 || slotNumber > 40)
-            return;
         auto memories = parameters.state.getOrCreateChildWithName ("RhythmMemories", nullptr);
         auto memory = memories.getOrCreateChildWithName ("User" + juce::String (slotNumber), nullptr);
         memory.setProperty ("used", true, nullptr);
@@ -1460,6 +1467,12 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter (prefix + "rhythmSlot", static_cast<float> (slotNumber));
         owner.refreshRhythmMemoryCache();
         displayedRhythmSlotsValid = false;
+    };
+    rhythmSave.onClick = [this, saveRhythmToSlot]
+    {
+        const juce::String prefix = selectedMotif == 0 ? "motif1." : "motif2.";
+        showSaveMenu (rhythmSave, rhythmUserSlot, 1, 40,
+                      [saveRhythmToSlot, prefix] (int slot) { saveRhythmToSlot (prefix, slot); });
     };
     // Comme dans le Pattern Editor, choisir un emplacement le charge aussitôt,
     // même s'il est déjà sélectionné.

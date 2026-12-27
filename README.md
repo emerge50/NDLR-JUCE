@@ -212,7 +212,7 @@ longueur d'un rayon est la vélocité du pas.
 | `BEATS` | Nombre de notes du mode Euclidean |
 | `LENGTH` | Nombre de pas, de 4 à 32 |
 | Menu | Charge aussitôt un des 40 rythmes, communs aux deux motifs |
-| `SAVE` | Enregistre le rythme dans l'emplacement choisi. Inactif quand la modulation change de rythme. |
+| `SAVE` | Ouvre un menu pour choisir l'emplacement où enregistrer le rythme. Inactif quand la modulation change de rythme. |
 
 Repasser de `EUCLIDEAN` à `NORMAL` garde le rythme calculé, pour le retoucher.
 
@@ -220,6 +220,10 @@ Repasser de `EUCLIDEAN` à `NORMAL` garde le rythme calculé, pour le retoucher.
 remet l'éditeur à ses valeurs de départ. Un astérisque (`[USED] User 3 *`)
 signale des modifications non enregistrées. Rechoisir l'emplacement les annule,
 en choisir un autre les remplace : utiliser `SAVE` avant pour les garder.
+
+`SAVE` propose tous les emplacements, celui affiché étant coché. L'éditeur passe
+sur l'emplacement choisi, et le précédent garde sa version enregistrée. Choisir
+un emplacement `[USED]` remplace son contenu.
 
 ## Bass
 
