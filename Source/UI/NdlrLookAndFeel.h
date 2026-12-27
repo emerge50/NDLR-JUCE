@@ -384,15 +384,17 @@ public:
                            float sliderPos, float minSliderPos, float maxSliderPos,
                            juce::Slider::SliderStyle style, juce::Slider& slider) override
     {
+        // Ligne fine, pour que les poignées de 10 points ressortent.
+        constexpr auto trackWidth = 2.0f;
         // Un seul curseur : même dessin que RANGE, sans graduation.
         if (style == juce::Slider::LinearHorizontal)
         {
             const auto centreY = static_cast<float> (y) + static_cast<float> (height) * 0.5f;
             const auto alpha = slider.isEnabled() ? 1.0f : 0.35f;
             g.setColour (slider.findColour (juce::Slider::backgroundColourId));
-            g.drawLine (static_cast<float> (x), centreY, static_cast<float> (x + width), centreY, 4.0f);
+            g.drawLine (static_cast<float> (x), centreY, static_cast<float> (x + width), centreY, trackWidth);
             g.setColour (slider.findColour (juce::Slider::trackColourId).withMultipliedAlpha (alpha));
-            g.drawLine (static_cast<float> (x), centreY, sliderPos, centreY, 5.0f);
+            g.drawLine (static_cast<float> (x), centreY, sliderPos, centreY, trackWidth + 1.0f);
             g.setColour (slider.findColour (juce::Slider::thumbColourId).withMultipliedAlpha (alpha));
             g.fillEllipse (sliderPos - 5.0f, centreY - 5.0f, 10.0f, 10.0f);
             return;
@@ -426,9 +428,9 @@ public:
             }
         }
         g.setColour (slider.findColour (juce::Slider::backgroundColourId));
-        g.drawLine (left, centreY, right, centreY, 4.0f);
+        g.drawLine (left, centreY, right, centreY, trackWidth);
         g.setColour (slider.findColour (juce::Slider::trackColourId));
-        g.drawLine (minSliderPos, centreY, maxSliderPos, centreY, 5.0f);
+        g.drawLine (minSliderPos, centreY, maxSliderPos, centreY, trackWidth + 1.0f);
         g.setColour (slider.findColour (juce::Slider::thumbColourId));
         g.fillEllipse (minSliderPos - 5.0f, centreY - 5.0f, 10.0f, 10.0f);
         g.fillEllipse (maxSliderPos - 5.0f, centreY - 5.0f, 10.0f, 10.0f);
