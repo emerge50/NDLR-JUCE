@@ -87,12 +87,19 @@ public:
         bool internalPlaying = false;
         double internalTempo = 120.0;
     };
+    // Index sauvegardé (drone.source). Key et Chromatic jouent la transposition
+    // telle quelle, depuis la tonique ou la fondamentale de l'accord. Chord et
+    // Scale ramènent chaque note à la plus proche de l'accord ou de la gamme.
+    enum DroneSource
+    {
+        droneSourceKey = 0, droneSourceChord, droneSourceScale, droneSourceChromatic
+    };
     struct DroneSettings
     {
         bool enabled = false;
         int position = 1;
         int type = 1;
-        int source = 1;
+        int source = droneSourceChord;
         int divisionIndex = 7;
         int patternLength = 16;
         int velocity = 90;
@@ -347,6 +354,14 @@ public:
 private:
     static int applyVariation (int64_t stepNumber, int length, int variation) noexcept;
     static int getPatternValue (int pattern, int motifStep) noexcept;
+    // Gamme de la source SCALE et sa fondamentale.
+    struct SourceScale
+    {
+        ndlr::harmony::Scale scale;
+        int rootClass = 0;
+    };
+    [[nodiscard]] static SourceScale sourceScale (const HarmonySettings&,
+                                                  const ChordTones&) noexcept;
     static int getMidiNote (const HarmonySettings&, const MotifSettings&,
                             int patternValue) noexcept;
     void stopActiveNote (MotifRuntimeState&, juce::MidiBuffer&, int sampleOffset);

@@ -28,7 +28,7 @@ constexpr auto dronePatternProperty = "dronePatternVersion";
 // Version 1 : deux modes d'enrichissement (diatonique / chromatique).
 constexpr auto harmonyColourProperty = "harmonyColourVersion";
 constexpr auto currentHarmonyColourVersion = 1;
-constexpr auto currentDronePatternVersion = 3;
+constexpr auto currentDronePatternVersion = 4;
 constexpr auto minimumLfoRateHz = 0.01f;
 constexpr auto maximumLfoRateHz = 20.0f;
 constexpr auto defaultLfoRateHz = 1.0f;
@@ -606,7 +606,7 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterInt> (juce::ParameterID { "drone.trigger", 1 }, "Bass Trigger", 1, 19, 9));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "drone.source", 1 }, "Bass Source",
-        juce::StringArray { "Key", "Chord" }, 1));
+        juce::StringArray { "Key", "Chord", "Scale", "Chromatic" }, 1));
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "drone.division", 1 }, "Bass Division",
         juce::StringArray { "1nd","1n","1nt","2nd","2n","2nt","4nd","4n","4nt",
@@ -1135,6 +1135,29 @@ void NdlrAudioProcessor::migrateStateTree (juce::ValueTree& state)
                 const auto legacy = static_cast<int> (memory.getProperty (property, 0));
                 memory.setProperty (property, ndlr::drone::migrateLegacyModifier (legacy), nullptr);
             }
+        }
+        state.setProperty (dronePatternProperty, currentDronePatternVersion, nullptr);
+    }
+
+    if (savedDronePatternVersion < 4)
+    {
+        // CHORD transposait librement depuis la fondamentale de l'accord : c'est
+        // désormais le rôle de CHROMATIC, qui garde le son des anciens patterns.
+        const auto migrateSource = [] (int source)
+        {
+            return source == NdlrEngine::droneSourceKey ? NdlrEngine::droneSourceKey
+                                                        : NdlrEngine::droneSourceChromatic;
+        };
+        writeStateParameter (state, "drone.source", static_cast<float> (migrateSource (
+            juce::roundToInt (readStateParameter (state, "drone.source", 1.0f)))));
+
+        auto memories = state.getChildWithName ("DronePatternMemories");
+        for (auto slot = 1; slot <= 20; ++slot)
+        {
+            auto memory = memories.getChildWithName ("User" + juce::String (slot));
+            if (memory.isValid())
+                memory.setProperty ("source", migrateSource (juce::roundToInt (
+                    static_cast<float> (memory.getProperty ("source", 1)))), nullptr);
         }
         state.setProperty (dronePatternProperty, currentDronePatternVersion, nullptr);
     }
