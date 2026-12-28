@@ -36,6 +36,7 @@ private:
     void layoutMotifControls (int motifIndex);
     void layoutPatternEditorControls();
     void layoutDroneControls();
+    void layoutDroneSourceButtons (juce::Point<int> position);
     void layoutPadControls();
     void updateModMidiCcLayout();
     void layoutModMatrix();
@@ -88,6 +89,7 @@ private:
     void migrateRhythmModeButtonsIfNeeded();
     void migrateDronePatternGridIfNeeded();
     void migrateLoadButtonsRemovalIfNeeded();
+    void migrateDroneSourceButtonsIfNeeded();
     void migratePadToCompactLayoutIfNeeded();
     void migratePadVoiceLeadingButtonIfNeeded();
     void placePadVoiceLeadingNextToOn();
@@ -111,7 +113,7 @@ private:
     juce::ComboBox dronePosition, droneType, droneDivision, droneChannel;
     ndlr::ui::ChoiceComboBox dronePatternSlot;
     juce::Slider droneVelocity, dronePatternLength;
-    std::array<juce::TextButton, 2> droneSourceButtons;
+    std::array<juce::TextButton, 4> droneSourceButtons;
     juce::TextButton dronePatternSave { "SAVE" };
     juce::Label dronePositionLabel, droneTypeLabel, droneSourceLabel, droneDivisionLabel;
     juce::Label droneVelocityLabel, droneChannelLabel, dronePatternLengthLabel;

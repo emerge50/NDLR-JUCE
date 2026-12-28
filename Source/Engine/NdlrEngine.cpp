@@ -313,10 +313,13 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
         return;
     }
 
-    const auto source = juce::jlimit (0, 1, droneSettings.source);
-    const auto chordMode = source == 1;
+    const auto source = juce::jlimit (static_cast<int> (droneSourceKey),
+                                      static_cast<int> (droneSourceChromatic),
+                                      droneSettings.source);
+    const auto chordMode = source != droneSourceKey;
     static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
-    const auto chordRootClass = chordTones (harmonySettings).rootClass;
+    const auto tones = chordTones (harmonySettings);
+    const auto chordRootClass = tones.rootClass;
     const auto rootClass = chordMode ? chordRootClass
                                      : keyMidi[static_cast<size_t> (
                                            juce::jlimit (0, 11, harmonySettings.root))];
@@ -341,6 +344,30 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
     for (auto offset = 0; offset < 12; ++offset)
         if (chordClasses[static_cast<size_t> ((chordBase + offset) % 12)])
             chordNotes[static_cast<size_t> (chordNoteCount++)] = chordBase + offset;
+
+    // Notes permises par SOURCE. La gamme garde aussi les notes de l'accord :
+    // un accord emprunté conserve ainsi sa fondamentale et sa quinte.
+    auto sourceClasses = chordClasses;
+    if (source == droneSourceScale)
+    {
+        const auto [scale, scaleRoot] = sourceScale (harmonySettings, tones);
+        for (auto i = 0; i < scale.length; ++i)
+            sourceClasses[static_cast<size_t> (
+                (scaleRoot + scale.intervals[static_cast<size_t> (i)]) % 12)] = true;
+    }
+    // Note permise la plus proche ; à égale distance, dans le sens de la transposition.
+    const auto noteInSource = [&] (int note, int transpose)
+    {
+        if (source != droneSourceChord && source != droneSourceScale)
+            return note;
+        const auto direction = transpose < 0 ? -1 : 1;
+        for (auto distance = 0; distance <= 6; ++distance)
+            for (const auto candidate : { note + direction * distance, note - direction * distance })
+                if (candidate >= 0 && candidate <= 127
+                    && sourceClasses[static_cast<size_t> (candidate % 12)])
+                    return candidate;
+        return note;
+    };
 
     const auto notesForModifier = [&] (int modifier, std::array<int, 22>& notes,
                                         int& noteCount)
@@ -428,12 +455,17 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
             return;
         }
 
-        notes = wanted;
-        noteCount = wantedCount;
+        noteCount = 0;
         const auto transpose = ndlr::drone::transposeFor (modifier);
-        for (auto voice = 0; voice < noteCount; ++voice)
-            notes[static_cast<size_t> (voice)] = juce::jlimit (
-                0, 127, notes[static_cast<size_t> (voice)] + transpose);
+        for (auto voice = 0; voice < wantedCount; ++voice)
+        {
+            const auto note = noteInSource (juce::jlimit (
+                0, 127, wanted[static_cast<size_t> (voice)] + transpose), transpose);
+            // Deux voix ramenées à la même note ne la jouent qu'une fois.
+            const auto end = notes.begin() + noteCount;
+            if (std::find (notes.begin(), end, note) == end)
+                notes[static_cast<size_t> (noteCount++)] = note;
+        }
     };
 
     const auto requestedDroneChannel = juce::jlimit (1, 16, droneSettings.midiChannel);
@@ -585,7 +617,12 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
         else
             fireDrone (stepNotes, stepNoteCount, sampleOffset, attackVelocity);
         if (ndlr::drone::isSlide (modifier))
-            startSlide (ndlr::drone::slideFor (modifier), boundaryPpq, grid, sampleOffset);
+        {
+            // Le pitch bend déplace toutes les voix : la fondamentale fixe l'arrivée.
+            const auto slide = ndlr::drone::slideFor (modifier);
+            startSlide (noteInSource (base + slide, slide) - base,
+                        boundaryPpq, grid, sampleOffset);
+        }
         droneActiveStep = step;
         droneScheduledNoteOff = true;
         droneScheduledNoteOffPpq = noteOffPpq;
@@ -1446,11 +1483,30 @@ NdlrEngine::ChordTones NdlrEngine::chordTones (const HarmonySettings& harmony) n
     return tones;
 }
 
+NdlrEngine::SourceScale NdlrEngine::sourceScale (const HarmonySettings& harmony,
+                                                 const ChordTones& tones) noexcept
+{
+    static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
+    // En mode chromatique, la gamme suit l'accord et part de sa
+    // fondamentale ; sinon c'est la gamme choisie, depuis la tonique.
+    const auto keyClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
+    if (harmony.colourMode == ndlr::harmony::colourModeChromatic)
+    {
+        auto chordMask = 0u;
+        for (auto i = 0; i < tones.count; ++i)
+            chordMask |= 1u << (tones.intervals[static_cast<size_t> (i)] % 12);
+        return { ndlr::harmony::chordScale (chordMask, (tones.rootClass - keyClass + 12) % 12),
+                 tones.rootClass };
+    }
+    return { ndlr::harmony::scales[static_cast<size_t> (
+                 juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
+                               effectiveScale (harmony)))],
+             keyClass };
+}
+
 int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
                              const MotifSettings& motif, int patternValue) noexcept
 {
-    static constexpr std::array<int, 12> keyMidi { 0, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10, 5 };
-
     std::array<bool, 12> chordClasses {};
     const auto tones = chordTones (harmony);
     for (auto i = 0; i < tones.count; ++i)
@@ -1469,20 +1525,7 @@ int NdlrEngine::getMidiNote (const HarmonySettings& harmony,
         // happens to fit below the current register ceiling. Keeping a fixed
         // tonic anchor means 1..7 always plays a complete seven-note scale;
         // higher values continue naturally into following octaves.
-        // En mode chromatique, la gamme suit l'accord et part de sa
-        // fondamentale ; sinon c'est la gamme choisie, depuis la tonique.
-        auto scale = ndlr::harmony::scales[static_cast<size_t> (
-            juce::jlimit (0, static_cast<int> (ndlr::harmony::scales.size()) - 1,
-                          effectiveScale (harmony)))];
-        auto rootClass = keyMidi[static_cast<size_t> (juce::jlimit (0, 11, harmony.root))];
-        if (harmony.colourMode == ndlr::harmony::colourModeChromatic)
-        {
-            auto chordMask = 0u;
-            for (auto i = 0; i < tones.count; ++i)
-                chordMask |= 1u << (tones.intervals[static_cast<size_t> (i)] % 12);
-            scale = ndlr::harmony::chordScale (chordMask, (tones.rootClass - rootClass + 12) % 12);
-            rootClass = tones.rootClass;
-        }
+        const auto [scale, rootClass] = sourceScale (harmony, tones);
         const auto degreeIndex = value - 1;
         const auto scaleIndex = degreeIndex % scale.length;
         const auto octave = degreeIndex / scale.length;

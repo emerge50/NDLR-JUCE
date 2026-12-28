@@ -1008,9 +1008,11 @@ void testDroneStepModifiers()
         NdlrEngine engine;
         engine.prepare (48000.0);
         drone.patternModifier[0] = ndlr::drone::transposePlus2;
+        auto chromatic = drone;
+        chromatic.source = NdlrEngine::droneSourceChromatic;
         juce::MidiBuffer midi;
         engine.process (midi, 512, hostPosition (0.0), true,
-                        {}, {}, motif1, motif2, drone, {});
+                        {}, {}, motif1, motif2, chromatic, {});
         const auto events = noteOns (midi);
         expect (events.size() == 1 && events[0].first == 38,
                 "a Drone transpose modifier must offset the complete step voicing");
@@ -2386,6 +2388,124 @@ void testChromaticMotifScaleFollowsChord()
             bassNote = metadata.getMessage().getNoteNumber();
     expect (bassNote >= 0 && bassNote % 12 == 2, "Bass KEY source must stay on the key root");
 }
+
+void testDroneSources()
+{
+    using namespace ndlr::harmony;
+    struct Played { std::vector<int> notes; int lastBend = 8192; };
+    const auto play = [] (const NdlrEngine::HarmonySettings& harmony, int source, int type, int modifier)
+    {
+        NdlrEngine engine;
+        engine.prepare (48000.0);
+        NdlrEngine::MotifSettings off;
+        off.enabled = false;
+        NdlrEngine::DroneSettings bass;
+        bass.enabled = true;
+        bass.source = source;
+        bass.type = type;
+        bass.patternModifier[0] = modifier;
+        juce::MidiBuffer midi;
+        engine.process (midi, 23000, hostPosition (0.0), true, {}, harmony, off, off, bass, {});
+        Played played;
+        for (const auto metadata : midi)
+        {
+            const auto message = metadata.getMessage();
+            if (message.isNoteOn()) played.notes.push_back (message.getNoteNumber());
+            if (message.isPitchWheel()) played.lastBend = message.getPitchWheelValue();
+        }
+        return played;
+    };
+    const auto transposed = [&] (const NdlrEngine::HarmonySettings& harmony, int source, int semitones)
+    {
+        return play (harmony, source, 0, ndlr::drone::transposeModifierFor (semitones)).notes;
+    };
+    using Notes = std::vector<int>;
+    constexpr auto key = static_cast<int> (NdlrEngine::droneSourceKey);
+    constexpr auto chord = static_cast<int> (NdlrEngine::droneSourceChord);
+    constexpr auto scale = static_cast<int> (NdlrEngine::droneSourceScale);
+    constexpr auto chromatic = static_cast<int> (NdlrEngine::droneSourceChromatic);
+
+    // Do majeur, accord de ré mineur, transposition de +4 : fa#.
+    NdlrEngine::HarmonySettings dMinor;
+    dMinor.degree = 1;
+    expect (transposed (dMinor, key, 4) == Notes { 40 }, "Bass KEY transposes freely from the tonic");
+    expect (transposed (dMinor, chromatic, 4) == Notes { 42 }, "Bass CHROMATIC transposes freely");
+    expect (transposed (dMinor, chord, 4) == Notes { 41 }, "Bass CHORD must play the nearest chord note");
+    expect (transposed (dMinor, scale, 4) == Notes { 43 }, "a tie must follow the transpose direction up");
+    expect (transposed (dMinor, scale, -4) == Notes { 33 }, "a tie must follow the transpose direction down");
+
+    const auto classesOf = [] (int rootClass, const auto& intervals, int count)
+    {
+        auto mask = 0u;
+        for (auto i = 0; i < count; ++i)
+            mask |= 1u << ((rootClass + intervals[static_cast<size_t> (i)]) % 12);
+        return mask;
+    };
+    auto allInside = true, unique = true, octavesKept = true;
+    const auto check = [&] (const NdlrEngine::HarmonySettings& harmony, unsigned scaleMask)
+    {
+        const auto tones = NdlrEngine::chordTones (harmony);
+        const auto chordMask = classesOf (tones.rootClass, tones.intervals, tones.count);
+        for (const auto source : { chord, scale })
+            for (auto semitones = -24; semitones <= 24; ++semitones)
+            {
+                const auto notes = play (harmony, source, 3,
+                                         ndlr::drone::transposeModifierFor (semitones)).notes;
+                const auto allowed = source == chord ? chordMask : chordMask | scaleMask;
+                for (const auto note : notes)
+                    allInside = allInside && (allowed >> (note % 12) & 1u) != 0;
+                unique = unique && ! notes.empty()
+                    && std::set<int> (notes.begin(), notes.end()).size() == notes.size();
+                if (semitones % 12 == 0)
+                    octavesKept = octavesKept
+                        && transposed (harmony, source, semitones)
+                            == transposed (harmony, chromatic, semitones);
+            }
+    };
+    for (auto scaleIndex = 0; scaleIndex < static_cast<int> (scales.size()); ++scaleIndex)
+        for (auto degree = 0; degree < 7; ++degree)
+        {
+            NdlrEngine::HarmonySettings harmony;
+            harmony.root = 2; // D
+            harmony.scale = scaleIndex;
+            harmony.degree = degree;
+            const auto& notes = scales[static_cast<size_t> (scaleIndex)];
+            check (harmony, classesOf (2, notes.intervals, notes.length));
+        }
+    // Mode chromatique : même gamme que la source SCALE des motifs.
+    for (auto type = 0; type < static_cast<int> (chromaticChords.size()); ++type)
+    {
+        NdlrEngine::HarmonySettings harmony;
+        harmony.degree = 4;
+        harmony.colourMode = colourModeChromatic;
+        harmony.chromaticType = type;
+        NdlrEngine::MotifSettings motif;
+        motif.patternType = 1;
+        auto mask = 0u;
+        for (auto value = 1; value <= 7; ++value)
+            mask |= 1u << (NdlrEngine::motifMidiNote (harmony, motif, value) % 12);
+        check (harmony, mask);
+    }
+    expect (allInside, "Bass CHORD and SCALE must only play notes of their source");
+    expect (unique, "Bass voices snapped to one note must play it once");
+    expect (octavesKept, "Bass octave transpositions must keep the chord root");
+
+    // La quinte de TYPE devient diminuée sur l'accord diminué du 7e degré.
+    NdlrEngine::HarmonySettings diminished;
+    diminished.degree = 6;
+    expect (play (diminished, chord, 2, ndlr::drone::none).notes == Notes { 47, 53 },
+            "Bass CHORD must follow a diminished fifth");
+    expect (play (diminished, chromatic, 2, ndlr::drone::none).notes == Notes { 47, 54 },
+            "Bass CHROMATIC must keep the perfect fifth");
+
+    // Slide +4 sur ré mineur : +3 avec CHORD, +4 avec CHROMATIC.
+    const auto bend = [&] (int source)
+    { return play (dMinor, source, 0, ndlr::drone::slideModifierFor (4)).lastBend; };
+    expect (bend (chord) == 8192 + juce::roundToInt (3.0 / 24.0 * 8191.0),
+            "Bass Slide must end on a note of its source");
+    expect (bend (chromatic) == 8192 + juce::roundToInt (4.0 / 24.0 * 8191.0),
+            "Bass CHROMATIC must slide freely");
+}
 }
 
 int main()
@@ -2411,6 +2531,7 @@ int main()
     testHarmonicEngineLoop();
     testDroneTempoDivision();
     testDroneStepModifiers();
+    testDroneSources();
     testMotifAccentsMatchNdlrMax();
     testPadQuantize();
     testChordNames();

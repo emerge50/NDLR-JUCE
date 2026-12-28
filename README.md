@@ -236,7 +236,7 @@ un emplacement `[USED]` remplace son contenu.
 | `MIDI CH` | Canal de sortie |
 | `POSITION` | Registre, de C1-B2 à C4-B5 |
 | `TYPE` | Notes jouées : fondamentale seule (`Root`), avec l'octave, la quinte, ou les deux |
-| `SOURCE` | `KEY` : reste sur la tonique. `CHORD` : suit la fondamentale de l'accord. |
+| `SOURCE` | Point de départ et notes permises, voir [Notes de la basse](#notes-de-la-basse) |
 | `DIV` | Durée d'un pas |
 
 Dans la grille :
@@ -250,12 +250,30 @@ Dans la grille :
 
 | Modificateur | Effet sur le pas |
 |---|---|
-| Transpose | Décale les notes de -24 à +24 demi-tons |
-| Slide | Glisse de -24 à +24 demi-tons par pitch bend. L'instrument doit être réglé sur ±24 demi-tons. |
+| Transpose | Décale les notes de -24 à +24 demi-tons, puis les ramène aux notes permises par `SOURCE` |
+| Slide | Glisse de -24 à +24 demi-tons par pitch bend, jusqu'à une note permise par `SOURCE`. L'instrument doit être réglé sur ±24 demi-tons. |
 | Chord | Joue l'accord entier, une moitié de ses notes (`Voicing`) ou un renversement |
 | Lowest / Highest | Joue seulement la note la plus basse ou la plus haute de l'accord |
 | Step Divider | Répète la note 2, 3 ou 4 fois, à vélocité égale, montante (`Rise`) ou descendante (`Fall`) |
 | Down / Up | Égrène l'accord vers l'aigu ou vers le grave. `Lo` et `Hi` n'en gardent qu'une moitié, `Inv` le renverse. |
+
+### Notes de la basse
+
+| `SOURCE` | Départ | Notes permises |
+|---|---|---|
+| `KEY` | Tonique | Toutes |
+| `CHORD` | Fondamentale de l'accord | Notes de l'accord |
+| `SCALE` | Fondamentale de l'accord | [Même gamme que les motifs](#notes-des-motifs), plus les notes de l'accord |
+| `CHROMATIC` | Fondamentale de l'accord | Toutes |
+
+Avec `CHORD` et `SCALE`, une note hors de la source est remplacée par la plus
+proche ; à égale distance, dans le sens de la transposition. En do majeur, sur
+l'accord de ré mineur, +4 donne fa# avec `CHROMATIC`, sol avec `SCALE` et fa avec
+`CHORD`. La quinte de `TYPE` suit la même règle. Deux transpositions voisines
+peuvent donc jouer la même note.
+
+Dans les sessions et les emplacements enregistrés avant cette version, `CHORD`
+devient `CHROMATIC` : le son ne change pas.
 
 ## Pad
 

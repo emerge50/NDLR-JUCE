@@ -374,6 +374,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     layoutDebugOverlay.addTarget (droneType, "Drone / Type");
     layoutDebugOverlay.addTarget (droneSourceButtons[0], "Drone / Source / Key");
     layoutDebugOverlay.addTarget (droneSourceButtons[1], "Drone / Source / Chord");
+    layoutDebugOverlay.addTarget (droneSourceButtons[2], "Drone / Source / Scale");
+    layoutDebugOverlay.addTarget (droneSourceButtons[3], "Drone / Source / Chromatic");
     layoutDebugOverlay.addTarget (droneDivision, "Drone / Division");
     layoutDebugOverlay.addTarget (dronePatternSlot, "Drone / Pattern Slot");
     layoutDebugOverlay.addTarget (dronePatternSave, "Drone / Pattern Save");
@@ -560,8 +562,8 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     droneVelocity.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 42, 22);
     dronePatternLength.setSliderStyle (juce::Slider::IncDecButtons);
     dronePatternLength.setTextBoxStyle (juce::Slider::TextBoxLeft, false, 32, 22);
-    const std::array<juce::String, 2> droneSourceNames { "KEY", "CHORD" };
-    for (auto index = 0; index < 2; ++index)
+    const std::array<juce::String, 4> droneSourceNames { "KEY", "CHORD", "SCALE", "CHROMATIC" };
+    for (auto index = 0; index < 4; ++index)
     {
         auto& button = droneSourceButtons[static_cast<size_t> (index)];
         button.setButtonText (droneSourceNames[static_cast<size_t> (index)]);
@@ -571,7 +573,10 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         drone.addAndMakeVisible (button);
     }
     droneSourceButtons[0].setConnectedEdges (juce::Button::ConnectedOnRight);
-    droneSourceButtons[1].setConnectedEdges (juce::Button::ConnectedOnLeft);
+    for (const auto index : { 1, 2 })
+        droneSourceButtons[static_cast<size_t> (index)].setConnectedEdges (
+            juce::Button::ConnectedOnLeft | juce::Button::ConnectedOnRight);
+    droneSourceButtons[3].setConnectedEdges (juce::Button::ConnectedOnLeft);
     colourActionButton (dronePatternSave, ndlr::ui::green);
     for (auto* c : std::array<juce::Component*, 8> {
              &droneOn, &dronePosition, &droneType, &droneDivision,
@@ -1188,7 +1193,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
         setParameter (selectedMotif == 0 ? "perlin.m1" : "perlin.m2", 0.0f);
         timerCallback (mainUiTimerId);
     };
-    for (auto index = 0; index < 2; ++index)
+    for (auto index = 0; index < 4; ++index)
         droneSourceButtons[static_cast<size_t> (index)].onClick = [setParameter, index]
         {
             setParameter ("drone.source", static_cast<float> (index));
@@ -1642,6 +1647,7 @@ NdlrAudioProcessorEditor::NdlrAudioProcessorEditor (NdlrAudioProcessor& processo
     migrateRhythmModeButtonsIfNeeded();
     migrateDronePatternGridIfNeeded();
     migrateLoadButtonsRemovalIfNeeded();
+    migrateDroneSourceButtonsIfNeeded();
     migratePadToCompactLayoutIfNeeded();
     migratePadVoiceLeadingButtonIfNeeded();
     migrateHarmonySeqColoursIfNeeded();
@@ -1908,12 +1914,21 @@ void NdlrAudioProcessorEditor::layoutDroneControls()
     droneType.setBounds (248, 48, 112, 24);
 
     droneSourceLabel.setBounds (8, 80, 72, 24);
-    droneSourceButtons[0].setBounds (80, 80, 72, 24);
-    droneSourceButtons[1].setBounds (152, 80, 72, 24);
-    droneDivisionLabel.setBounds (232, 80, 40, 24);
-    droneDivision.setBounds (272, 80, 80, 24);
+    layoutDroneSourceButtons ({ 80, 80 });
+    droneDivisionLabel.setBounds (368, 80, 40, 24);
+    droneDivision.setBounds (408, 80, 80, 24);
     dronePatternGrid.setBounds (8, 112, juce::jmax (64, width - 16),
                                 juce::jmax (80, drone.getHeight() - 120));
+}
+
+void NdlrAudioProcessorEditor::layoutDroneSourceButtons (juce::Point<int> position)
+{
+    constexpr std::array<int, 4> widths { 56, 64, 64, 96 };
+    for (size_t index = 0; index < widths.size(); ++index)
+    {
+        droneSourceButtons[index].setBounds (position.x, position.y, widths[index], 24);
+        position.x += widths[index];
+    }
 }
 
 void NdlrAudioProcessorEditor::layoutPadControls()
@@ -2662,6 +2677,7 @@ void NdlrAudioProcessorEditor::migrateToCompiledDefaultLayoutIfNeeded()
     state.setProperty ("allNotesOffRedVersion", 1, nullptr);
     state.setProperty ("dronePatternGridLayoutVersion", 2, nullptr);
     state.setProperty ("loadButtonsRemovedVersion", 1, nullptr);
+    state.setProperty ("droneSourceButtonsVersion", 1, nullptr);
     state.setProperty ("padVoiceLeadingButtonVersion", 1, nullptr);
     state.setProperty ("harmonySeqGreenVersion", 1, nullptr);
     state.setProperty ("harmonicEngineLayoutVersion", 3, nullptr);
@@ -3260,6 +3276,28 @@ void NdlrAudioProcessorEditor::migrateLoadButtonsRemovalIfNeeded()
     layoutDebugOverlay.saveLayout (state);
 }
 
+void NdlrAudioProcessorEditor::migrateDroneSourceButtonsIfNeeded()
+{
+    // SCALE et CHROMATIC rejoignent KEY et CHORD : la rangée s'allonge à partir
+    // de KEY, et DIV se décale si elle le recouvre.
+    constexpr auto migrationProperty = "droneSourceButtonsVersion";
+    auto& state = owner.getParameters().state;
+    if (static_cast<int> (state.getProperty (migrationProperty, 0)) >= 1)
+        return;
+
+    const auto key = droneSourceButtons[0].getPosition();
+    layoutDroneSourceButtons ({ juce::jlimit (0, juce::jmax (0, drone.getWidth() - 288), key.x), key.y });
+    const auto row = droneSourceButtons[0].getBounds().getUnion (droneSourceButtons[3].getBounds());
+    const auto division = droneDivisionLabel.getBounds().getUnion (droneDivision.getBounds());
+    const auto shift = row.getRight() + 8 - division.getX();
+    if (division.intersects (row) && division.getRight() + shift <= drone.getWidth())
+        for (auto* component : { static_cast<juce::Component*> (&droneDivisionLabel),
+                                 static_cast<juce::Component*> (&droneDivision) })
+            component->setTopLeftPosition (component->getX() + shift, component->getY());
+    state.setProperty (migrationProperty, 1, nullptr);
+    layoutDebugOverlay.saveLayout (state);
+}
+
 void NdlrAudioProcessorEditor::migratePadToCompactLayoutIfNeeded()
 {
     // Remplace une seule fois l'ancien layout Position/Range/Spread/Poly par
@@ -3709,8 +3747,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     showToggle (droneOn, ndlr::modulation::droneOn, "drone.on");
     showCombo (dronePosition, ndlr::modulation::dronePosition, "drone.position");
     showCombo (droneType, ndlr::modulation::droneType, "drone.type");
-    const auto droneSource = juce::jlimit (0, 1, rawInt ("drone.source"));
-    for (auto index = 0; index < 2; ++index)
+    const auto droneSource = juce::jlimit (0, 3, rawInt ("drone.source"));
+    for (auto index = 0; index < 4; ++index)
         droneSourceButtons[static_cast<size_t> (index)].setToggleState (
             index == droneSource, juce::dontSendNotification);
     showSlider (droneVelocity, ndlr::modulation::droneVelocity, "drone.velocity");
