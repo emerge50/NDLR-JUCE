@@ -272,7 +272,7 @@ l'accord de ré mineur, +4 donne fa# avec `CHROMATIC`, sol avec `SCALE` et fa av
 `CHORD`. La quinte de `TYPE` suit la même règle. Deux transpositions voisines
 peuvent donc jouer la même note.
 
-Dans les sessions et les emplacements enregistrés avant cette version, `CHORD`
+Dans les sessions et les emplacements enregistrés avant la version 0.8.0, `CHORD`
 devient `CHROMATIC` : le son ne change pas.
 
 ## Pad
