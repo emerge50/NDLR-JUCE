@@ -510,6 +510,11 @@ impl Editor {
         self.open_menu(press.area, accent, items, window);
     }
 
+    /// Ouvre la saisie au clavier du paramètre `id`, dans `area`.
+    pub fn open_value_edit(&mut self, area: Rect, id: &str, accent: u32) {
+        let text = self.view.params.int(id).to_string();
+        self.value_edit = Some(ValueEdit { area, accent, id: id.into(), scale: 1.0, text, selected: true });
+    }
     /// Applique la saisie en cours, s'il y en a une.
     pub fn commit_value(&mut self) {
         let Some(edit) = self.value_edit.take() else { return };

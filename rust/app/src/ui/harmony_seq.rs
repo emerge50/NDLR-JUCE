@@ -11,7 +11,7 @@ use super::harmony::{KEY_NAMES, ROMANS};
 use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::view::View;
-use super::widgets::{ButtonStyle, Elements};
+use super::widgets::{ButtonStyle, Elements, drawing};
 use super::{Editor, Press};
 
 const PREFIX: &str = "LFO Tabs / Harmony Seq /";
@@ -206,6 +206,10 @@ impl Editor {
         // PULSES et ROT ne servent qu'à Harmonic Engine 2.
         let shown = if settings.use_harmonic_engine { 4 } else { 2 };
         for (name, text, id) in &RHYTHM_CONTROLS[..shown] {
+            if settings.use_harmonic_engine {
+                self.engine_slider(&place(name), name, id, view.params.int(id).to_string(), out, cx);
+                continue;
+            }
             out.push(self.label(&place(&format!("{text} Label")), *text, 9.0, Align::Left, colour::MUTED));
             out.push(self.knob(&place(name), self.param_knob(id, green), cx));
         }
@@ -290,20 +294,55 @@ impl Editor {
         .into_any_element()
     }
 
+    /// Curseur de Harmonic Engine 2, avec son nom et sa valeur juste au-dessus.
+    /// Un clic sur ce texte ouvre la saisie au clavier, pour les valeurs précises.
+    fn engine_slider(
+        &self,
+        place: &str,
+        name: &str,
+        id: &str,
+        value: String,
+        out: &mut Elements,
+        cx: &mut Context<Self>,
+    ) {
+        out.push(self.slider(place, id, self.view.params.get(id), true, colour::GREEN, cx));
+        let r = self.layout.rect(place);
+        // Un peu plus large que le curseur, pour les noms les plus longs.
+        let above = rect(r.x - 4.0, r.y - 13.0, r.w + 8.0, 14.0);
+        let text = format!("{name}  {value}");
+        // Les choix de LOOP ne sont pas des nombres à saisir.
+        let typed = name != "LOOP";
+        let paint = move |p: &mut Painter| {
+            let tint = if typed && p.hovers(p.area()) { colour::TEXT } else { colour::MUTED };
+            p.text(&text, p.area(), 10.5, true, Align::Centre, tint);
+        };
+        if !typed {
+            out.push(drawing(above, paint).into_any_element());
+            return;
+        }
+        let id = id.to_string();
+        let click = move |this: &mut Editor, press: Press, _: &mut gpui::Window, _: &mut Context<Editor>| {
+            if !press.right {
+                this.open_value_edit(r, &id, colour::GREEN);
+            }
+        };
+        out.push(self.control(format!("{place} Value"), above, cx, paint, click).cursor_text().into_any_element());
+    }
+
     fn harmonic_engine(&self, out: &mut Elements, cx: &mut Context<Self>) {
         let green = colour::GREEN;
         let view = &self.view;
         let on = view.params.on("harmonySeq.hold");
         out.push(self.toggle(&format!("{PREFIX} Hold"), "HOLD", "harmonySeq.hold", on, true, green, cx));
         for (name, id) in ENGINE_CONTROLS {
-            let place = format!("{PREFIX} HE2 {name}");
-            out.push(self.label(&format!("{place} Label"), name, 9.0, Align::Left, colour::MUTED));
-            let mut knob = self.param_knob(id, green);
-            if name == "LOOP" {
+            let value = view.params.int(id);
+            let text = match (name, value) {
                 // 0 : pas de boucle ; ensuite, de 2 à 8 accords.
-                knob.text = if knob.value == 0.0 { "Off".into() } else { (knob.value as i32 + 1).to_string() };
-            }
-            out.push(self.knob(&place, knob, cx));
+                ("LOOP", 0) => "Off".into(),
+                ("LOOP", _) => (value + 1).to_string(),
+                _ => value.to_string(),
+            };
+            self.engine_slider(&format!("{PREFIX} HE2 {name}"), name, id, text, out, cx);
         }
         let can_rate = view.can_rate && view.params.int("harmonicEngine.learnRate") > 0;
         for (name, liked) in [("LIKE", true), ("DISLIKE", false)] {

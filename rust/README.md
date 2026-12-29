@@ -33,6 +33,8 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   Le bouton affiche `NO MIDI OUT` si aucune sortie n'est ouverte.
 - Le mode Layout n'est pas porté. L'interface garde la disposition de
   [`ndlr-state`](../ndlr-state), et celle d'un état chargé est ignorée.
+- Dans Harmonic Engine 2, des curseurs remplacent les boutons `-` et `+`, comme
+  dans Perlin Noise. La valeur suit le nom ; cliquer dessus pour la saisir.
 - Les réglages sont séparés de ceux de la version JUCE, dans `~/Library/Application
   Support/NDLR Rust`. Un état enregistré par la version JUCE s'ouvre
   avec `OPTIONS` > `Load a saved state...`.
