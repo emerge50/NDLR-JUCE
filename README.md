@@ -2,15 +2,18 @@
 
 Portage progressif du projet NDLR Max vers JUCE.
 
-Une version en Rust et GPUI se trouve dans [`rust`](rust/README.md).
+NDLR est maintenant développé en Rust et GPUI, dans [`rust`](rust/README.md). La
+version JUCE reste disponible.
 
 ![Interface de NDLR](docs/images/ndlr-ui.png)
 
 ## Télécharger
 
-Les binaires macOS Universal 2 pour Apple Silicon et Intel (application
-autonome) sont disponibles dans la
-[dernière release GitHub](https://github.com/emerge50/NDLR-JUCE/releases/latest).
+Les applications macOS Universal 2, pour Apple Silicon et Intel, sont dans les
+[releases GitHub](https://github.com/emerge50/NDLR-JUCE/releases) :
+
+- **NDLR Rust** : à partir de la version 0.9.0.
+- **NDLR JUCE** : jusqu'à la version 0.8.0.
 
 ## Sommaire
 

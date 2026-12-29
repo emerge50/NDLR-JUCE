@@ -5,6 +5,9 @@ cd "$(dirname "$0")"
 
 version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
 app="target/NDLR Rust.app"
+export MACOSX_DEPLOYMENT_TARGET=11.0
+# Le binaire ne garde pas les chemins de la machine qui le compile.
+export RUSTFLAGS="--remap-path-prefix=$HOME=~ --remap-path-prefix=$PWD=ndlr"
 
 if [ "${1:-}" = "--universal" ]; then
     rustup target add aarch64-apple-darwin x86_64-apple-darwin
@@ -21,6 +24,7 @@ rm -rf "$app"
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
 cp "$binary" "$app/Contents/MacOS/ndlr"
 cp ../Resources/NDLR.icns "$app/Contents/Resources/AppIcon.icns"
+python3 licences.py > "$app/Contents/Resources/Licences.txt"
 cat > "$app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -34,7 +38,7 @@ cat > "$app/Contents/Info.plist" <<PLIST
     <key>CFBundlePackageType</key><string>APPL</string>
     <key>CFBundleShortVersionString</key><string>$version</string>
     <key>CFBundleVersion</key><string>$version</string>
-    <key>LSMinimumSystemVersion</key><string>10.15.7</string>
+    <key>LSMinimumSystemVersion</key><string>11.0</string>
     <key>NSHighResolutionCapable</key><true/>
     <key>LSAppNapIsDisabled</key><true/>
 </dict>

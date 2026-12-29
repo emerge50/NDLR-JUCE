@@ -4,7 +4,7 @@ members = ["engine", "app"]
 default-members = ["engine", "app"]
 
 [workspace.package]
-version = "0.8.0"
+version = "0.9.0"
 edition = "2024"
 publish = false
 
@@ -14,3 +14,4 @@ opt-level = 1
 
 [profile.release]
 lto = "thin"
+strip = true

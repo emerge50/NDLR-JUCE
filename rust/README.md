@@ -4,6 +4,13 @@ Portage de NDLR de C++/JUCE vers Rust et [GPUI](https://www.gpui.rs), le
 toolkit graphique de l'éditeur Zed. Les commandes sont celles décrites dans le
 [README principal](../README.md).
 
+## Installer
+
+Télécharger `NDLR-Rust-…-macOS-Universal2.zip` dans les
+[releases GitHub](https://github.com/emerge50/NDLR-JUCE/releases) et copier
+`NDLR Rust.app` dans `/Applications`. macOS 11 ou supérieur, Apple Silicon et
+Intel. L'application s'installe à côté de la version JUCE.
+
 ## Compiler et lancer
 
 Il faut [Rust](https://rustup.rs) 1.95 ou supérieur et, sur Mac, les Command
