@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{
     AnyElement, Context, CursorStyle, Div, ElementId, InteractiveElement, IntoElement, KeyDownEvent, MouseButton,
-    MouseDownEvent, ParentElement, Stateful, Styled, Window, canvas, div, px,
+    MouseDownEvent, ParentElement, ScrollEvent, Stateful, Styled, Window, canvas, div, px,
 };
 use ndlr_engine::params;
 
@@ -55,6 +55,9 @@ pub struct ValueEdit {
     /// Le premier caractère tapé remplace la valeur affichée.
     selected: bool,
 }
+
+/// Part de la course d'un curseur parcourue par un cran de molette.
+const WHEEL_STEP: f32 = 0.006;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonStyle {
@@ -351,6 +354,7 @@ impl Editor {
             p.disc(x, y, 10.0, mix(colour::PANEL, accent, fade));
         };
         let id = id.to_string();
+        let scrolled_id = id.clone();
         self.control(place.to_string(), self.layout.rect(place), cx, paint, move |this, press, _, _| {
             if !enabled || press.right {
                 return;
@@ -363,6 +367,19 @@ impl Editor {
             apply(this, press);
             this.follow(press, apply);
         })
+        .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+            let notches = this.notches(event.delta) as f32;
+            if !enabled || notches == 0.0 || this.gesture.is_some() {
+                return;
+            }
+            // Réglage fin : un cran vaut au moins un pas du paramètre.
+            let value = this.view.params.get(&scrolled_id);
+            let position = ((value - def.min) / (def.max - def.min)).powf(skew) + notches * WHEEL_STEP;
+            let target = def.min + (def.max - def.min) * position.clamp(0.0, 1.0).powf(1.0 / skew);
+            let change = (target - value).abs().max(def.step * notches.abs());
+            this.set(&scrolled_id, value + change * notches.signum());
+            this.edited(cx);
+        }))
         .cursor(pointer(enabled))
         .into_any_element()
     }

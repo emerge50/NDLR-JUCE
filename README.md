@@ -2,6 +2,8 @@
 
 Portage progressif du projet NDLR Max vers JUCE.
 
+Une version en Rust et GPUI se trouve dans [`rust`](rust/README.md).
+
 ![Interface de NDLR](docs/images/ndlr-ui.png)
 
 ## Télécharger

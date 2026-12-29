@@ -25,8 +25,8 @@ use std::time::{Duration, Instant};
 
 use gpui::{
     AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, Modifiers,
-    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, Styled, Task, TitlebarOptions, Window,
-    WindowBounds, WindowOptions, div, px, rgb, size,
+    MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta, Styled, Task, TitlebarOptions,
+    Window, WindowBounds, WindowOptions, div, px, rgb, size,
 };
 use ndlr_engine::processor::Processor;
 
@@ -68,6 +68,9 @@ impl Press {
     }
 }
 
+/// Distance de défilement d'un cran, en pixels, sur un trackpad.
+const NOTCH: f32 = 8.0;
+
 type Gesture = Box<dyn FnMut(&mut Editor, Press)>;
 
 pub struct Editor {
@@ -87,6 +90,8 @@ pub struct Editor {
     pad_notes: Vec<i32>,
 
     gesture: Option<(Press, Gesture)>,
+    /// Défilement de la molette pas encore converti en crans.
+    scrolled: f32,
     menu: Option<Menu>,
     value_edit: Option<ValueEdit>,
     teaching: Option<Teaching>,
@@ -169,6 +174,7 @@ impl Editor {
             harmony: HarmonySelection::default(),
             pad_notes: Vec::new(),
             gesture: None,
+            scrolled: 0.0,
             menu: None,
             value_edit: None,
             teaching: None,
@@ -245,6 +251,19 @@ impl Editor {
             self.gesture = Some((press, gesture));
         }
         self.edited(cx);
+    }
+
+    /// Crans de molette, positifs vers le haut. Un trackpad envoie de petits
+    /// déplacements, cumulés jusqu'à un cran.
+    fn notches(&mut self, delta: ScrollDelta) -> i32 {
+        let (x, y) = match delta {
+            ScrollDelta::Lines(lines) => (lines.x, lines.y),
+            ScrollDelta::Pixels(pixels) => (f32::from(pixels.x) / NOTCH, f32::from(pixels.y) / NOTCH),
+        };
+        self.scrolled += if x.abs() > y.abs() { -x } else { y };
+        let notches = self.scrolled.trunc();
+        self.scrolled -= notches;
+        notches as i32
     }
 
     fn on_key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {

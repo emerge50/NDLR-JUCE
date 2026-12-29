@@ -2,7 +2,7 @@
 
 use std::f32::consts::TAU;
 
-use gpui::{AnyElement, Context, IntoElement, Styled};
+use gpui::{AnyElement, Context, InteractiveElement, IntoElement, ScrollEvent, Styled};
 use ndlr_engine::DIVISION_NAMES;
 use ndlr_engine::memories::{RhythmMemory, rhythm_base_step};
 use ndlr_engine::processor::destination as dest;
@@ -186,8 +186,24 @@ impl Editor {
         let paint = move |p: &mut Painter| paint_wheel(p, &rhythm, playhead, selected, accent);
         let r = self.layout.rect("Rhythm / Wheel");
         self.control("Rhythm / Wheel", r, cx, paint, |this, press, _, _| this.press_rhythm(press))
+            .on_scroll(cx.listener(move |this, event: &ScrollEvent, _, cx| {
+                // Au centre, la molette change DIVISION.
+                let (x, y) = r.centre();
+                let (dx, dy) = (f32::from(event.position.x) - x, f32::from(event.position.y) - y);
+                if dx.hypot(dy) < HUB {
+                    let notches = this.notches(event.delta);
+                    this.step_division(notches.signum());
+                    this.edited(cx);
+                }
+            }))
             .cursor_pointer()
             .into_any_element()
+    }
+
+    fn step_division(&mut self, steps: i32) {
+        let id = self.motif_id("division");
+        let division = self.view.params.int(&id) + steps;
+        self.set(&id, division.clamp(0, 20));
     }
 
     fn press_rhythm(&mut self, press: Press) {
@@ -198,9 +214,7 @@ impl Editor {
             if press.modifiers.alt {
                 self.set(&self.motif_id("ratchetVelocityMode"), (rhythm.ratchet_mode + 1) % 3);
             } else {
-                let id = self.motif_id("division");
-                let division = self.view.params.int(&id) + if dx < 0.0 { -1 } else { 1 };
-                self.set(&id, division.clamp(0, 20));
+                self.step_division(if dx < 0.0 { -1 } else { 1 });
             }
             return;
         }

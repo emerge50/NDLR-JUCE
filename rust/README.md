@@ -1,0 +1,47 @@
+# NDLR en Rust
+
+Portage de NDLR de C++/JUCE vers Rust et [GPUI](https://www.gpui.rs), le
+toolkit graphique de l'éditeur Zed. Les commandes sont celles décrites dans le
+[README principal](../README.md).
+
+## Compiler et lancer
+
+Il faut [Rust](https://rustup.rs) 1.95 ou supérieur et, sur Mac, les Command
+Line Tools (`xcode-select --install`).
+
+```sh
+cd rust
+cargo run --release -p ndlr      # lancer
+cargo test                       # tests
+./bundle-macos.sh                # créer target/NDLR Rust.app
+./bundle-macos.sh --universal    # Apple Silicon et Intel
+```
+
+La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
+
+## Différences avec la version JUCE
+
+- `OPTIONS`, dans l'en-tête, remplace le menu `Options` et le mode `LAYOUT` :
+  sortie et entrées MIDI, enregistrement, chargement et remise à zéro de l'état.
+  Le bouton affiche `NO MIDI OUT` si aucune sortie n'est ouverte.
+- Le mode Layout n'est pas porté. L'interface garde la disposition de
+  [`ndlr-state`](../ndlr-state), et celle d'un état chargé est ignorée.
+- Les réglages sont séparés de ceux de la version JUCE, dans `~/Library/Application
+  Support/NDLR Rust`. Un état enregistré par la version JUCE s'ouvre
+  avec `OPTIONS` > `Load a saved state...`.
+- Un `REGISTER` de Pad modulé affiche la valeur réellement jouée. La version JUCE
+  en affiche une autre.
+
+## Organisation
+
+| Dossier | Contenu |
+|---|---|
+| `engine` | Moteur, sans interface ni accès au système : motifs, harmonie, séquenceurs, modulation, lecture et écriture des états |
+| `app/src/midi.rs` | Ports MIDI, et thread qui fait avancer le moteur toutes les millisecondes |
+| `app/src/settings.rs` | Fichiers de réglages |
+| `app/src/ui` | Interface GPUI, un fichier par panneau |
+
+Le moteur est partagé derrière un verrou : le thread MIDI le fait avancer, et
+l'interface en prend une copie (`View`) 30 fois par seconde pour se dessiner.
+
+`NDLR_HOME` choisit un autre dossier de réglages, par exemple pour un essai.
