@@ -10,14 +10,19 @@ pub mod clock;
 pub mod drone;
 pub mod harmonic;
 pub mod harmony;
+pub mod lfo;
+pub mod memories;
 pub mod midi;
 pub mod motif;
 mod output;
 pub mod pad;
+pub mod params;
 pub mod perlin;
+pub mod processor;
 pub mod progression;
 pub mod rhythm;
 pub mod sequencer;
+pub mod state;
 pub mod timing;
 pub mod util;
 
@@ -33,8 +38,8 @@ use progression::Progression;
 pub const PPQN: i32 = 96;
 
 pub const DIVISION_NAMES: [&str; 21] = [
-    "1.", "1", "1T", "1/2.", "1/2", "1/2T", "1/4.", "1/4", "1/4T", "1/8.", "1/8", "1/8T", "1/16.", "1/16", "1/16T",
-    "1/32.", "1/32", "1/32T", "1/64.", "1/64", "1/128",
+    "1nd", "1n", "1nt", "2nd", "2n", "2nt", "4nd", "4n", "4nt", "8nd", "8n", "8nt", "16nd", "16n", "16nt", "32nd",
+    "32n", "32nt", "64nd", "64n", "128n",
 ];
 
 /// Durée d'une division rythmique, en impulsions.

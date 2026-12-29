@@ -6,23 +6,14 @@
 use ndlr_engine::bass::BassSettings;
 use ndlr_engine::chords::{HarmonySettings, PadSettings};
 use ndlr_engine::clock::{MidiClockTransport, OutputState};
-use ndlr_engine::midi::{MidiBuffer, MidiMessage};
+use ndlr_engine::midi::MidiBuffer;
 use ndlr_engine::motif::MotifSettings;
 use ndlr_engine::perlin::{PatternQuery, PerlinNoise};
 use ndlr_engine::{NdlrEngine, Transport, harmonic, sequencer, timing};
 
-const RATE: f64 = 48000.0;
+mod common;
 
-fn trace(name: &str) -> String {
-    let path = std::env::var("NDLR_TRACE")
-        .map(|folder| format!("{folder}/{name}"))
-        .unwrap_or_else(|_| format!("{}/tests/reference/{name}", env!("CARGO_MANIFEST_DIR")));
-    std::fs::read_to_string(&path).unwrap_or_else(|error| panic!("{path} : {error}"))
-}
-
-fn array<const N: usize>(values: &[i32], at: usize) -> [i32; N] {
-    values[at..at + N].try_into().unwrap()
-}
+use common::{RATE, array, event_text, ints, message, trace};
 
 fn motif(v: &[i32]) -> MotifSettings {
     MotifSettings {
@@ -127,19 +118,6 @@ fn pad(v: &[i32]) -> PadSettings {
     }
 }
 
-fn event_text(midi: &MidiBuffer) -> Vec<String> {
-    midi.iter()
-        .map(|event| {
-            let bytes: String = event.message.bytes().iter().map(|byte| format!("{byte:02x}")).collect();
-            format!("e {} {bytes}", event.offset)
-        })
-        .collect()
-}
-
-fn ints(text: &str) -> Vec<i32> {
-    text.split_whitespace().filter_map(|word| word.parse().ok()).collect()
-}
-
 #[test]
 fn engine_matches_the_cpp_version() {
     let text = trace("engine.txt");
@@ -238,9 +216,7 @@ fn midi_clock_matches_the_cpp_version() {
         match &line[..1] {
             "n" => clock = MidiClockTransport::new(RATE),
             "i" => {
-                let bytes: Vec<u8> =
-                    (0..fields[1].len()).step_by(2).map(|i| u8::from_str_radix(&fields[1][i..i + 2], 16).unwrap()).collect();
-                input.add(MidiMessage::new(&bytes).unwrap(), fields[0].parse().unwrap());
+                input.add(message(fields[1]), fields[0].parse().unwrap());
             }
             "t" => {
                 let state = clock.process_input(&input, 512, fields[0] == "1");
