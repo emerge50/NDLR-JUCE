@@ -1,0 +1,9 @@
+[package]
+name = "ndlr-engine"
+description = "Moteur du NDLR : harmonie, motifs, Pad, Bass, séquenceurs, horloge MIDI et état"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+serde_json = "1"

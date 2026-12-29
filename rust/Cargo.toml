@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["engine", "app"]
+default-members = ["engine", "app"]
+
+[workspace.package]
+version = "0.8.0"
+edition = "2024"
+publish = false
+
+# Le moteur tourne aussi dans les tests sur de longues séquences.
+[profile.dev.package.ndlr-engine]
+opt-level = 1
+
+[profile.release]
+lto = "thin"

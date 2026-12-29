@@ -1,0 +1,23 @@
+# Traces de référence
+
+Ces fichiers contiennent des réglages tirés au hasard et les événements MIDI que
+le moteur C++ (`Source/Engine`) produit avec eux. `cargo test` les rejoue dans le
+moteur Rust et exige les mêmes événements, au même échantillon.
+
+- `engine.txt` : motifs, Pad, Bass, séquenceur harmonique et noms d'accords ;
+- `clock.txt` : horloge MIDI reçue et émise ;
+- `noise.txt` : bruit de Perlin et suites aléatoires des LFO.
+
+Après un changement voulu du moteur C++, les régénérer :
+
+```sh
+cmake -B /tmp/reference -DJUCE_DIR=/chemin/JUCE -DCMAKE_BUILD_TYPE=Release .
+cmake --build /tmp/reference
+reference=/tmp/reference/reference_artefacts/Release/reference
+$reference e 1 60 300 > engine.txt
+$reference c 1 10 600 > clock.txt
+$reference p 1 1500 > noise.txt
+```
+
+Pour une comparaison plus longue, écrire les trois fichiers dans un autre dossier
+et lancer `NDLR_TRACE=/ce/dossier cargo test --release -p ndlr-engine`.
