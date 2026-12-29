@@ -29,8 +29,6 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
 - Les réglages sont séparés de ceux de la version JUCE, dans `~/Library/Application
   Support/NDLR Rust`. Un état enregistré par la version JUCE s'ouvre
   avec `OPTIONS` > `Load a saved state...`.
-- Un `REGISTER` de Pad modulé affiche la valeur réellement jouée. La version JUCE
-  en affiche une autre.
 
 ## Organisation
 
