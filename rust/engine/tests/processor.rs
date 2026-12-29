@@ -1,0 +1,221 @@
+//! Rejoue des traces enregistrées avec le processeur C++ d'origine : paramètres,
+//! entrée MIDI, modulation et anciens projets. Voir `tests/reference/README.md`.
+
+mod common;
+
+use common::{array, event_text, ints, message, trace};
+use ndlr_engine::midi::MidiBuffer;
+use ndlr_engine::params::Params;
+use ndlr_engine::processor::Processor;
+use ndlr_engine::state::{self, Tree};
+
+#[test]
+fn processor_matches_the_cpp_version() {
+    let text = trace("processor.txt");
+    let mut lines = text.lines().enumerate().peekable();
+    let mut processor = Processor::new(common::RATE);
+    let mut input = MidiBuffer::default();
+    let mut output = MidiBuffer::default();
+    let mut scenario = "";
+    let (mut blocks, mut events) = (0, 0);
+    while let Some((number, line)) = lines.next() {
+        let (kind, rest) = line.split_at(1);
+        let rest = rest.trim_start();
+        let fields: Vec<&str> = rest.split_whitespace().collect();
+        let context = || format!("scénario {scenario}, ligne {} : {line}", number + 1);
+        match kind {
+            "n" => {
+                scenario = rest;
+                processor = Processor::new(common::RATE);
+            }
+            "s" => {
+                let value: f32 = fields[1].parse().unwrap();
+                processor.set(fields[0], value);
+                assert_eq!(processor.params.get(fields[0]), value, "{}", context());
+            }
+            "w" => processor.save_rhythm(ints(rest)[0] as usize, ints(rest)[1]),
+            "a" => processor.request_panic(),
+            "h" => processor.set_harmony_steps(array(&ints(rest), 0)),
+            "g" => processor.set_degree(ints(rest)[0], ints(rest)[1]),
+            "r" => assert_eq!(processor.rate_harmonic_transition(fields[0] == "1"), fields[1] == "1", "{}", context()),
+            "i" => input.add(message(fields[1]), fields[0].parse().unwrap()),
+            "b" => {
+                processor.process_block(&input, &mut output, ints(rest)[0]);
+                input.clear();
+                let mut expected = Vec::new();
+                while let Some((_, line)) = lines.next_if(|(_, line)| line.starts_with('e')) {
+                    expected.push(line.to_string());
+                }
+                assert_eq!(event_text(&output), expected, "{}", context());
+                blocks += 1;
+                events += expected.len();
+            }
+            "d" => {
+                let shown: Vec<String> = (1..ndlr_engine::processor::destination::MIDI_CC)
+                    .filter_map(|destination| Some(format!("{destination}:{}", processor.modulated(destination)?)))
+                    .collect();
+                assert_eq!(shown.join(" "), rest, "{}", context());
+            }
+            "l" => {
+                let lfo: usize = fields[0].parse().unwrap();
+                let preview = processor.lfo_preview();
+                let level = preview.level(lfo, fields[1].parse().unwrap(), fields[2] == "1");
+                for (value, expected) in [(level, fields[3]), (preview.states[lfo].level, fields[4])] {
+                    let expected: f32 = expected.parse().unwrap();
+                    assert!((value - expected).abs() < 1.0e-4, "{value} au lieu de {expected}, {}", context());
+                }
+            }
+            _ => panic!("{}", context()),
+        }
+    }
+    println!("{blocks} blocs, {events} événements");
+    assert!(blocks > 1000 && events > 1000);
+}
+
+#[test]
+fn old_projects_open_like_in_the_cpp_version() {
+    let text = trace("projects.txt");
+    let mut project = "";
+    let mut expected = Params::default();
+    let mut processor = Processor::new(common::RATE);
+    let mut memories = Vec::new();
+    let mut count = 0;
+    for line in text.lines() {
+        let (kind, rest) = line.split_at(1);
+        let rest = rest.trim_start();
+        match kind {
+            "n" => project = rest,
+            "x" => {
+                expected = Params::default();
+                memories.clear();
+                processor = Processor::new(common::RATE);
+                processor.load_state(Tree::from_xml(rest).unwrap());
+            }
+            "v" => {
+                let (id, value) = rest.split_once(' ').unwrap();
+                expected.set(id, value.parse().unwrap());
+            }
+            "m" => {
+                let v = ints(rest);
+                let memory = processor.rhythm_memory(v[0]).unwrap_or_else(|| panic!("projet {project} : {line}"));
+                assert_eq!((memory.length, memory.state[2]), (v[1], v[2]), "projet {project} : {line}");
+                memories.push(v[0]);
+            }
+            "u" => {
+                let (name, values) = rest.split_once(' ').unwrap();
+                let saved = processor.save_state();
+                let memory = saved.child("DronePatternMemories").unwrap().child(name).unwrap();
+                let mut found = vec![memory.int("source", 1)];
+                for step in 1..=16 {
+                    found
+                        .extend(["state", "extension", "modifier"].map(|name| memory.int(&format!("{name}{step}"), 0)));
+                }
+                assert_eq!(found, ints(values), "projet {project} : {name}");
+            }
+            _ => {
+                for ((id, value), (_, expected)) in processor.params.iter().zip(expected.iter()) {
+                    // Le générateur omet les valeurs égales à la valeur initiale à 10⁻⁶ près.
+                    assert!((value - expected).abs() < 1.0e-5, "projet {project} : {id} = {value} et non {expected}");
+                }
+                let used: Vec<i32> = (1..=40).filter(|&slot| processor.rhythm_memory(slot).is_some()).collect();
+                assert_eq!(used, memories, "projet {project}");
+                count += 1;
+            }
+        }
+    }
+    println!("{count} projets");
+    assert!(count > 0);
+}
+
+/// Un projet enregistré se relit à l'identique, dans les deux formats.
+#[test]
+fn projects_survive_a_round_trip() {
+    let data = std::fs::read(format!("{}/../../ndlr-state", env!("CARGO_MANIFEST_DIR"))).unwrap();
+    let mut processor = Processor::new(common::RATE);
+    processor.load_state(state::parse(&data).expect("ndlr-state est lisible"));
+    assert_eq!(processor.params.get("transport.tempo"), 60.0);
+
+    processor.set("transport.tempo", 98.6);
+    processor.set_harmony_steps(std::array::from_fn(|step| if step == 3 { 2048 } else { -1 }));
+    processor.save_rhythm(1, 12);
+    processor.save_bass_pattern(4);
+    assert!(processor.teach_harmonic_progression("I IV V I", 0));
+    let saved = processor.save_state();
+    assert!(saved.child("UILayout").is_some());
+
+    for data in [state::to_binary(&saved), saved.to_xml().into_bytes()] {
+        let mut copy = Processor::new(common::RATE);
+        copy.load_state(state::parse(&data).unwrap());
+        assert_eq!(copy.save_state(), saved);
+        assert_eq!(copy.harmony_steps(), processor.harmony_steps());
+        assert_eq!(copy.engine.progression.memory.count(), processor.engine.progression.memory.count());
+        assert!(copy.rhythm_memory(12).is_some() && copy.is_bass_slot_used(4));
+    }
+}
+
+#[test]
+fn invalid_projects_are_refused() {
+    for data in [&b""[..], b"VC2!", b"VC2!\xff\xff\xff\xffx", b"<Autre/>", b"<NDLRState>", &[0xff; 40]] {
+        assert!(state::parse(data).is_none());
+    }
+}
+
+#[test]
+fn editing_a_pattern_keeps_the_original_until_it_is_saved() {
+    use ndlr_engine::memories::{is_editing_pattern, read_pattern};
+    let mut processor = Processor::new(common::RATE);
+    let factory = read_pattern(&processor.params, 0, 0, false);
+    processor.edit_pattern_step(0, 2, 17);
+    assert!(is_editing_pattern(&processor.params, 0, 0));
+    assert_eq!(read_pattern(&processor.params, 0, 0, true).steps[2], 17);
+    assert_eq!(read_pattern(&processor.params, 0, 0, false), factory);
+
+    processor.save_pattern(0, 25);
+    assert_eq!(processor.params.int("motif1.pattern"), 25);
+    assert!(!is_editing_pattern(&processor.params, 0, 25));
+    assert_eq!(read_pattern(&processor.params, 1, 25, false).steps[2], 17);
+
+    processor.edit_pattern_gate(0, 5, 20);
+    assert_eq!(read_pattern(&processor.params, 0, 25, false).gates[5], 102);
+    assert_eq!(read_pattern(&processor.params, 0, 25, true).gates[5], 20);
+}
+
+#[test]
+fn slots_load_what_was_saved() {
+    let mut processor = Processor::new(common::RATE);
+    processor.set("motif1.rhythmState3", 0);
+    assert!(processor.is_rhythm_edited(0));
+    processor.save_rhythm(0, 7);
+    assert!(!processor.is_rhythm_edited(0));
+    processor.load_rhythm(0, 8);
+    assert_eq!(processor.params.int("motif1.rhythmState3"), 1);
+    processor.load_rhythm(1, 7);
+    assert_eq!(processor.params.int("motif2.rhythmState3"), 0);
+
+    processor.set("drone.patternState5", 1);
+    assert!(processor.is_bass_pattern_edited());
+    processor.save_bass_pattern(2);
+    processor.load_bass_pattern(1);
+    assert_eq!(processor.params.int("drone.patternState5"), 0);
+    processor.load_bass_pattern(2);
+    assert_eq!(processor.params.int("drone.patternState5"), 1);
+    assert!(!processor.is_bass_pattern_edited());
+}
+
+/// Le rythme euclidien affiché reste le même en passant au rythme libre.
+#[test]
+fn leaving_the_euclidean_mode_keeps_the_visible_steps() {
+    use ndlr_engine::memories::rhythm_base_step;
+    let mut processor = Processor::new(common::RATE);
+    processor.set("motif1.rhythmMode", 1);
+    processor.set("motif1.rhythmLength", 11);
+    processor.set("motif1.euclideanPulses", 4);
+    processor.set("motif1.rotation", 3);
+    let rotation = rhythm_base_step(&processor.params, 0, 0);
+    let shown = ndlr_engine::rhythm::euclidean(11, 4, rotation);
+    processor.set_rhythm_mode(0, 0);
+    for step in 0..11 {
+        let base = rhythm_base_step(&processor.params, 0, step);
+        assert_eq!(processor.params.int(&format!("motif1.rhythmState{}", base + 1)), shown[step as usize]);
+    }
+}

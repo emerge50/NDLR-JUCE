@@ -3734,7 +3734,8 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     showSourceButtons (motif1PatternTypeButtons, "motif1.patternType");
     showSourceButtons (motif2PatternTypeButtons, "motif2.patternType");
     showToggle (padOn, ndlr::modulation::padOn, "pad.on");
-    showCombo (padRegister, ndlr::modulation::padRegister, "pad.register");
+    // REGISTER est modulé en octaves, de -2 à +2 ; le menu compte à partir de 0.
+    showCombo (padRegister, ndlr::modulation::padRegister, "pad.register", 2, -2);
     showCombo (padInversionMode, ndlr::modulation::padInversion, "pad.inversionMode");
     showCombo (padVoicing, ndlr::modulation::padVoicing, "pad.voicing");
     showCombo (padStrumDivision, ndlr::modulation::padStrum, "pad.strumDivision");
@@ -4222,7 +4223,7 @@ void NdlrAudioProcessorEditor::timerCallback (int timerID)
     previewPad.inversion = modValue (ndlr::modulation::padInversion,
                                      rawInt ("pad.inversionMode"));
     previewPad.registerOctaves = modValue (ndlr::modulation::padRegister,
-                                           rawInt ("pad.register")) - 2;
+                                           rawInt ("pad.register") - 2);
     previewPad.voiceLeading = padVoiceLeading.getToggleState();
     // Avec Voice Leading, l'aperçu suit la même règle que le moteur : il part
     // des notes affichées précédemment pour choisir l'inversion la plus proche.
