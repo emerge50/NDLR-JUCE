@@ -1316,7 +1316,7 @@ void testMotifAccentsMatchNdlrMax()
             "Motif 1 and 2 humanize sequences must be independent like NDLR-Max");
 }
 
-void testPadQuantize()
+void testPadChangesChordImmediately()
 {
     NdlrEngine engine;
     engine.prepare (48000.0);
@@ -1324,28 +1324,28 @@ void testPadQuantize()
     motif1.enabled = motif2.enabled = false;
     NdlrEngine::PadSettings pad;
     pad.enabled = true;
-    pad.quantize = 1; // Quarter note.
+    NdlrEngine::HarmonySettings harmony;
 
-    juce::MidiBuffer beforeBoundary;
-    engine.process (beforeBoundary, 512, hostPosition (0.25), true,
-                    {}, {}, motif1, motif2, {}, pad);
-    expect (beforeBoundary.isEmpty(),
-            "quarter-note quantize must defer a pad triggered between grid lines");
+    const auto noteOnsAtBlockStart = [&] (double ppq)
+    {
+        juce::MidiBuffer midi;
+        engine.process (midi, 512, hostPosition (ppq), true,
+                        {}, harmony, motif1, motif2, {}, pad);
+        auto count = 0;
+        for (const auto metadata : midi)
+            if (metadata.getMessage().isNoteOn())
+            {
+                expect (metadata.samplePosition == 0, "pad must start with the block");
+                ++count;
+            }
+        return count;
+    };
 
-    juce::MidiBuffer crossingBoundary;
-    engine.process (crossingBoundary, 512, hostPosition (0.99), true,
-                    {}, {}, motif1, motif2, {}, pad);
-    auto noteOnCount = 0;
-    auto firstNoteOnSample = 512;
-    for (const auto metadata : crossingBoundary)
-        if (metadata.getMessage().isNoteOn())
-        {
-            ++noteOnCount;
-            firstNoteOnSample = juce::jmin (firstNoteOnSample, metadata.samplePosition);
-        }
-    expect (noteOnCount > 0, "quantized pad must fire when the grid boundary enters the block");
-    expect (firstNoteOnSample >= 200 && firstNoteOnSample <= 280,
-            "quantized pad onset must be sample-accurate inside the block");
+    expect (noteOnsAtBlockStart (0.25) > 0, "pad must start between grid lines");
+    expect (noteOnsAtBlockStart (0.30) == 0, "an unchanged pad must hold its chord");
+    harmony.degree = 3;
+    expect (noteOnsAtBlockStart (0.35) > 0,
+            "a chord change between grid lines must sound immediately");
 }
 
 void testChordNames()
@@ -2533,7 +2533,7 @@ int main()
     testDroneStepModifiers();
     testDroneSources();
     testMotifAccentsMatchNdlrMax();
-    testPadQuantize();
+    testPadChangesChordImmediately();
     testChordNames();
     testPadVoicingInversionAndRegister();
     testSevenStepScaleMotifDoesNotWrapEarly();

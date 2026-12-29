@@ -327,7 +327,6 @@ struct PadVoicingControlState
     int velocity = 100;
     int midiChannel = 1;
     juce::String strumDivision { "16n" };
-    juce::String quantize { "Off" };
 };
 
 class PadSpreadButton final : public juce::Button

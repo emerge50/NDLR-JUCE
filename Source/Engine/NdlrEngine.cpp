@@ -36,10 +36,7 @@ void NdlrEngine::reset()
     padNoteCount = 0;
     padNoteSounded.fill (false);
     padNextStrumNote = 0;
-    padPendingTrigger = false;
-    padPendingTriggerPpq = 0.0;
     padLastVelocity = padLastChannel = padLastStrumDivision = -1;
-    padLastQuantize = -1;
     padLastVoicing = padLastInversion = -1;
     padLastRegister = -3;
     lastHarmonyTriggerCounter = 0;
@@ -79,8 +76,6 @@ void NdlrEngine::panic (juce::MidiBuffer& midi)
     padNoteCount = 0;
     padNoteSounded.fill (false);
     padNextStrumNote = 0;
-    padPendingTrigger = false;
-    padPendingTriggerPpq = 0.0;
     lastHarmonyTriggerCounter = 0;
     for (auto& channel : noteOwners) channel.fill (0);
 }
@@ -179,33 +174,25 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
                              padNotes[static_cast<size_t> (i)], 0);
         padNoteCount = 0;
         padNextStrumNote = 0;
-        padPendingTrigger = false;
         padNoteSounded.fill (false);
     };
 
     const auto padSamplesPerQuarter = sampleRate * 60.0 / tempo.load();
     const auto padEndPpq = currentPpq + static_cast<double> (numSamples) / padSamplesPerQuarter;
-    const auto startPad = [&] (double triggerPpq)
+    const auto startPad = [&]
     {
-        const auto offset = juce::jlimit (0, juce::jmax (0, numSamples - 1),
-            juce::roundToInt ((triggerPpq - currentPpq) * padSamplesPerQuarter));
         const auto initialCount = padSettings.strum
             ? juce::jmin (padNoteCount, padSettings.group ? 3 : 1) : padNoteCount;
         for (auto i = 0; i < initialCount; ++i)
         {
             const auto index = static_cast<size_t> (i);
             emitNoteOn (midi, padChannels[index], padNotes[index],
-                        juce::jlimit (1, 127, padSettings.velocity), offset);
+                        juce::jlimit (1, 127, padSettings.velocity), 0);
             padNoteSounded[index] = true;
         }
         padNextStrumNote = initialCount;
-        padNextStrumPpq = triggerPpq + padStrumIntervalPpq;
-        padPendingTrigger = false;
+        padNextStrumPpq = currentPpq + padStrumIntervalPpq;
     };
-
-    if (isPlaying && padSettings.enabled && padPendingTrigger
-        && padPendingTriggerPpq < padEndPpq - 1.0e-12)
-        startPad (padPendingTriggerPpq);
 
     while (isPlaying && padSettings.enabled
            && padNextStrumNote > 0 && padNextStrumNote < padNoteCount
@@ -241,8 +228,7 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
             || padSettings.voicing != padLastVoicing
             || padSettings.inversion != padLastInversion
             || padSettings.registerOctaves != padLastRegister
-            || padSettings.strumDivision != padLastStrumDivision
-            || padSettings.quantize != padLastQuantize;
+            || padSettings.strumDivision != padLastStrumDivision;
 
         if (changed || articulationChanged || harmonyRetrigger)
         {
@@ -259,17 +245,7 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
             };
             padStrumIntervalPpq = static_cast<double> (
                 ticks[static_cast<size_t> (juce::jlimit (0, 20, padSettings.strumDivision))]) / ppqn;
-            const auto quantize = juce::jlimit (0, 2, padSettings.quantize);
-            const auto grid = quantize == 1 ? 1.0 : 0.5;
-            const auto triggerPpq = quantize == 0 ? currentPpq
-                : std::ceil (currentPpq / grid - 1.0e-9) * grid;
-            if (triggerPpq < padEndPpq - 1.0e-12)
-                startPad (triggerPpq);
-            else
-            {
-                padPendingTrigger = true;
-                padPendingTriggerPpq = triggerPpq;
-            }
+            startPad();
         }
 
         padLastVelocity = padSettings.velocity;
@@ -280,7 +256,6 @@ void NdlrEngine::process (juce::MidiBuffer& midi, int numSamples,
         padLastInversion = padSettings.inversion;
         padLastRegister = padSettings.registerOctaves;
         padLastStrumDivision = padSettings.strumDivision;
-        padLastQuantize = padSettings.quantize;
     }
 
     auto stopDrone = [&] (int sampleOffset)
