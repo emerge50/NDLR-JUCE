@@ -1,0 +1,102 @@
+//! Place de chaque contrôle, lue dans `ndlr-state` comme dans la version JUCE.
+
+use std::collections::HashMap;
+
+use ndlr_engine::state;
+
+use super::painter::{Rect, rect};
+
+pub const WIDTH: f32 = 1200.0;
+pub const HEIGHT: f32 = 850.0;
+pub const TAB_BAR: f32 = 38.0;
+
+/// Les pages d'onglets commencent sous la barre, dans une bordure de 3 points.
+const PAGE_ORIGIN: (f32, f32) = (3.0, TAB_BAR + 2.0);
+
+pub struct Layout {
+    rects: HashMap<String, Rect>,
+}
+
+/// Élément dont `id` utilise le repère.
+enum Parent {
+    Window,
+    Panel(&'static str),
+    Page(&'static str),
+    PanelInPage(&'static str, &'static str),
+}
+
+fn parent(id: &str) -> Parent {
+    const GENERATORS: &str = "Generator Tabs";
+    for panel in ["Motif 1", "Motif 2", "Pattern Editor", "Drone", "Pad"] {
+        if id == panel {
+            return Parent::Page(GENERATORS);
+        }
+    }
+    let Some((group, _)) = id.split_once(" / ") else { return Parent::Window };
+    match group {
+        "Harmony" => Parent::Panel("Harmony"),
+        "Rhythm" => Parent::Panel("Rhythm Editor"),
+        "Matrix 2" | "Matrix 3" => Parent::Panel("Mod Matrix 3"),
+        "Motif 1" => Parent::PanelInPage("Motif 1", GENERATORS),
+        "Motif 2" => Parent::PanelInPage("Motif 2", GENERATORS),
+        "Pattern" => Parent::PanelInPage("Pattern Editor", GENERATORS),
+        "Drone" => Parent::PanelInPage("Drone", GENERATORS),
+        "Pad" => Parent::PanelInPage("Pad", GENERATORS),
+        "LFO Tabs" if !id.starts_with("LFO Tabs / Tab ") => Parent::Page("LFO Tabs"),
+        "LFO Tabs" => Parent::Panel("LFO Tabs"),
+        "Generator Tabs" => Parent::Panel(GENERATORS),
+        _ => Parent::Window,
+    }
+}
+
+impl Layout {
+    pub fn compiled() -> Self {
+        let tree = state::parse(include_bytes!("../../../../ndlr-state")).expect("ndlr-state illisible");
+        let items = tree.child("UILayout").expect("ndlr-state sans UILayout");
+        let rects = items
+            .children
+            .iter()
+            .filter_map(|item| {
+                let number = |name: &str| item.number(name);
+                Some((item.get("id")?.to_string(), rect(number("x")?, number("y")?, number("w")?, number("h")?)))
+            })
+            .collect();
+        Self { rects }
+    }
+
+    fn local(&self, id: &str) -> Rect {
+        *self.rects.get(id).unwrap_or_else(|| panic!("« {id} » manque dans ndlr-state"))
+    }
+
+    /// Place de `id` dans la fenêtre.
+    pub fn rect(&self, id: &str) -> Rect {
+        let page = |tabs: &str| {
+            let tabs = self.local(tabs);
+            (tabs.x + PAGE_ORIGIN.0, tabs.y + PAGE_ORIGIN.1)
+        };
+        let (x, y) = match parent(id) {
+            Parent::Window => (0.0, 0.0),
+            Parent::Panel(panel) => (self.local(panel).x, self.local(panel).y),
+            Parent::Page(tabs) => page(tabs),
+            Parent::PanelInPage(panel, tabs) => {
+                let (panel, page) = (self.local(panel), page(tabs));
+                (panel.x + page.0, panel.y + page.1)
+            }
+        };
+        self.local(id).offset(x, y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_control_is_inside_the_window() {
+        let layout = Layout::compiled();
+        for id in layout.rects.keys() {
+            let r = layout.rect(id);
+            assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= WIDTH && r.bottom() <= HEIGHT, "{id} : {r:?}");
+        }
+    }
+}
