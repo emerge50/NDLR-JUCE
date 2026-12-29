@@ -124,9 +124,9 @@ private:
     int padPreviewNoteCount = 0;
     juce::Slider padVelocity;
     juce::ComboBox padVoicing, padInversionMode, padRegister;
-    juce::ComboBox padStrumDivision, padChannel, padQuantize;
+    juce::ComboBox padStrumDivision, padChannel;
     juce::Label padVoicingLabel, padInversionLabel, padRegisterLabel, padVelocityLabel;
-    juce::Label padChannelLabel, padDivisionLabel, padQuantizeLabel;
+    juce::Label padChannelLabel, padDivisionLabel;
     ndlr::ui::PadVoicingMiniView padVoicingMiniView;
     std::array<juce::ComboBox,3> modLfoShape, modLfoDivision;
     std::array<juce::ComboBox,3> modLfoMode, modLfoAmplitudeSource;
@@ -286,7 +286,7 @@ private:
     std::unique_ptr<SliderAttachment> padVelocityAttachment;
     std::unique_ptr<ComboAttachment> padVoicingAttachment, padRegisterAttachment;
     std::unique_ptr<ComboAttachment> padDivisionAttachment, padChannelAttachment;
-    std::unique_ptr<ComboAttachment> padQuantizeAttachment, padInversionModeAttachment;
+    std::unique_ptr<ComboAttachment> padInversionModeAttachment;
     std::array<std::unique_ptr<ComboAttachment>,3> modLfoShapeAttachment, modLfoDivisionAttachment;
     std::array<std::unique_ptr<ComboAttachment>,3> modLfoAmplitudeSourceAttachment;
     std::array<std::unique_ptr<ComboAttachment>,3> modLfoAmplitudeCcNumberAttachment, modLfoAmplitudeCcChannelAttachment;

@@ -654,7 +654,6 @@ juce::AudioProcessorValueTreeState::ParameterLayout NdlrAudioProcessor::createPa
     layout.add (std::make_unique<juce::AudioParameterChoice> (
         juce::ParameterID { "pad.inversionMode", 1 }, "Pad Chord Inversion Mode",
         padInversionNames, 0));
-    layout.add (std::make_unique<juce::AudioParameterChoice> (juce::ParameterID { "pad.quantize", 1 }, "Pad Quantize", juce::StringArray { "Off", "1/4", "1/8" }, 0));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "perlin.on", 1 }, "Perlin On", false));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "perlin.m1", 1 }, "Perlin Motif 1", true));
     layout.add (std::make_unique<juce::AudioParameterBool> (juce::ParameterID { "perlin.m2", 1 }, "Perlin Motif 2", true));
@@ -904,7 +903,6 @@ void NdlrAudioProcessor::cacheParameterPointers()
     padStrum = get ("pad.strum"); padStrumDivision = get ("pad.strumDivision");
     padGroup = get ("pad.group"); padInversionMode = get ("pad.inversionMode");
     padVoiceLeading = get ("pad.voiceLeading");
-    padQuantize = get ("pad.quantize");
     perlinOn = get ("perlin.on"); perlinM1 = get ("perlin.m1"); perlinM2 = get ("perlin.m2");
     perlinSeed = get ("perlin.seed"); perlinX = get ("perlin.x"); perlinY = get ("perlin.y");
     perlinZoom = get ("perlin.zoom"); perlinSpacing = get ("perlin.spacing");
@@ -1667,7 +1665,6 @@ void NdlrAudioProcessor::processBlock (juce::AudioBuffer<float>& audio,
         juce::roundToInt (padVelocity->load()), juce::roundToInt (padChannel->load()),
         padStrum->load() >= 0.5f, juce::roundToInt (padStrumDivision->load()),
         padGroup->load() >= 0.5f,
-        juce::roundToInt (padQuantize->load()),
         padVoiceLeading->load() >= 0.5f };
 
     NdlrEngine::HarmonySettings harmonySettings {

@@ -293,7 +293,6 @@ jouées.
 | `STRUM` | Joue les notes l'une après l'autre, du grave à l'aigu |
 | `GROUP` | Avec `STRUM`, joue d'abord trois notes ensemble, puis les autres une à une |
 | `DIV` | Temps entre deux notes de `STRUM` |
-| `QUANTIZE` | Attend la noire (`1/4`) ou la croche (`1/8`) suivante pour changer d'accord |
 | `VELOCITY` | Vélocité, de 1 à 127 : curseur en haut à droite, valeur après le nom |
 
 | `VOICING` | Disposition |

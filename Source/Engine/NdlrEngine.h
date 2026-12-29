@@ -137,7 +137,6 @@ public:
         bool strum = false;
         int strumDivision = 16;
         bool group = false;
-        int quantize = 0;
         // Option de jeu : à chaque changement d'accord, choisit l'inversion
         // et l'octave qui font le moins bouger les voix.
         bool voiceLeading = false;
@@ -446,10 +445,8 @@ private:
     int padNoteCount = 0;
     int padNextStrumNote = 0;
     double padNextStrumPpq = 0.0, padStrumIntervalPpq = 0.0;
-    bool padPendingTrigger = false;
-    double padPendingTriggerPpq = 0.0;
     int padLastVelocity = -1, padLastChannel = -1;
-    int padLastStrumDivision = -1, padLastQuantize = -1;
+    int padLastStrumDivision = -1;
     int padLastVoicing = -1, padLastInversion = -1, padLastRegister = -3;
     int lastHarmonyTriggerCounter = 0;
     bool padLastStrum = false, padLastGroup = false;
