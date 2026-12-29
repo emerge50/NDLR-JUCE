@@ -27,9 +27,9 @@ pub fn register(window: WindowHandle<Editor>, cx: &mut App) {
         let _ = window.update(cx, |this, window, cx| this.save_project_as(window, cx));
     });
     cx.bind_keys([
-        KeyBinding::new("secondary-q", Quit, None),
-        KeyBinding::new("secondary-o", OpenProject, None),
-        KeyBinding::new("secondary-s", SaveProject, None),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-q" } else { "ctrl-q" }, Quit, None),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-o" } else { "ctrl-o" }, OpenProject, None),
+        KeyBinding::new(if cfg!(target_os = "macos") { "cmd-s" } else { "ctrl-s" }, SaveProject, None),
     ]);
     cx.set_menus([
         Menu::new("NDLR").items([AppMenuItem::action("Quit NDLR", Quit)]),
