@@ -469,7 +469,10 @@ impl Processor {
     }
 
     fn learning_rates(&self) -> (f64, f64) {
-        (self.params.get("harmonicEngine.learnRate") as f64 / 100.0, self.params.get("harmonicEngine.forget") as f64 / 100.0)
+        (
+            self.params.get("harmonicEngine.learnRate") as f64 / 100.0,
+            self.params.get("harmonicEngine.forget") as f64 / 100.0,
+        )
     }
     fn store_harmonic_memory(&mut self) {
         let memory = &self.engine.progression.memory;
@@ -625,15 +628,7 @@ impl Processor {
             }
         }
 
-        self.engine.process(
-            output,
-            num_samples,
-            transport,
-            &s.harmony,
-            [&s.motifs[0], &s.motifs[1]],
-            &s.bass,
-            &s.pad,
-        );
+        self.engine.process(output, num_samples, transport, &s.harmony, [&s.motifs[0], &s.motifs[1]], &s.bass, &s.pad);
         self.clock.append_output(
             output,
             num_samples,
@@ -684,7 +679,8 @@ impl Processor {
         };
         let playing = external_playing || (s.playing && !s.external_clock);
         let internal_playing = s.playing && !s.external_clock;
-        let started = (external_playing && !self.was_external_playing) || (internal_playing && !self.was_internal_playing);
+        let started =
+            (external_playing && !self.was_external_playing) || (internal_playing && !self.was_internal_playing);
         self.was_external_playing = external_playing;
         self.was_internal_playing = internal_playing;
         self.lfo_running = playing;

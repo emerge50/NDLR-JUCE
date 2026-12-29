@@ -51,7 +51,8 @@ pub struct Block {
 impl Block {
     /// Position dans le bloc, en échantillons.
     pub fn offset(&self, ppq: f64) -> i32 {
-        crate::util::round_f64((ppq - self.start_ppq) * self.samples_per_quarter).clamp(0, (self.num_samples - 1).max(0))
+        crate::util::round_f64((ppq - self.start_ppq) * self.samples_per_quarter)
+            .clamp(0, (self.num_samples - 1).max(0))
     }
     /// Vrai si l'instant tombe avant la fin du bloc.
     pub fn contains(&self, ppq: f64) -> bool {

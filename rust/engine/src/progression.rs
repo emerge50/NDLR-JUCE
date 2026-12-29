@@ -121,7 +121,8 @@ impl Progression {
     ) {
         let settings = self.settings.clone();
         let playing = block.playing;
-        let loop_length = if settings.harmonic_loop < 2 { 0 } else { (settings.harmonic_loop as usize).min(PREVIEW_LENGTH) };
+        let loop_length =
+            if settings.harmonic_loop < 2 { 0 } else { (settings.harmonic_loop as usize).min(PREVIEW_LENGTH) };
         if loop_length == 0 {
             self.loop_chords = None;
         }
@@ -142,9 +143,8 @@ impl Progression {
         // Départ : activation, début de lecture ou nouvelle graine. Un accord joué à
         // la main (MIDI, roue) fait repartir Harmonic Engine 2 de cet accord ; en mode
         // Chords Sequencer, il sonne jusqu'au prochain pas joué.
-        let rewound = !self.active
-            || (playing && !self.was_playing)
-            || settings.use_harmonic_engine != self.used_harmonic_engine;
+        let rewound =
+            !self.active || (playing && !self.was_playing) || settings.use_harmonic_engine != self.used_harmonic_engine;
         let started = rewound || settings.seed != self.last_seed;
         let mode = is_minor(harmony) as usize;
         let manual = manual_trigger || self.manual_changes != self.last_manual_changes;
@@ -201,11 +201,8 @@ impl Progression {
         if !settings.use_harmonic_engine {
             // Un degré choisi à la main pour un pas fait entendre ce pas.
             if !playing || manual || rewound {
-                self.sounding_step = if playing && !manual_trigger {
-                    settings.manual_step.clamp(-1, MAX_STEPS as i32 - 1)
-                } else {
-                    -1
-                };
+                self.sounding_step =
+                    if playing && !manual_trigger { settings.manual_step.clamp(-1, MAX_STEPS as i32 - 1) } else { -1 };
             }
             // La lecture peut démarrer au milieu de la séquence, ou sur le premier pas.
             if playing && rewound {

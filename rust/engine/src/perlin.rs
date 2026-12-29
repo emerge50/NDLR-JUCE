@@ -82,12 +82,9 @@ impl PerlinNoise {
     pub fn pattern_value(&self, step: i32, motif: usize, q: &PatternQuery) -> i32 {
         let step_spacing = cell_size(q.zoom) * (q.resolution / 16.0);
         let row = if motif == 0 { 0.0 } else { motif2_offset(q.spacing, q.zoom, q.resolution) };
-        let value = self.sample(
-            q.x * 0.005 + step as f32 * step_spacing,
-            q.y * 0.005 + row,
-            q.persistence,
-            q.roughness,
-        ) * q.brightness;
+        let value =
+            self.sample(q.x * 0.005 + step as f32 * step_spacing, q.y * 0.005 + row, q.persistence, q.roughness)
+                * q.brightness;
         round_f32(value * q.maximum as f32).clamp(1, q.maximum)
     }
 

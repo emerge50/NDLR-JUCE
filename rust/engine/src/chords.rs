@@ -67,12 +67,36 @@ impl ChordTones {
 // Formules NDLR-Max (rangs dans la gamme) pour les gammes qui n'ont pas 7 notes.
 // Types : 0 triade, 1 7e, 2 sus2, 3 sus4, 4 6te, 6 add9, 7 9e, 12 11e, 13 13e.
 const FORMULAS_6: [&[i32]; 14] = [
-    &[0, 2, 4], &[0, 2, 4, 5], &[0, 1, 4], &[0, 3, 4], &[0, 2, 4, 5], &[0, 1, 2, 4], &[0, 2, 4, 7],
-    &[0, 2, 4, 5, 7], &[0, 3, 5], &[0, 3], &[0, 2, 5], &[0, 3, 7], &[0, 1, 2, 3, 4, 5], &[0, 1, 2, 3, 4, 5, 7],
+    &[0, 2, 4],
+    &[0, 2, 4, 5],
+    &[0, 1, 4],
+    &[0, 3, 4],
+    &[0, 2, 4, 5],
+    &[0, 1, 2, 4],
+    &[0, 2, 4, 7],
+    &[0, 2, 4, 5, 7],
+    &[0, 3, 5],
+    &[0, 3],
+    &[0, 2, 5],
+    &[0, 3, 7],
+    &[0, 1, 2, 3, 4, 5],
+    &[0, 1, 2, 3, 4, 5, 7],
 ];
 const FORMULAS_5: [&[i32]; 14] = [
-    &[0, 1, 3], &[0, 1, 3, 4], &[0, 1, 3], &[0, 2, 3], &[0, 1, 3, 4], &[0, 1, 2, 3], &[0, 1, 3, 5],
-    &[0, 1, 3, 4, 5], &[0, 2, 4], &[0, 3], &[0, 1, 4], &[0, 3, 6], &[0, 1, 2, 3, 4], &[0, 1, 2, 3, 4, 5],
+    &[0, 1, 3],
+    &[0, 1, 3, 4],
+    &[0, 1, 3],
+    &[0, 2, 3],
+    &[0, 1, 3, 4],
+    &[0, 1, 2, 3],
+    &[0, 1, 3, 5],
+    &[0, 1, 3, 4, 5],
+    &[0, 2, 4],
+    &[0, 3],
+    &[0, 1, 4],
+    &[0, 3, 6],
+    &[0, 1, 2, 3, 4],
+    &[0, 1, 2, 3, 4, 5],
 ];
 
 const SHARP_NAMES: [&str; 12] = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"];
@@ -221,7 +245,9 @@ impl HarmonySettings {
             // 1..7 joue toujours une gamme complète, puis les octaves suivantes.
             let (scale, root_class) = self.source_scale(&tones);
             let step = value - 1;
-            let note = 36 + register as i32 * 12 + root_class
+            let note = 36
+                + register as i32 * 12
+                + root_class
                 + scale.intervals()[(step % scale.len()) as usize]
                 + step / scale.len() * 12;
             return note.clamp(0, 127);
@@ -317,7 +343,13 @@ impl HarmonySettings {
             } else if major_seventh {
                 name += "maj7";
             }
-            name += if has(5) { "sus4" } else if has(2) { "sus2" } else { "" };
+            name += if has(5) {
+                "sus4"
+            } else if has(2) {
+                "sus2"
+            } else {
+                ""
+            };
             return name;
         }
 
@@ -480,7 +512,8 @@ pub fn pad_voicing(harmony: &HarmonySettings, pad: &PadSettings) -> PadVoicing {
             // partant du haut descend d'une octave.
             for (i, note) in at.iter().enumerate() {
                 let from_top = count - i;
-                let dropped = (from_top == 2 && pad.voicing != PAD_DROP_3) || (from_top == 3 && pad.voicing != PAD_DROP_2);
+                let dropped =
+                    (from_top == 2 && pad.voicing != PAD_DROP_3) || (from_top == 3 && pad.voicing != PAD_DROP_2);
                 voiced.push(if dropped { *note } else { note + 12 });
             }
             stack(&mut voiced, &extensions);
@@ -559,11 +592,7 @@ pub fn pad_voicing(harmony: &HarmonySettings, pad: &PadSettings) -> PadVoicing {
     }
     voiced.sort_unstable();
     voiced.dedup();
-    PadVoicing {
-        target_note: (root + shift).clamp(0, 127),
-        centre_note: voiced[voiced.len() / 2],
-        notes: voiced,
-    }
+    PadVoicing { target_note: (root + shift).clamp(0, 127), centre_note: voiced[voiced.len() / 2], notes: voiced }
 }
 
 /// Accord de guitare jouable en accordage standard : la basse (fondamentale ou
@@ -595,10 +624,22 @@ fn guitar_voicing(bass_class: i32, tones: &ChordTones, voiced: &mut Vec<i32>) {
         match ((class - tones.root_class).rem_euclid(12), used) {
             (0, false) => 4,
             (7, false) => 3,
-            (_, false) => if extension { 2 } else { 1 },
+            (_, false) => {
+                if extension {
+                    2
+                } else {
+                    1
+                }
+            }
             (0, true) => 51,
             (7, true) => 52,
-            (_, true) => if extension { 53 } else { 54 },
+            (_, true) => {
+                if extension {
+                    53
+                } else {
+                    54
+                }
+            }
         }
     };
     for open in &TUNING[bass_string + 1..] {

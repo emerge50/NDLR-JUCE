@@ -158,7 +158,8 @@ impl MidiClockTransport {
                     let interval = (sample - last) as f64;
                     if (5.0..=200.0).contains(&(1000.0 * interval / rate)) {
                         let measured = 60.0 * rate / (interval * CLOCKS_PER_QUARTER);
-                        let bpm = if input.previous_clock.is_none() { measured } else { input.bpm * 0.75 + measured * 0.25 };
+                        let bpm =
+                            if input.previous_clock.is_none() { measured } else { input.bpm * 0.75 + measured * 0.25 };
                         input.bpm = bpm.clamp(10.0, 300.0);
                     }
                 }

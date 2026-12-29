@@ -86,11 +86,7 @@ impl LfoSettings {
         SYNC_QUARTERS[crate::util::index(self.division, SYNC_QUARTERS.len())]
     }
     pub fn period_seconds(&self, tempo: f64) -> f64 {
-        if self.sync {
-            self.period_in_quarters() * 60.0 / tempo.max(1.0)
-        } else {
-            1.0 / (self.rate as f64).max(0.001)
-        }
+        if self.sync { self.period_in_quarters() * 60.0 / tempo.max(1.0) } else { 1.0 / (self.rate as f64).max(0.001) }
     }
 
     /// Valeur brute : -1 à 1 pour Sine, 0 à 1 pour les autres formes.

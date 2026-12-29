@@ -44,8 +44,7 @@ pub const DIVISION_NAMES: [&str; 21] = [
 
 /// Durée d'une division rythmique, en impulsions.
 pub fn division_ticks(division: i32) -> i32 {
-    const TICKS: [i32; 21] =
-        [576, 384, 256, 288, 192, 128, 144, 96, 64, 72, 48, 32, 36, 24, 16, 18, 12, 8, 9, 6, 3];
+    const TICKS: [i32; 21] = [576, 384, 256, 288, 192, 128, 144, 96, 64, 72, 48, 32, 36, 24, 16, 18, 12, 8, 9, 6, 3];
     TICKS[util::index(division, TICKS.len())]
 }
 

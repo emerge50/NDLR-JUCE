@@ -107,7 +107,8 @@ fn old_projects_open_like_in_the_cpp_version() {
                 let memory = saved.child("DronePatternMemories").unwrap().child(name).unwrap();
                 let mut found = vec![memory.int("source", 1)];
                 for step in 1..=16 {
-                    found.extend(["state", "extension", "modifier"].map(|name| memory.int(&format!("{name}{step}"), 0)));
+                    found
+                        .extend(["state", "extension", "modifier"].map(|name| memory.int(&format!("{name}{step}"), 0)));
                 }
                 assert_eq!(found, ints(values), "projet {project} : {name}");
             }

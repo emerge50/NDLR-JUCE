@@ -94,51 +94,31 @@ pub const SCALE_NAMES: [&str; 15] = [
     "Tonic 6ths",
 ];
 
-pub const COLOUR_MODE_NAMES: [&str; 2] = [
-    "Diatonic",
-    "Chromatic",
-];
+pub const COLOUR_MODE_NAMES: [&str; 2] = ["Diatonic", "Chromatic"];
 
 /// Couleurs diatoniques. L'index est sauvegardé (`harmony.type`) : ajouter à la
 /// fin, sinon prévoir une migration (`harmonyColourVersion`).
-pub const COLOUR_NAMES: [&str; 12] = [
-    "Triads",
-    "7ths",
-    "9ths",
-    "11ths",
-    "13ths",
-    "Sus 2",
-    "Sus 4",
-    "6ths",
-    "Add 9",
-    "6/9",
-    "7sus4",
-    "9sus4",
-];
+pub const COLOUR_NAMES: [&str; 12] =
+    ["Triads", "7ths", "9ths", "11ths", "13ths", "Sus 2", "Sus 4", "6ths", "Add 9", "6/9", "7sus4", "9sus4"];
 
 /// Rangs dans la gamme depuis le degré (gamme à 7 notes). Un rang >= 7 est une
 /// extension (9e, 11e, 13e) que le Pad place au-dessus de l'accord de base.
 pub const DIATONIC_COLOUR_STEPS: [&[i32]; 12] = [
-    &[0, 2, 4], // Triads
-    &[0, 2, 4, 6], // 7ths
-    &[0, 2, 4, 6, 8], // 9ths
-    &[0, 2, 4, 6, 8, 10], // 11ths
+    &[0, 2, 4],               // Triads
+    &[0, 2, 4, 6],            // 7ths
+    &[0, 2, 4, 6, 8],         // 9ths
+    &[0, 2, 4, 6, 8, 10],     // 11ths
     &[0, 2, 4, 6, 8, 10, 12], // 13ths (rang 10 = 11e, optionnel)
-    &[0, 1, 4], // Sus 2
-    &[0, 3, 4], // Sus 4
-    &[0, 2, 4, 5], // 6ths
-    &[0, 2, 4, 8], // Add 9
-    &[0, 2, 4, 5, 8], // 6/9
-    &[0, 3, 4, 6], // 7sus4
-    &[0, 3, 4, 6, 8], // 9sus4
+    &[0, 1, 4],               // Sus 2
+    &[0, 3, 4],               // Sus 4
+    &[0, 2, 4, 5],            // 6ths
+    &[0, 2, 4, 8],            // Add 9
+    &[0, 2, 4, 5, 8],         // 6/9
+    &[0, 3, 4, 6],            // 7sus4
+    &[0, 3, 4, 6, 8],         // 9sus4
 ];
 
-pub const CHROMATIC_GROUP_NAMES: [&str; 4] = [
-    "Basic chords",
-    "Sevenths & sixths",
-    "Extensions",
-    "Alterations",
-];
+pub const CHROMATIC_GROUP_NAMES: [&str; 4] = ["Basic chords", "Sevenths & sixths", "Extensions", "Alterations"];
 
 /// Types d'accords chromatiques, en demi-tons depuis la fondamentale. Un
 /// intervalle >= 12 est une extension placée au-dessus par le Pad. L'index est
@@ -194,12 +174,7 @@ pub const PAD_VOICING_NAMES: [&str; 11] = [
     "Guitar",
 ];
 
-pub const PAD_INVERSION_NAMES: [&str; 4] = [
-    "Root Position",
-    "1st Inversion",
-    "2nd Inversion",
-    "3rd Inversion",
-];
+pub const PAD_INVERSION_NAMES: [&str; 4] = ["Root Position", "1st Inversion", "2nd Inversion", "3rd Inversion"];
 
 pub const SCALES: [Scale; 15] = [
     Scale::new(&[0, 2, 4, 5, 7, 9, 11]),
@@ -234,7 +209,7 @@ pub const CHORD_SCALES: [Scale; 14] = [
     Scale::new(&[0, 2, 3, 5, 6, 8, 10]), // Locrien 9 : m9(b5)
     Scale::new(&[0, 1, 3, 4, 6, 8, 10]), // Altérée : 7(#5), 7(b9b13)
     Scale::new(&[0, 1, 4, 5, 7, 8, 10]), // Phrygien dominant : 7(b9)
-    Scale::new(&[0, 1, 3, 4, 6, 8, 9]), // VIIe mode du mineur harmonique : dim7
+    Scale::new(&[0, 1, 3, 4, 6, 8, 9]),  // VIIe mode du mineur harmonique : dim7
     Scale::new(&[0, 3, 4, 6, 7, 9, 10]), // Majeure hongroise : 7(#9)
     Scale::new(&[0, 1, 3, 5, 7, 8, 10]), // Phrygien
 ];

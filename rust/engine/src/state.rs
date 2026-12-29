@@ -4,8 +4,8 @@
 
 use crate::harmony::{
     COLOUR_MODE_CHROMATIC, COLOUR_MODE_DIATONIC, DIATONIC_6THS, DIATONIC_7THS, DIATONIC_9SUS4, DIATONIC_9THS,
-    DIATONIC_11THS, DIATONIC_13THS, DIATONIC_SUS2, DIATONIC_SUS4, PAD_DROP_2, PAD_DROP_2_AND_3, PAD_DROP_3,
-    PAD_GUITAR, PAD_OPEN, PAD_SHELL, PAD_SPREAD,
+    DIATONIC_11THS, DIATONIC_13THS, DIATONIC_SUS2, DIATONIC_SUS4, PAD_DROP_2, PAD_DROP_2_AND_3, PAD_DROP_3, PAD_GUITAR,
+    PAD_OPEN, PAD_SHELL, PAD_SPREAD,
 };
 use crate::motif::factory_pattern_value;
 use crate::processor::destination as dest;
@@ -354,8 +354,18 @@ fn migrate_pattern_gates(state: &mut Tree) {
 /// 3, 4, 2 & 3, Voicing Lock) dans la liste de la version 2, où 11 = Voice Leading.
 fn legacy_voicing(voicing: i32, inversion: i32) -> i32 {
     const VOICINGS: [i32; 12] = [
-        PAD_CLOSE, PAD_SPREAD, PAD_CLOSE, PAD_OPEN, PAD_SPREAD, PAD_SPREAD, PAD_GUITAR, PAD_DROP_2, PAD_DROP_3,
-        PAD_OPEN, PAD_DROP_2_AND_3, 11,
+        PAD_CLOSE,
+        PAD_SPREAD,
+        PAD_CLOSE,
+        PAD_OPEN,
+        PAD_SPREAD,
+        PAD_SPREAD,
+        PAD_GUITAR,
+        PAD_DROP_2,
+        PAD_DROP_3,
+        PAD_OPEN,
+        PAD_DROP_2_AND_3,
+        11,
     ];
     match (voicing, inversion) {
         (0, 3) => PAD_DROP_2,

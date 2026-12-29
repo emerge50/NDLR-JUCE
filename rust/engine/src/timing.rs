@@ -30,9 +30,8 @@ pub fn phase_with_offset(phase: f64, offset_in_cycles: f64) -> Phase {
 /// du cycle et du LFO : la suite est reproductible, sans motif audible
 /// (SplitMix64).
 pub fn random_value(cycle: u64, lfo: u64) -> f32 {
-    let mut z = cycle
-        .wrapping_mul(0x9e3779b97f4a7c15)
-        .wrapping_add(lfo.wrapping_add(1).wrapping_mul(0xd1b54a32d192ed03));
+    let mut z =
+        cycle.wrapping_mul(0x9e3779b97f4a7c15).wrapping_add(lfo.wrapping_add(1).wrapping_mul(0xd1b54a32d192ed03));
     z = (z ^ (z >> 30)).wrapping_mul(0xbf58476d1ce4e5b9);
     z = (z ^ (z >> 27)).wrapping_mul(0x94d049bb133111eb);
     z ^= z >> 31;

@@ -454,7 +454,8 @@ impl BassPlayer {
         let step = self.active_step.clamp(0, c.length - 1);
         let modifier = c.modifier(step);
         let notes = c.source.notes(modifier);
-        let strum_starting = drone::is_strum(modifier) && self.strum.as_ref().is_some_and(|strum| !strum.notes.as_slice().is_empty());
+        let strum_starting =
+            drone::is_strum(modifier) && self.strum.as_ref().is_some_and(|strum| !strum.notes.as_slice().is_empty());
         let voicing_changed = !strum_starting && (notes != self.notes || c.channel != self.channel);
         if self.notes.is_empty() || !(changed || voicing_changed) {
             return;
@@ -481,13 +482,17 @@ impl BassPlayer {
             strum.next_ppq += strum.interval;
             self.add_note(c, note, velocity, offset);
         }
-        while let Some(slide) = self.slide.as_mut().filter(|slide| slide.event <= SLIDE_POINTS && due(slide.next_ppq, limit, false)) {
+        while let Some(slide) =
+            self.slide.as_mut().filter(|slide| slide.event <= SLIDE_POINTS && due(slide.next_ppq, limit, false))
+        {
             let value = 8192.0 + (slide.target - 8192) as f64 * slide.event as f64 / SLIDE_POINTS as f64;
             c.midi.add(MidiMessage::pitch_wheel(self.channel, round_f64(value)), c.block.offset(slide.next_ppq));
             slide.event += 1;
             slide.next_ppq += slide.interval;
         }
-        while let Some(mut ratchet) = self.ratchet.take_if(|ratchet| ratchet.pending > 0 && due(ratchet.next_ppq, limit, false)) {
+        while let Some(mut ratchet) =
+            self.ratchet.take_if(|ratchet| ratchet.pending > 0 && due(ratchet.next_ppq, limit, false))
+        {
             self.off_before(c, ratchet.next_ppq, true);
             let velocity = divider_velocity(ratchet.modifier, ratchet.velocity, ratchet.hit);
             self.fire(c, &ratchet.notes, velocity, c.block.offset(ratchet.next_ppq));

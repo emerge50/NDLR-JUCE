@@ -173,9 +173,5 @@ pub fn startup_inputs(saved: &[String], available: &[String], output: Option<&st
     if let Some(port) = available.iter().find(|name| is_ndlr_input(name) && !loops_back(name, output)) {
         return vec![port.clone()];
     }
-    saved
-        .iter()
-        .filter(|name| available.contains(name) && !loops_back(name, output))
-        .cloned()
-        .collect()
+    saved.iter().filter(|name| available.contains(name) && !loops_back(name, output)).cloned().collect()
 }

@@ -436,10 +436,13 @@ impl Engine {
             let distance = candidate.tension - drive;
             weight *= 0.15 + (-(distance * distance) / 0.14).exp();
             weight *= if candidate.chromatic { adventurous * 1.6 } else { 1.0 };
-            weight *= (memory.get(Memory::key(self.mode, self.current, index)) * settings.influence as f64 / 100.0).exp();
+            weight *=
+                (memory.get(Memory::key(self.mode, self.current, index)) * settings.influence as f64 / 100.0).exp();
             weight *= self.recent_penalty(index, settings) * self.cadence(index, settings);
             let common = (previous_classes & self.class_mask(index, self.tier_for(index, settings))).count_ones();
-            weight *= (0.24 * common as f64 * settings.voice_leading as f64 / 100.0 * settings.adaptation as f64 / 100.0).exp();
+            weight *= (0.24 * common as f64 * settings.voice_leading as f64 / 100.0 * settings.adaptation as f64
+                / 100.0)
+                .exp();
             result[index] = weight;
         }
         result

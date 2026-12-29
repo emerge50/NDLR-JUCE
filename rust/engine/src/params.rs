@@ -4,7 +4,7 @@
 //! enregistrés s'ouvrent dans les deux applications.
 
 use std::collections::HashMap;
-use std::sync::{LazyLock};
+use std::sync::LazyLock;
 
 use crate::harmony::{
     CHROMATIC_CHORDS, COLOUR_MODE_NAMES, COLOUR_NAMES, PAD_INVERSION_NAMES, PAD_VOICING_NAMES, SCALE_NAMES,
