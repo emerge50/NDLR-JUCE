@@ -132,7 +132,7 @@ impl Editor {
         let menu = self.menu.as_ref()?;
         let close = cx.listener(|this, _: &gpui::MouseDownEvent, _, cx| {
             this.menu = None;
-            cx.notify();
+            this.edited(cx);
         });
         let columns = menu.columns.iter().enumerate().map(|(level, column)| {
             let r = column.area;

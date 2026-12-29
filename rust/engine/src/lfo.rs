@@ -126,7 +126,7 @@ pub(crate) fn phase_offset(percent: i32) -> f64 {
 }
 
 /// Ce qu'il faut pour dessiner les trois LFO.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct LfoPreview {
     pub settings: [LfoSettings; 3],
     pub states: [LfoState; 3],

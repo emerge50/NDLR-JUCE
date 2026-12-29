@@ -128,7 +128,7 @@ impl Editor {
                     if let Some(teaching) = &mut this.teaching {
                         teaching.mode = mode;
                     }
-                    cx.notify();
+                    this.edited(cx);
                 }),
             )
         });
@@ -136,7 +136,7 @@ impl Editor {
             MouseButton::Left,
             cx.listener(|this, _, _, cx| {
                 this.teaching = None;
-                cx.notify();
+                this.edited(cx);
             }),
         );
         let teach = button("teach", "Teach", TEACH, true)

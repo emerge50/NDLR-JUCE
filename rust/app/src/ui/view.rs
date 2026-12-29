@@ -88,6 +88,47 @@ impl View {
         }
     }
 
+    /// Un réglage ou l'état du séquenceur a changé, ou la lecture a démarré.
+    pub fn settings_differ(&self, new: &Self) -> bool {
+        self.params.version() != new.params.version()
+            || self.rhythm_used != new.rhythm_used
+            || self.bass_used != new.bass_used
+            || self.bass_edited != new.bass_edited
+            || self.running != new.running
+            || self.external_clock_detected != new.external_clock_detected
+            || self.sequencer != new.sequencer
+            || self.sounding_step != new.sounding_step
+            || self.engine_chord != new.engine_chord
+            || self.preview != new.preview
+            || self.harmonic_loop != new.harmonic_loop
+            || self.loop_position != new.loop_position
+            || self.chord_counter != new.chord_counter
+            || self.can_rate != new.can_rate
+            || self.learned != new.learned
+            || self.lfo.settings != new.lfo.settings
+    }
+    /// La modulation a changé la tonalité, la gamme, le degré ou la couleur.
+    pub fn harmony_differs(&self, new: &Self) -> bool {
+        let harmony = dest::KEY as usize..=dest::COLOUR as usize;
+        self.modulated[harmony.clone()] != new.modulated[harmony]
+    }
+    /// La modulation a changé Pad, Bass, un motif ou Perlin Noise.
+    pub fn parts_differ(&self, new: &Self) -> bool {
+        let parts = dest::PAD_ON as usize..;
+        let content = |motif: &MotifView| (motif.length, motif.gates, motif.rhythm_edited);
+        self.modulated[parts.clone()] != new.modulated[parts]
+            || self
+                .motifs
+                .iter()
+                .zip(&new.motifs)
+                .any(|(old, new)| content(old) != content(new) || old.modulated_rhythm != new.modulated_rhythm)
+    }
+    /// Pas joués par chaque partie.
+    pub fn steps(&self) -> [i32; 5] {
+        let [first, second] = &self.motifs;
+        [first.pattern_step, first.rhythm_step, second.pattern_step, second.rhythm_step, self.bass_step]
+    }
+
     /// Valeur entendue : modulée si un slot agit sur `destination`.
     pub fn heard(&self, destination: i32, id: &str) -> i32 {
         let value = self.modulated(destination);

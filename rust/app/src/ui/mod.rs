@@ -14,6 +14,7 @@ mod menu;
 mod motif;
 mod pad;
 mod painter;
+mod panels;
 mod perlin;
 mod rhythm;
 mod view;
@@ -24,7 +25,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use gpui::{
-    AnyElement, App, AppContext as _, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, Modifiers,
+    App, AppContext as _, Context, FocusHandle, InteractiveElement, IntoElement, KeyDownEvent, Modifiers,
     MouseMoveEvent, MouseUpEvent, ParentElement, Pixels, Point, Render, ScrollDelta, Styled, Task, TitlebarOptions,
     Window, WindowBounds, WindowOptions, div, px, rgb, size,
 };
@@ -38,6 +39,7 @@ use harmony_seq::HarmonySelection;
 use layout::Layout;
 use menu::Menu;
 use painter::{Rect, colour, rect};
+use panels::Panels;
 use view::View;
 use widgets::ValueEdit;
 
@@ -79,6 +81,10 @@ pub struct Editor {
     store: Store,
     layout: Layout,
     view: View,
+    panels: Panels,
+    skips_scope: bool,
+    /// Position de la souris à la dernière image.
+    mouse: Point<Pixels>,
 
     generator_tab: usize,
     lfo_tab: usize,
@@ -152,10 +158,10 @@ impl Editor {
             async {}
         })
         .detach();
-        let refresh = cx.spawn(async move |this, cx| {
+        let refresh = cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor().timer(FRAME).await;
-                if this.update(cx, |this, cx| this.tick(cx)).is_err() {
+                if this.update_in(cx, |this, window, cx| this.tick(window, cx)).is_err() {
                     break;
                 }
             }
@@ -167,6 +173,9 @@ impl Editor {
             store,
             layout: Layout::compiled(),
             view,
+            panels: Panels::new(cx),
+            skips_scope: false,
+            mouse: window.mouse_position(),
             generator_tab: 0,
             lfo_tab: 0,
             motif: 0,
@@ -186,23 +195,46 @@ impl Editor {
         }
     }
 
-    fn tick(&mut self, cx: &mut Context<Self>) {
+    fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let now = Instant::now();
         if now - self.last_port_scan > PORT_SCAN {
             self.last_port_scan = now;
+            let was_open = self.midi.is_output_open();
             self.midi.refresh();
+            if self.midi.is_output_open() != was_open {
+                self.panels.mark(Panels::HEADER);
+            }
         }
         self.refresh();
         let changed = self.unsaved || self.view.params.version() != self.saved_version;
         if changed && now - self.last_save > AUTOSAVE {
             self.save();
         }
-        cx.notify();
+        let mouse = window.mouse_position();
+        if mouse != self.mouse {
+            for position in [self.mouse, mouse] {
+                self.panels.mark_at(position, &self.layout);
+            }
+            self.mouse = mouse;
+            if self.menu.is_some() || self.teaching.is_some() {
+                cx.notify();
+            }
+        }
+        self.panels.redraw(cx);
     }
 
     fn refresh(&mut self) {
-        self.view = View::read(&lock(&self.processor));
+        let view = View::read(&lock(&self.processor));
+        let old = std::mem::replace(&mut self.view, view);
+        // À l'arrêt, seul le scope bouge : une image sur deux suffit et coûte moitié moins.
+        self.skips_scope = !self.skips_scope && !self.view.running;
+        self.panels.compare(&old, &self.view, self.lfo_tab < 3 && !self.skips_scope);
+        let notes = std::mem::take(&mut self.pad_notes);
+        self.pad_notes.clone_from(&notes);
         self.follow_harmony();
+        if self.pad_notes != notes {
+            self.panels.mark(Panels::GENERATORS);
+        }
     }
 
     fn save(&mut self) {
@@ -229,6 +261,8 @@ impl Editor {
     /// Après une action : l'affichage n'attend pas la prochaine image.
     fn edited(&mut self, cx: &mut Context<Self>) {
         self.refresh();
+        self.panels.mark_all();
+        self.panels.redraw(cx);
         cx.notify();
     }
 
@@ -289,13 +323,6 @@ pub fn motif_accent(motif: usize) -> u32 {
 
 impl Render for Editor {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut controls: Vec<AnyElement> = Vec::with_capacity(256);
-        self.header(&mut controls, cx);
-        self.harmony_panel(&mut controls, cx);
-        self.rhythm_panel(&mut controls, cx);
-        self.matrix_panel(&mut controls, cx);
-        self.generator_tabs(&mut controls, cx);
-        self.lfo_tabs(&mut controls, cx);
         div()
             .id("ndlr")
             .relative()
@@ -311,7 +338,7 @@ impl Render for Editor {
             .capture_any_mouse_up(cx.listener(|this, event: &MouseUpEvent, _, cx| {
                 this.move_gesture(event.position, event.modifiers, true, cx);
             }))
-            .children(controls)
+            .children(self.panels.elements())
             .children(self.render_value_edit())
             .children(self.render_menu(cx))
             .children(self.render_teaching(cx))

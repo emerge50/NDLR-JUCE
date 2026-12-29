@@ -1,6 +1,6 @@
 //! Onglets du bas : trois LFO, Perlin Noise et Harmony Seq.
 
-use gpui::{AnyElement, Context, IntoElement};
+use gpui::{Context, IntoElement};
 use ndlr_engine::lfo::SHAPE_PULSE;
 use ndlr_engine::params::{LFO_DIVISION_NAMES, LFO_SHAPE_COUNT, LFO_WAVE_NAMES, pattern_name};
 
@@ -135,12 +135,16 @@ impl Editor {
         if has_channel {
             out.push(self.channel_combo(&place("Amplitude CC Channel"), &id("amplitudeCcChannel"), 0, green, cx));
         }
-        out.push(self.scope(lfo, &place("Scope")));
     }
 
-    fn scope(&self, lfo: usize, place: &str) -> AnyElement {
-        let scope = Scope::new(&self.view.lfo, lfo);
-        drawing(self.layout.rect(place), move |p| scope.paint(p)).into_any_element()
+    /// Le scope bouge même à l'arrêt : c'est un panneau à part.
+    pub fn lfo_scope(&self, out: &mut Elements, _: &mut Context<Self>) {
+        let lfo = self.lfo_tab;
+        if lfo < 3 {
+            let scope = Scope::new(&self.view.lfo, lfo);
+            let r = self.layout.rect(&format!("LFO Tabs / LFO {} / Scope", lfo + 1));
+            out.push(drawing(r, move |p| scope.paint(p)).into_any_element());
+        }
     }
 }
 
