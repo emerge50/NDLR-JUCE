@@ -38,6 +38,10 @@ impl NoteOutput {
     }
 }
 
+/// Recul de la position, en noires, attribué aux irrégularités d'une horloge MIDI
+/// externe : un top d'horloge. Un vrai retour en arrière est toujours plus grand.
+pub const CLOCK_JITTER: f64 = 1.0 / 24.0;
+
 /// Bloc traité : position et durée, en noires et en échantillons.
 #[derive(Clone, Copy, Debug)]
 pub struct Block {

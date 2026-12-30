@@ -4,7 +4,7 @@
 use crate::chords::HarmonySettings;
 use crate::drone;
 use crate::midi::{MidiBuffer, MidiMessage};
-use crate::output::{Block, NoteOutput};
+use crate::output::{Block, CLOCK_JITTER, NoteOutput};
 use crate::util::{round_f32, round_f64};
 use crate::{PPQN, division_ticks};
 
@@ -357,7 +357,15 @@ impl BassPlayer {
         // ferait sinon sonner deux fois.
         let current = (harmony.root, harmony.degree);
         let harmony_changed = retrigger || current != self.last_harmony;
-        let boundary = (block.start_ppq / grid + 1.0e-9).floor() as i64;
+        let mut boundary = (block.start_ppq / grid + 1.0e-9).floor() as i64;
+        // Une horloge externe irrégulière peut reculer un peu juste après un pas : sans
+        // cela, le pas précédent rejouerait sa note, puis celui-ci la sienne.
+        if let Some(last) = self.last_boundary
+            && boundary < last
+            && last as f64 * grid - block.start_ppq < CLOCK_JITTER
+        {
+            boundary = last;
+        }
         if self.last_boundary != Some(boundary) {
             self.start_step(c, boundary, 0);
             self.last_boundary = Some(boundary);

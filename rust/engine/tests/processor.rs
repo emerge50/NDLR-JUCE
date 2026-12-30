@@ -9,6 +9,11 @@ use ndlr_engine::params::Params;
 use ndlr_engine::processor::Processor;
 use ndlr_engine::state::{self, Tree};
 
+/// Ici, l'horloge externe recule d'une fraction de top et la version C++ rejoue des
+/// notes. La version Rust ne le fait plus : à partir de cette ligne, les événements
+/// diffèrent jusqu'à la fin du scénario. Voir `a_jittery_clock_plays_each_note_once`.
+const CLOCK_JITTER: [(&str, usize); 2] = [("11", 10969), ("30", 30813)];
+
 #[test]
 fn processor_matches_the_cpp_version() {
     let text = trace("processor.txt");
@@ -46,7 +51,9 @@ fn processor_matches_the_cpp_version() {
                 while let Some((_, line)) = lines.next_if(|(_, line)| line.starts_with('e')) {
                     expected.push(line.to_string());
                 }
-                assert_eq!(event_text(&output), expected, "{}", context());
+                if !CLOCK_JITTER.iter().any(|&(name, line)| scenario == name && number + 1 >= line) {
+                    assert_eq!(event_text(&output), expected, "{}", context());
+                }
                 blocks += 1;
                 events += expected.len();
             }
@@ -296,5 +303,52 @@ fn modulation_stays_on_the_chosen_bass_bars() {
         input.add(MidiMessage::controller(1, 1, 127), 0);
         processor.process_block(&input, &mut MidiBuffer::default(), 64);
         assert_eq!(processor.modulated(BASS_LENGTH), Some(longest), "LENGTH {length}");
+    }
+}
+
+/// Attaques d'un module calé sur une horloge MIDI externe irrégulière, en doubles
+/// croches. L'horloge a jusqu'à `jitter` échantillons de retard, à 120 BPM.
+fn attacks_on_a_jittery_clock(settings: &[(&str, i32)], jitter: i32) -> Vec<i32> {
+    let mut processor = Processor::new(common::RATE);
+    for module in ["motif1.on", "motif2.on", "pad.on", "drone.on"] {
+        processor.set(module, 0);
+    }
+    processor.set("transport.clockSource", 1);
+    for &(name, value) in settings {
+        processor.set(name, value);
+    }
+    let mut random = 1u32;
+    let mut next = |limit: i32| {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        (random % (limit + 1) as u32) as i32
+    };
+    let clocks: Vec<i32> = (0..6 * 64).map(|clock| clock * 1000 + next(jitter)).collect();
+    let (mut input, mut output) = (MidiBuffer::default(), MidiBuffer::default());
+    let mut attacks = Vec::new();
+    // Blocs d'une milliseconde, comme dans l'application.
+    for start in (0..64 * 6000 - 3000).step_by(48) {
+        input.clear();
+        for clock in clocks.iter().filter(|clock| (start..start + 48).contains(*clock)) {
+            input.add(MidiMessage::clock(), clock - start);
+        }
+        processor.process_block(&input, &mut output, 48);
+        for event in output.iter().filter(|event| event.message.is_note_on()) {
+            attacks.push((start + event.offset + 3000) / 6000);
+        }
+    }
+    attacks
+}
+
+/// Un léger recul de l'horloge ne rejoue ni la note longue ni le pas suivant.
+#[test]
+fn a_jittery_clock_plays_each_note_once() {
+    let bass = [("drone.on", 1), ("drone.type", 0), ("drone.division", 13), ("drone.patternExtension1", 2)];
+    let motif = [("motif1.on", 1), ("motif1.division", 13), ("motif1.rhythmLength", 4)];
+    for jitter in [0, 20, 50, 150] {
+        assert_eq!(attacks_on_a_jittery_clock(&bass, jitter), [0, 16, 32, 48], "Bass, {jitter} échantillons");
+        let every_step: Vec<i32> = (0..64).collect();
+        assert_eq!(attacks_on_a_jittery_clock(&motif, jitter), every_step, "Motif, {jitter} échantillons");
     }
 }

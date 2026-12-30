@@ -10,6 +10,11 @@ moteur Rust et exige les mêmes événements, au même échantillon.
 - `processor.txt` : application complète (paramètres, entrée MIDI, modulation) ;
 - `projects.txt` : anciens projets et réglages obtenus après leur ouverture.
 
+Une différence est voulue : quand une horloge MIDI externe irrégulière recule un
+peu, le moteur C++ rejoue des notes et le moteur Rust non. La fin des scénarios 11
+et 30 de `processor.txt` n'est donc pas comparée (`CLOCK_JITTER` dans
+`tests/processor.rs`, à ajuster si le fichier est régénéré).
+
 Après un changement voulu du moteur C++, les régénérer :
 
 ```sh
