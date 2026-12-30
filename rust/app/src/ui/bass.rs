@@ -12,7 +12,6 @@ use super::widgets::{ButtonStyle, Elements, slot_text};
 use super::{Editor, Press};
 
 const POSITION_NAMES: [&str; 4] = ["C1-B2", "C2-B3", "C3-B4", "C4-B5"];
-const TYPE_NAMES: [&str; 4] = ["Root", "Root+Oct", "Root+5", "Root+5+Oct"];
 
 /// Couleurs des variantes : contour, texte.
 const TRANSPOSE: (u32, u32) = (0x4a80a7, 0x7fd1fe);
@@ -122,7 +121,6 @@ impl Editor {
         out.push(self.panel(self.layout.rect("Drone"), "", green));
         for (place, text) in [
             ("Position", "POSITION"),
-            ("Type", "TYPE"),
             ("Length", "LENGTH"),
             ("Source", "SOURCE"),
             ("Division", "DIV"),
@@ -159,9 +157,13 @@ impl Editor {
         ));
         out.push(self.channel_combo("Drone / MIDI Channel", "drone.channel", 1, green, cx));
         let value = view.heard(dest::BASS_POSITION, "drone.position");
-        out.push(self.param_combo("Drone / Position", "drone.position", value, 0, &POSITION_NAMES, green, true, cx));
-        let value = view.heard(dest::BASS_TYPE, "drone.type");
-        out.push(self.param_combo("Drone / Type", "drone.type", value, 0, &TYPE_NAMES, green, true, cx));
+        for (choice, name) in (0..).zip(POSITION_NAMES) {
+            let style = ButtonStyle::Choice { selected: choice == value, first: choice == 0, last: choice == 3 };
+            let place = format!("Drone / Position / {}", choice + 1);
+            out.push(self.button(&place, name, 14.0, style, true, green, cx, move |this, _, _, _| {
+                this.set("drone.position", choice);
+            }));
+        }
         // Chaque bouton règle la longueur et affiche la dernière mesure jouée.
         let bars = self.bass_bars();
         for bar in 1..=4 {

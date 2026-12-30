@@ -41,6 +41,9 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   mesure affichée. La version JUCE ne lit que les 16 premiers pas d'un tel
   projet. `Bass Pattern Length`, dans la matrice, varie de 1 au nombre de pas
   choisi.
+- Bass n'a pas de réglage `TYPE`. Un projet garde les notes choisies avec la
+  version JUCE ou une version précédente ; sinon, la basse joue la fondamentale et
+  l'octave. `POSITION` a quatre boutons au lieu d'un menu.
 - Les réglages sont séparés de ceux de la version JUCE, dans `~/Library/Application
   Support/NDLR Rust`. Un état enregistré par la version JUCE s'ouvre
   avec `OPTIONS` > `Load a saved state...`.

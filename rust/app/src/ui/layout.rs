@@ -13,18 +13,25 @@ pub const TAB_BAR: f32 = 38.0;
 /// Les pages d'onglets commencent sous la barre, dans une bordure de 3 points.
 const PAGE_ORIGIN: (f32, f32) = (3.0, TAB_BAR + 2.0);
 
-/// Colonne de droite de Bass, propre à la version Rust : la version JUCE, qui lit
-/// aussi `ndlr-state`, n'a pas LENGTH. Les trois lignes ont les mêmes bords.
-const BASS_COLUMN: [(&str, f32, f32, f32); 9] = [
-    ("Drone / MIDI Label", 368.0, 8.0, 64.0),
-    ("Drone / MIDI Channel", 432.0, 8.0, 96.0),
-    ("Drone / Length Label", 368.0, 48.0, 64.0),
-    ("Drone / Length / 16", 432.0, 48.0, 24.0),
-    ("Drone / Length / 32", 456.0, 48.0, 24.0),
-    ("Drone / Length / 48", 480.0, 48.0, 24.0),
-    ("Drone / Length / 64", 504.0, 48.0, 24.0),
-    ("Drone / Division Label", 368.0, 80.0, 64.0),
-    ("Drone / Division", 432.0, 80.0, 96.0),
+/// Places de Bass propres à la version Rust : la version JUCE, qui lit aussi
+/// `ndlr-state`, garde TYPE et n'a pas LENGTH. Les trois lignes et la grille sont à
+/// égale distance, et les commandes forment deux colonnes de mêmes bords.
+const BASS: [(&str, [f32; 4]); 15] = [
+    ("Drone / MIDI Label", [368.0, 8.0, 64.0, 24.0]),
+    ("Drone / MIDI Channel", [432.0, 8.0, 96.0, 24.0]),
+    ("Drone / Position Label", [8.0, 44.0, 72.0, 24.0]),
+    ("Drone / Position / 1", [80.0, 44.0, 70.0, 24.0]),
+    ("Drone / Position / 2", [150.0, 44.0, 70.0, 24.0]),
+    ("Drone / Position / 3", [220.0, 44.0, 70.0, 24.0]),
+    ("Drone / Position / 4", [290.0, 44.0, 70.0, 24.0]),
+    ("Drone / Length Label", [368.0, 44.0, 64.0, 24.0]),
+    ("Drone / Length / 16", [432.0, 44.0, 24.0, 24.0]),
+    ("Drone / Length / 32", [456.0, 44.0, 24.0, 24.0]),
+    ("Drone / Length / 48", [480.0, 44.0, 24.0, 24.0]),
+    ("Drone / Length / 64", [504.0, 44.0, 24.0, 24.0]),
+    ("Drone / Division Label", [368.0, 80.0, 64.0, 24.0]),
+    ("Drone / Division", [432.0, 80.0, 96.0, 24.0]),
+    ("Drone / Pattern Grid", [8.0, 116.0, 520.0, 292.0]),
 ];
 
 pub struct Layout {
@@ -74,7 +81,7 @@ impl Layout {
                 let number = |name: &str| item.number(name);
                 Some((item.get("id")?.to_string(), rect(number("x")?, number("y")?, number("w")?, number("h")?)))
             })
-            .chain(BASS_COLUMN.iter().map(|&(id, x, y, w)| (id.to_string(), rect(x, y, w, 24.0))))
+            .chain(BASS.iter().map(|&(id, [x, y, w, h])| (id.to_string(), rect(x, y, w, h))))
             .collect();
         Self { rects }
     }
