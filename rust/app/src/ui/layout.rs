@@ -15,22 +15,30 @@ const PAGE_ORIGIN: (f32, f32) = (3.0, TAB_BAR + 2.0);
 
 /// Places de Bass propres à la version Rust : la version JUCE, qui lit aussi
 /// `ndlr-state`, garde TYPE et n'a pas LENGTH. Les trois lignes et la grille sont à
-/// égale distance, et les commandes forment deux colonnes de mêmes bords.
-const BASS: [(&str, [f32; 4]); 15] = [
-    ("Drone / MIDI Label", [368.0, 8.0, 64.0, 24.0]),
-    ("Drone / MIDI Channel", [432.0, 8.0, 96.0, 24.0]),
+/// égale distance, les commandes forment deux colonnes de mêmes bords, et les
+/// boutons de POSITION et de SOURCE sont exactement superposés.
+const BASS: [(&str, [f32; 4]); 22] = [
+    ("Drone / Pattern Slot", [80.0, 8.0, 196.0, 24.0]),
+    ("Drone / Pattern Save", [284.0, 8.0, 64.0, 24.0]),
+    ("Drone / MIDI Label", [356.0, 8.0, 60.0, 24.0]),
+    ("Drone / MIDI Channel", [416.0, 8.0, 112.0, 24.0]),
     ("Drone / Position Label", [8.0, 44.0, 72.0, 24.0]),
-    ("Drone / Position / 1", [80.0, 44.0, 70.0, 24.0]),
-    ("Drone / Position / 2", [150.0, 44.0, 70.0, 24.0]),
-    ("Drone / Position / 3", [220.0, 44.0, 70.0, 24.0]),
-    ("Drone / Position / 4", [290.0, 44.0, 70.0, 24.0]),
-    ("Drone / Length Label", [368.0, 44.0, 64.0, 24.0]),
-    ("Drone / Length / 16", [432.0, 44.0, 24.0, 24.0]),
-    ("Drone / Length / 32", [456.0, 44.0, 24.0, 24.0]),
-    ("Drone / Length / 48", [480.0, 44.0, 24.0, 24.0]),
-    ("Drone / Length / 64", [504.0, 44.0, 24.0, 24.0]),
-    ("Drone / Division Label", [368.0, 80.0, 64.0, 24.0]),
-    ("Drone / Division", [432.0, 80.0, 96.0, 24.0]),
+    ("Drone / Position / 1", [80.0, 44.0, 67.0, 24.0]),
+    ("Drone / Position / 2", [147.0, 44.0, 67.0, 24.0]),
+    ("Drone / Position / 3", [214.0, 44.0, 67.0, 24.0]),
+    ("Drone / Position / 4", [281.0, 44.0, 67.0, 24.0]),
+    ("Drone / Length Label", [356.0, 44.0, 60.0, 24.0]),
+    ("Drone / Length / 16", [416.0, 44.0, 28.0, 24.0]),
+    ("Drone / Length / 32", [444.0, 44.0, 28.0, 24.0]),
+    ("Drone / Length / 48", [472.0, 44.0, 28.0, 24.0]),
+    ("Drone / Length / 64", [500.0, 44.0, 28.0, 24.0]),
+    ("Drone / Source Label", [8.0, 80.0, 72.0, 24.0]),
+    ("Drone / Source / Key", [80.0, 80.0, 67.0, 24.0]),
+    ("Drone / Source / Chord", [147.0, 80.0, 67.0, 24.0]),
+    ("Drone / Source / Scale", [214.0, 80.0, 67.0, 24.0]),
+    ("Drone / Source / Chromatic", [281.0, 80.0, 67.0, 24.0]),
+    ("Drone / Division Label", [356.0, 80.0, 60.0, 24.0]),
+    ("Drone / Division", [416.0, 80.0, 112.0, 24.0]),
     ("Drone / Pattern Grid", [8.0, 116.0, 520.0, 292.0]),
 ];
 

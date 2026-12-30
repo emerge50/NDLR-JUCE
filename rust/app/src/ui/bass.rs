@@ -126,7 +126,7 @@ impl Editor {
             ("Division", "DIV"),
             ("MIDI", "MIDI CH"),
         ] {
-            out.push(self.label(&format!("Drone / {place} Label"), text, 13.0, Align::Centre, colour::MUTED));
+            out.push(self.label(&format!("Drone / {place} Label"), text, 13.0, Align::Left, colour::MUTED));
         }
         let on = view.heard(dest::BASS_ON, "drone.on") != 0;
         out.push(self.toggle("Drone / On", "ON", "drone.on", on, true, green, cx));
