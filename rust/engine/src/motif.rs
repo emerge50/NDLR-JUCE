@@ -2,7 +2,7 @@
 
 use crate::chords::HarmonySettings;
 use crate::midi::MidiBuffer;
-use crate::output::{Block, NoteOutput};
+use crate::output::{Block, CLOCK_JITTER, NoteOutput};
 use crate::rhythm;
 use crate::util::{index, round_f32};
 use crate::{PPQN, division_ticks};
@@ -262,10 +262,10 @@ impl MotifPlayer {
         let mut boundary = (block.start_ppq / step_ppq - 1.0e-9).ceil() as i64;
         // Quand un pas tombe pile sur la frontière entre deux blocs, un arrondi peut
         // le faire réapparaître au début du bloc suivant. Il a déjà été joué : on le
-        // saute. Seul un vrai retour en arrière du transport relance le motif.
+        // saute, comme après un léger recul d'une horloge externe. Seul un vrai retour
+        // en arrière du transport relance le motif.
         if let Some(last) = self.last_boundary_ppq {
-            let jitter = 2.0 / block.samples_per_quarter; // deux échantillons
-            if block.start_ppq < last - jitter {
+            if block.start_ppq < last - CLOCK_JITTER {
                 self.note_counter = 0;
             } else {
                 while boundary as f64 * step_ppq <= last + 1.0e-9 {

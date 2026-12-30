@@ -4,7 +4,7 @@
 use crate::chords::HarmonySettings;
 use crate::drone;
 use crate::midi::{MidiBuffer, MidiMessage};
-use crate::output::{Block, NoteOutput};
+use crate::output::{Block, CLOCK_JITTER, NoteOutput};
 use crate::util::{round_f32, round_f64};
 use crate::{PPQN, division_ticks};
 
@@ -224,7 +224,7 @@ pub struct BassPlayer {
     pitch_bend_active: bool,
     active_step: i32,
     last_boundary: Option<i64>,
-    last_timing: (i32, i32),
+    last_division: i32,
     last_source: i32,
     last_harmony: (i32, i32),
     pattern_step: i32,
@@ -242,7 +242,7 @@ impl Default for BassPlayer {
             pitch_bend_active: false,
             active_step: 0,
             last_boundary: None,
-            last_timing: (-1, -1),
+            last_division: -1,
             last_source: -1,
             last_harmony: (-1, -1),
             pattern_step: -1,
@@ -343,8 +343,9 @@ impl BassPlayer {
         };
         let c = &mut context;
 
-        let timing = (division, length);
-        if self.last_boundary.is_some() && timing != self.last_timing {
+        // Seule DIV change la place des pas. Une nouvelle longueur, par exemple modulée,
+        // compte à partir du pas suivant : la note en cours continue sans être rejouée.
+        if self.last_boundary.is_some() && division != self.last_division {
             self.stop(c.midi, c.out, 0);
             self.last_boundary = None;
             self.ratchet = None;
@@ -357,7 +358,15 @@ impl BassPlayer {
         // ferait sinon sonner deux fois.
         let current = (harmony.root, harmony.degree);
         let harmony_changed = retrigger || current != self.last_harmony;
-        let boundary = (block.start_ppq / grid + 1.0e-9).floor() as i64;
+        let mut boundary = (block.start_ppq / grid + 1.0e-9).floor() as i64;
+        // Une horloge externe irrégulière peut reculer un peu juste après un pas : sans
+        // cela, le pas précédent rejouerait sa note, puis celui-ci la sienne.
+        if let Some(last) = self.last_boundary
+            && boundary < last
+            && last as f64 * grid - block.start_ppq < CLOCK_JITTER
+        {
+            boundary = last;
+        }
         if self.last_boundary != Some(boundary) {
             self.start_step(c, boundary, 0);
             self.last_boundary = Some(boundary);
@@ -378,7 +387,7 @@ impl BassPlayer {
         self.events_before(c, block.end_ppq);
         self.off_before(c, block.end_ppq, false);
 
-        self.last_timing = timing;
+        self.last_division = division;
         self.last_source = source;
         self.last_harmony = current;
     }
@@ -460,7 +469,7 @@ impl BassPlayer {
 
     /// Rejoue le pas en cours si ses notes ont changé pendant qu'il sonne.
     fn refresh_notes(&mut self, c: &mut Context, changed: bool) {
-        let step = self.active_step.clamp(0, c.length - 1);
+        let step = self.active_step;
         let modifier = c.modifier(step);
         let notes = c.source.notes(modifier);
         let strum_starting =

@@ -48,6 +48,18 @@ struct Pattern {
     playhead: i32,
 }
 
+impl Pattern {
+    /// Pas dont la note sonne sous la tête de lecture : le pas courant, ou un pas
+    /// précédent dont la note dure encore.
+    fn sounding(&self) -> Option<usize> {
+        let current = usize::try_from(self.playhead).ok().filter(|&step| step < self.length)?;
+        let step = (0..=current).rev().find(|&step| self.states[step] == 1)?;
+        // Un pas divisé ignore sa prolongation.
+        let extension = if drone::divider_of(self.modifiers[step]) > 1 { 0 } else { self.extensions[step] };
+        (current - step <= extension.max(0) as usize).then_some(step)
+    }
+}
+
 /// Zones de la grille, de haut en bas : variantes, barres, pas, longueur. Elle montre
 /// une mesure, la dernière du pattern.
 #[derive(Clone, Copy)]
@@ -338,14 +350,17 @@ fn paint_grid(p: &mut Painter, pattern: &Pattern) {
         p.horizontal(y, grid.plot.x, grid.plot.right(), alpha(colour::GRID, 0.14));
     }
     let bar_height = |step: usize| (grid.plot.h * pattern.velocities[step].clamp(1, 127) as f32 / 127.0).max(2.0);
+    let sounding = pattern.sounding();
+    let note_colour = |step: usize| if sounding == Some(step) { colour::YELLOW } else { colour::GREEN };
     // Notes des mesures précédentes qui durent encore.
     for step in 0..grid.first {
         let (left, right) = (grid.plot.x + 2.0, grid.gate_end(pattern, step));
         if pattern.states[step] == 1 && right > left {
             let height = bar_height(step);
             let bar = rect(left, grid.plot.bottom() - height, right - left, height);
-            p.fill(bar, colour::GREEN);
-            p.fill(rect(bar.right() - 2.0, bar.y, 2.0, bar.h), brighter(colour::GREEN, 0.35));
+            let tint = note_colour(step);
+            p.fill(bar, tint);
+            p.fill(rect(bar.right() - 2.0, bar.y, 2.0, bar.h), brighter(tint, 0.35));
         }
     }
     for step in grid.steps() {
@@ -353,14 +368,19 @@ fn paint_grid(p: &mut Painter, pattern: &Pattern) {
         let enabled = pattern.states[step] == 1;
         let current = in_range && step as i32 == pattern.playhead;
         let (x, width) = (grid.x(step) + 2.0, grid.cell_width());
-        let background = alpha(colour::GRID, if in_range { 0.11 } else { 0.045 });
+        // La tête de lecture éclaire la colonne ; seule une note qui sonne a sa barre en jaune.
+        let background = if current {
+            alpha(colour::YELLOW, 0.16)
+        } else {
+            alpha(colour::GRID, if in_range { 0.11 } else { 0.045 })
+        };
         p.fill(rect(x, grid.plot.y + 1.0, width, grid.plot.h - 2.0), background);
 
         let height = bar_height(step);
         let bar = rect(x, grid.plot.bottom() - height, (grid.gate_end(pattern, step) - x).max(2.0), height);
         let edge = rect(bar.right() - 2.0, bar.y, 2.0, bar.h);
-        if current || (enabled && in_range) {
-            let tint = if current { colour::YELLOW } else { colour::GREEN };
+        if enabled && in_range {
+            let tint = note_colour(step);
             p.fill(bar, tint);
             p.fill(edge, brighter(tint, 0.35));
         } else {
@@ -444,5 +464,34 @@ mod tests {
         // La poignée ne raccourcit que la mesure affichée.
         assert_eq!(grid.length_at(-100.0), 17);
         assert_eq!(grid.length_at(1000.0), 32);
+    }
+
+    /// Un pas éteint couvert par une note longue ne semble pas jouer : c'est la note
+    /// longue qui reste allumée.
+    #[test]
+    fn a_long_note_stays_lit_until_it_ends() {
+        let mut pattern = Pattern {
+            states: [0; MAX_STEPS],
+            velocities: [90; MAX_STEPS],
+            gates: [64; MAX_STEPS],
+            extensions: [0; MAX_STEPS],
+            modifiers: [0; MAX_STEPS],
+            length: 16,
+            first: 0,
+            playhead: -1,
+        };
+        pattern.states[0] = 1;
+        pattern.extensions[0] = 2;
+        let mut sounding = |playhead| {
+            pattern.playhead = playhead;
+            pattern.sounding()
+        };
+        assert_eq!([-1, 0, 1, 2, 3].map(&mut sounding), [None, Some(0), Some(0), Some(0), None]);
+        // Un pas allumé coupe la note longue et joue la sienne.
+        pattern.states[1] = 1;
+        assert_eq!([0, 1, 2].map(|playhead| Pattern { playhead, ..pattern }.sounding()), [Some(0), Some(1), None]);
+        pattern.states[1] = 0;
+        pattern.modifiers[0] = drone::DIVIDER_2;
+        assert_eq!(Pattern { playhead: 1, ..pattern }.sounding(), None);
     }
 }

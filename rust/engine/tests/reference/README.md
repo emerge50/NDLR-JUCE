@@ -10,6 +10,12 @@ moteur Rust et exige les mêmes événements, au même échantillon.
 - `processor.txt` : application complète (paramètres, entrée MIDI, modulation) ;
 - `projects.txt` : anciens projets et réglages obtenus après leur ouverture.
 
+Deux différences sont voulues, car le moteur C++ y rejoue des notes : quand la
+longueur de la Bass change pendant une note, et quand une horloge MIDI externe
+irrégulière recule un peu. Les blocs concernés sont listés dans `DIFFERENT_BLOCKS`
+(`tests/processor.rs` et `tests/reference.rs`), à refaire si les traces sont
+régénérées.
+
 Après un changement voulu du moteur C++, les régénérer :
 
 ```sh

@@ -9,6 +9,11 @@ use ndlr_engine::params::Params;
 use ndlr_engine::processor::Processor;
 use ndlr_engine::state::{self, Tree};
 
+/// Blocs, par numéro de ligne, où la version Rust s'écarte volontairement de la version
+/// C++, qui rejoue des notes : la longueur de la Bass change pendant une note, ou
+/// l'horloge externe recule d'une fraction de top. Voir `tests/reference/README.md`.
+const DIFFERENT_BLOCKS: &[usize] = &[6791, 6800, 6807, 10969, 11021, 11088, 30813];
+
 #[test]
 fn processor_matches_the_cpp_version() {
     let text = trace("processor.txt");
@@ -46,7 +51,8 @@ fn processor_matches_the_cpp_version() {
                 while let Some((_, line)) = lines.next_if(|(_, line)| line.starts_with('e')) {
                     expected.push(line.to_string());
                 }
-                assert_eq!(event_text(&output), expected, "{}", context());
+                let same = event_text(&output) == expected;
+                assert_eq!(same, !DIFFERENT_BLOCKS.contains(&(number + 1)), "{}", context());
                 blocks += 1;
                 events += expected.len();
             }
@@ -296,5 +302,80 @@ fn modulation_stays_on_the_chosen_bass_bars() {
         input.add(MidiMessage::controller(1, 1, 127), 0);
         processor.process_block(&input, &mut MidiBuffer::default(), 64);
         assert_eq!(processor.modulated(BASS_LENGTH), Some(longest), "LENGTH {length}");
+    }
+}
+
+/// Attaques d'un module calé sur une horloge MIDI externe irrégulière, en doubles
+/// croches. L'horloge a jusqu'à `jitter` échantillons de retard, à 120 BPM.
+fn attacks_on_a_jittery_clock(settings: &[(&str, i32)], jitter: i32) -> Vec<i32> {
+    let mut processor = Processor::new(common::RATE);
+    for module in ["motif1.on", "motif2.on", "pad.on", "drone.on"] {
+        processor.set(module, 0);
+    }
+    processor.set("transport.clockSource", 1);
+    for &(name, value) in settings {
+        processor.set(name, value);
+    }
+    let mut random = 1u32;
+    let mut next = |limit: i32| {
+        random ^= random << 13;
+        random ^= random >> 17;
+        random ^= random << 5;
+        (random % (limit + 1) as u32) as i32
+    };
+    let clocks: Vec<i32> = (0..6 * 64).map(|clock| clock * 1000 + next(jitter)).collect();
+    let (mut input, mut output) = (MidiBuffer::default(), MidiBuffer::default());
+    let mut attacks = Vec::new();
+    // Blocs d'une milliseconde, comme dans l'application.
+    for start in (0..64 * 6000 - 3000).step_by(48) {
+        input.clear();
+        for clock in clocks.iter().filter(|clock| (start..start + 48).contains(*clock)) {
+            input.add(MidiMessage::clock(), clock - start);
+        }
+        processor.process_block(&input, &mut output, 48);
+        for event in output.iter().filter(|event| event.message.is_note_on()) {
+            attacks.push((start + event.offset + 3000) / 6000);
+        }
+    }
+    attacks
+}
+
+/// Un léger recul de l'horloge ne rejoue ni la note longue ni le pas suivant.
+#[test]
+fn a_jittery_clock_plays_each_note_once() {
+    let bass = [("drone.on", 1), ("drone.type", 0), ("drone.division", 13), ("drone.patternExtension1", 2)];
+    let motif = [("motif1.on", 1), ("motif1.division", 13), ("motif1.rhythmLength", 4)];
+    for jitter in [0, 20, 50, 150] {
+        assert_eq!(attacks_on_a_jittery_clock(&bass, jitter), [0, 16, 32, 48], "Bass, {jitter} échantillons");
+        let every_step: Vec<i32> = (0..64).collect();
+        assert_eq!(attacks_on_a_jittery_clock(&motif, jitter), every_step, "Motif, {jitter} échantillons");
+    }
+}
+
+/// Moduler la longueur de la Bass ne rejoue pas la note en cours.
+#[test]
+fn modulating_the_bass_length_plays_a_held_note_once() {
+    use ndlr_engine::processor::destination::BASS_LENGTH;
+    for length in [16, 32, 48, 64] {
+        let mut processor = Processor::new(common::RATE);
+        let settings = [("motif1.on", 0), ("drone.on", 1), ("drone.type", 0), ("drone.patternExtension1", 6)];
+        let modulation = [("source", 1), ("destination", BASS_LENGTH), ("amount", 100), ("low", 50), ("on", 1)];
+        for (name, value) in settings {
+            processor.set(name, value);
+        }
+        for (name, value) in modulation {
+            processor.set(&format!("mod.slot1.{name}"), value);
+        }
+        processor.set("drone.patternLength", length);
+        processor.set("transport.play", 1);
+        let (input, mut output) = (MidiBuffer::default(), MidiBuffer::default());
+        // Sept noires à 120 BPM : la durée de la note.
+        let attacks: usize = (0..7 * 500)
+            .map(|_| {
+                processor.process_block(&input, &mut output, 48);
+                output.iter().filter(|event| event.message.is_note_on()).count()
+            })
+            .sum();
+        assert_eq!(attacks, 1, "LENGTH {length}");
     }
 }
