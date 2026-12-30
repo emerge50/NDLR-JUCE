@@ -3166,7 +3166,7 @@ dependencies = [
 
 [[package]]
 name = "ndlr"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "gpui",
  "gpui_platform",
@@ -3179,7 +3179,7 @@ dependencies = [
 
 [[package]]
 name = "ndlr-engine"
-version = "0.9.2"
+version = "0.9.3"
 dependencies = [
  "roxmltree",
  "serde_json",
