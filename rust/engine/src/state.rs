@@ -16,6 +16,11 @@ pub const ROOT_TAG: &str = "NDLRState";
 const BINARY_MAGIC: u32 = 0x2132_4356;
 const PAD_CLOSE: i32 = 0;
 
+/// Valeur numérique d'un attribut.
+pub(crate) fn number(text: &str) -> Option<f32> {
+    text.trim().parse::<f64>().ok().map(|value| value as f32)
+}
+
 /// Élément XML : attributs dans l'ordre et enfants.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tree {
@@ -33,7 +38,7 @@ impl Tree {
         self.attributes.iter().find(|(key, _)| key == name).map(|(_, value)| value.as_str())
     }
     pub fn number(&self, name: &str) -> Option<f32> {
-        self.get(name)?.trim().parse::<f64>().ok().map(|value| value as f32)
+        number(self.get(name)?)
     }
     pub fn int(&self, name: &str, fallback: i32) -> i32 {
         self.number(name).map_or(fallback, |value| value as i32)

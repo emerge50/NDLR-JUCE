@@ -13,6 +13,20 @@ pub const TAB_BAR: f32 = 38.0;
 /// Les pages d'onglets commencent sous la barre, dans une bordure de 3 points.
 const PAGE_ORIGIN: (f32, f32) = (3.0, TAB_BAR + 2.0);
 
+/// Colonne de droite de Bass, propre à la version Rust : la version JUCE, qui lit
+/// aussi `ndlr-state`, n'a pas LENGTH. Les trois lignes ont les mêmes bords.
+const BASS_COLUMN: [(&str, f32, f32, f32); 9] = [
+    ("Drone / MIDI Label", 368.0, 8.0, 64.0),
+    ("Drone / MIDI Channel", 432.0, 8.0, 96.0),
+    ("Drone / Length Label", 368.0, 48.0, 64.0),
+    ("Drone / Length / 16", 432.0, 48.0, 24.0),
+    ("Drone / Length / 32", 456.0, 48.0, 24.0),
+    ("Drone / Length / 48", 480.0, 48.0, 24.0),
+    ("Drone / Length / 64", 504.0, 48.0, 24.0),
+    ("Drone / Division Label", 368.0, 80.0, 64.0),
+    ("Drone / Division", 432.0, 80.0, 96.0),
+];
+
 pub struct Layout {
     rects: HashMap<String, Rect>,
 }
@@ -60,6 +74,7 @@ impl Layout {
                 let number = |name: &str| item.number(name);
                 Some((item.get("id")?.to_string(), rect(number("x")?, number("y")?, number("w")?, number("h")?)))
             })
+            .chain(BASS_COLUMN.iter().map(|&(id, x, y, w)| (id.to_string(), rect(x, y, w, 24.0))))
             .collect();
         Self { rects }
     }

@@ -4,7 +4,7 @@
 mod common;
 
 use common::{array, event_text, ints, message, trace};
-use ndlr_engine::midi::MidiBuffer;
+use ndlr_engine::midi::{MidiBuffer, MidiMessage};
 use ndlr_engine::params::Params;
 use ndlr_engine::processor::Processor;
 use ndlr_engine::state::{self, Tree};
@@ -217,5 +217,84 @@ fn leaving_the_euclidean_mode_keeps_the_visible_steps() {
     for step in 0..11 {
         let base = rhythm_base_step(&processor.params, 0, step);
         assert_eq!(processor.params.int(&format!("motif1.rhythmState{}", base + 1)), shown[step as usize]);
+    }
+}
+
+/// LENGTH va jusqu'à 64 pas ; un projet ou un emplacement de 16 pas garde les siens.
+#[test]
+fn a_bass_pattern_can_have_64_steps() {
+    let mut processor = Processor::new(common::RATE);
+    processor.set("drone.patternLength", 64);
+    processor.set("drone.patternState64", 1);
+    processor.set("drone.patternExtension17", 40);
+    processor.save_bass_pattern(3);
+    processor.load_bass_pattern(1);
+    assert_eq!(processor.params.int("drone.patternLength"), 16);
+    assert_eq!(processor.params.int("drone.patternState64"), 0);
+    processor.load_bass_pattern(3);
+    assert_eq!(processor.params.int("drone.patternLength"), 64);
+    assert_eq!(processor.params.int("drone.patternState64"), 1);
+    assert_eq!(processor.params.int("drone.patternExtension17"), 40);
+
+    // Emplacement enregistré par une version limitée à 16 pas.
+    let mut saved = processor.save_state();
+    let memory = saved.child_mut("DronePatternMemories").unwrap().child_mut("User3").unwrap();
+    memory.attributes.retain(|(name, _)| {
+        name.trim_start_matches(|c: char| c.is_alphabetic()).parse::<i32>().map_or(true, |step| step <= 16)
+    });
+    memory.set("patternLength", 16);
+    processor.load_state(saved);
+    processor.load_bass_pattern(3);
+    assert_eq!(processor.params.int("drone.patternLength"), 16);
+    assert_eq!(processor.params.int("drone.patternState64"), 0);
+}
+
+/// Pas de doubles croches sur lesquels la Bass attaque, pendant deux tours.
+fn bass_attacks(length: i32) -> Vec<i32> {
+    let mut processor = Processor::new(common::RATE);
+    processor.set("motif1.on", 0);
+    processor.set("drone.on", 1);
+    processor.set("drone.type", 0);
+    processor.set("drone.division", 13);
+    processor.set("drone.patternLength", length);
+    for step in [1, 17, 41, 64] {
+        processor.set(&format!("drone.patternState{step}"), 1);
+        processor.set(&format!("drone.patternExtension{step}"), 0);
+    }
+    processor.set("transport.play", 1);
+    let (input, mut output) = (MidiBuffer::default(), MidiBuffer::default());
+    // Un bloc = un pas : 48 kHz, 120 BPM.
+    (0..2 * length)
+        .filter(|step| {
+            processor.process_block(&input, &mut output, 6000);
+            assert_eq!(processor.engine.bass().pattern_step(), step % length);
+            output.iter().any(|event| event.message.is_note_on())
+        })
+        .collect()
+}
+
+#[test]
+fn every_step_of_a_long_bass_pattern_plays() {
+    assert_eq!(bass_attacks(16), [0, 16]);
+    assert_eq!(bass_attacks(32), [0, 16, 32, 48]);
+    assert_eq!(bass_attacks(48), [0, 16, 40, 48, 64, 88]);
+    assert_eq!(bass_attacks(64), [0, 16, 40, 63, 64, 80, 104, 127]);
+}
+
+/// Un projet de 16 pas dont la longueur est modulée ne change pas de son.
+#[test]
+fn modulation_stays_on_the_chosen_bass_rows() {
+    use ndlr_engine::processor::destination::BASS_LENGTH;
+    for (length, longest) in [(5, 16), (16, 16), (17, 32), (64, 64)] {
+        let mut processor = Processor::new(common::RATE);
+        processor.set("drone.patternLength", length);
+        processor.set("mod.slot1.on", 1);
+        processor.set("mod.slot1.source", 6);
+        processor.set("mod.slot1.destination", BASS_LENGTH);
+        processor.set("mod.slot1.amount", 100);
+        let mut input = MidiBuffer::default();
+        input.add(MidiMessage::controller(1, 1, 127), 0);
+        processor.process_block(&input, &mut MidiBuffer::default(), 64);
+        assert_eq!(processor.modulated(BASS_LENGTH), Some(longest), "LENGTH {length}");
     }
 }
