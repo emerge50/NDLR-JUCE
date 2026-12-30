@@ -126,7 +126,7 @@ fn bass_values(project: &Tree, slot: i32) -> SlotValues {
     let mut values: SlotValues =
         BASS_FIELDS.iter().map(|&(name, initial)| (format!("drone.{name}"), read(name, initial))).collect();
     for step in 1..=bass::MAX_STEPS {
-        // Pattern initial : un seul pas, long de toute la première ligne.
+        // Pattern initial : un seul pas, long de toute la première mesure.
         let first = step == 1;
         let extension = if memory.is_none() && first { 15 } else { 0 };
         for ((parameter, name), initial) in BASS_STEPS.into_iter().zip([first as i32, 90, 127, extension, 0]) {

@@ -1,8 +1,8 @@
-//! Onglet Bass : grille de 1 à 4 lignes de 16 pas, avec durées et variantes de chaque pas.
+//! Onglet Bass : pattern de 1 à 4 mesures de 16 pas, affichées une par une, avec durées et variantes de chaque pas.
 
 use gpui::{AnyElement, Context, CursorStyle, IntoElement, Window};
 use ndlr_engine::DIVISION_NAMES;
-use ndlr_engine::bass::{self, MAX_STEPS, ROW_STEPS};
+use ndlr_engine::bass::{self, BAR_STEPS, MAX_STEPS};
 use ndlr_engine::drone::{self, Family};
 use ndlr_engine::processor::destination as dest;
 
@@ -44,90 +44,71 @@ struct Pattern {
     extensions: [i32; MAX_STEPS],
     modifiers: [i32; MAX_STEPS],
     length: usize,
-    /// Lignes affichées, d'après LENGTH et non d'après la longueur modulée.
-    rows: usize,
+    /// Premier pas affiché, d'après LENGTH et non d'après la longueur modulée.
+    first: usize,
     playhead: i32,
 }
 
-/// Zones d'une ligne, de haut en bas : variantes, barres, pas.
+/// Zones de la grille, de haut en bas : variantes, barres, pas, longueur. Elle montre
+/// une mesure, la dernière du pattern.
 #[derive(Clone, Copy)]
-struct Row {
+struct Grid {
+    first: usize,
     modifiers: Rect,
     plot: Rect,
     toggles: Rect,
-}
-
-/// Lignes de 16 pas, puis longueur de la dernière.
-#[derive(Clone, Copy)]
-struct Grid {
-    rows: usize,
-    lines: Rect,
     range: Rect,
     step_width: f32,
 }
 
 impl Grid {
-    fn new(area: Rect, rows: usize) -> Self {
-        let mut lines = area.inset(3.0, 0.0);
-        lines.take_bottom(11.0);
+    fn new(area: Rect, first: usize) -> Self {
+        let mut rows = area.inset(3.0, 0.0);
+        let modifiers = rows.take_top(24.0);
+        rows.take_bottom(11.0);
+        let toggles = rows.take_bottom(30.0);
         let range = area.inset(5.0, 2.0).take_bottom(6.0);
-        Self { rows, lines, range, step_width: lines.w / ROW_STEPS as f32 }
+        Self { first, modifiers, plot: rows, toggles, range, step_width: rows.w / BAR_STEPS as f32 }
     }
-    fn row_height(&self) -> f32 {
-        self.lines.h / self.rows as f32
+    /// Pas affichés.
+    fn steps(&self) -> std::ops::Range<usize> {
+        self.first..self.first + BAR_STEPS
     }
-    fn row(&self, row: usize) -> Row {
-        // Moins de place par ligne : les cases rétrécissent, les barres en gardent plus de la moitié.
-        let (modifiers, toggles) = [(24.0, 30.0), (22.0, 26.0), (18.0, 20.0), (16.0, 16.0)][self.rows - 1];
-        let height = self.row_height();
-        let mut plot = rect(self.lines.x, self.lines.y + row as f32 * height, self.lines.w, height);
-        let modifiers = plot.take_top(modifiers);
-        let toggles = plot.take_bottom(toggles);
-        Row { modifiers, plot, toggles }
-    }
-    fn row_at(&self, y: f32) -> usize {
-        (((y - self.lines.y) / self.row_height()).max(0.0) as usize).min(self.rows - 1)
-    }
-    fn x(&self, column: usize) -> f32 {
-        self.lines.x + column as f32 * self.step_width
+    /// À gauche de la grille pour un pas des mesures précédentes.
+    fn x(&self, step: usize) -> f32 {
+        self.plot.x + (step as f32 - self.first as f32) * self.step_width
     }
     fn cell_width(&self) -> f32 {
         (self.step_width - 4.0).max(1.0)
     }
     fn step(&self, at: (f32, f32)) -> usize {
-        let column = (((at.0 - self.lines.x) / self.step_width).max(0.0) as usize).min(ROW_STEPS - 1);
-        self.row_at(at.1) * ROW_STEPS + column
-    }
-    /// Pas des lignes qui précèdent la dernière, la seule que la poignée raccourcit.
-    fn full_steps(&self) -> usize {
-        (self.rows - 1) * ROW_STEPS
+        self.first + (((at.0 - self.plot.x) / self.step_width).max(0.0) as usize).min(BAR_STEPS - 1)
     }
     fn range_width(&self, length: usize) -> f32 {
-        self.range.w * length.saturating_sub(self.full_steps()).min(ROW_STEPS) as f32 / ROW_STEPS as f32
+        self.range.w * length.saturating_sub(self.first).min(BAR_STEPS) as f32 / BAR_STEPS as f32
     }
     fn range_handle(&self, length: usize) -> Rect {
         rect(self.range.x + self.range_width(length) - 2.5, self.range.y - 2.0, 5.0, self.range.h + 4.0)
     }
-    /// Ligne et abscisse de la fin de la note du pas, qui peut couvrir les pas suivants.
-    fn gate_end(&self, pattern: &Pattern, step: usize) -> (usize, f32) {
-        let longest = (self.rows * ROW_STEPS).min(pattern.length).saturating_sub(step + 1);
-        let last = step + (pattern.extensions[step].max(0) as usize).min(longest);
+    /// Longueur du pattern quand la poignée est en `x`.
+    fn length_at(&self, x: f32) -> usize {
+        let steps = BAR_STEPS as f32;
+        self.first + ((x - self.range.x) / self.range.w * steps).round().clamp(1.0, steps) as usize
+    }
+    /// Fin de la note du pas, qui peut couvrir les pas suivants.
+    fn gate_end(&self, pattern: &Pattern, step: usize) -> f32 {
+        let longest = (pattern.length as i32 - step as i32 - 1).max(0);
+        let extension = pattern.extensions[step].clamp(0, longest) as f32;
         let gate = pattern.gates[step].clamp(5, 127) as f32 / 127.0;
-        (last / ROW_STEPS, self.x(last % ROW_STEPS) + 2.0 + self.cell_width() * gate)
+        (self.x(step) + 2.0 + extension * self.step_width + self.cell_width() * gate).min(self.plot.right())
     }
     fn gate_near(&self, pattern: &Pattern, at: (f32, f32)) -> Option<usize> {
-        let row = self.row_at(at.1);
-        self.row(row).plot.contains(at).then_some(())?;
+        self.plot.contains(at).then_some(())?;
         (0..pattern.length).find(|&step| {
-            let (end_row, x) = self.gate_end(pattern, step);
-            pattern.states[step] == 1 && end_row == row && (at.0 - x).abs() <= 6.0
+            let end = self.gate_end(pattern, step);
+            // Une note finie avant la mesure affichée ne se règle pas ici.
+            pattern.states[step] == 1 && end > self.plot.x && (at.0 - end).abs() <= 6.0
         })
-    }
-    /// Durée, en 127e de pas, d'une note du pas `step` qui finirait en `at`.
-    fn note_units(&self, step: usize, at: (f32, f32)) -> i32 {
-        let rows = self.row_at(at.1) as f32 - (step / ROW_STEPS) as f32;
-        let columns = (at.0 - self.x(step % ROW_STEPS) - 2.0) / self.step_width;
-        ((rows * ROW_STEPS as f32 + columns) * 127.0).round() as i32
     }
     fn is_on_range(&self, pattern: &Pattern, at: (f32, f32)) -> bool {
         self.range_handle(pattern.length).inset(-7.0, -5.0).contains(at)
@@ -181,10 +162,11 @@ impl Editor {
         out.push(self.param_combo("Drone / Position", "drone.position", value, 0, &POSITION_NAMES, green, true, cx));
         let value = view.heard(dest::BASS_TYPE, "drone.type");
         out.push(self.param_combo("Drone / Type", "drone.type", value, 0, &TYPE_NAMES, green, true, cx));
-        let rows = self.bass_rows();
-        for row in 1..=4 {
-            let steps = row * ROW_STEPS;
-            let style = ButtonStyle::Choice { selected: row == rows, first: row == 1, last: row == 4 };
+        // Chaque bouton règle la longueur et affiche la dernière mesure jouée.
+        let bars = self.bass_bars();
+        for bar in 1..=4 {
+            let steps = bar * BAR_STEPS;
+            let style = ButtonStyle::Choice { selected: bar == bars, first: bar == 1, last: bar == 4 };
             let place = format!("Drone / Length / {steps}");
             out.push(self.button(&place, &steps.to_string(), 14.0, style, true, green, cx, move |this, _, _, _| {
                 this.set("drone.patternLength", steps as i32);
@@ -211,8 +193,8 @@ impl Editor {
         self.view.bass_used.iter().enumerate().map(text).collect()
     }
 
-    fn bass_rows(&self) -> usize {
-        bass::rows(self.view.params.int("drone.patternLength"))
+    fn bass_bars(&self) -> usize {
+        bass::bars(self.view.params.int("drone.patternLength"))
     }
 
     fn bass_pattern(&self) -> Pattern {
@@ -224,7 +206,7 @@ impl Editor {
             extensions: params.steps("drone.patternExtension"),
             modifiers: params.steps("drone.patternModifier"),
             length: self.view.heard(dest::BASS_LENGTH, "drone.patternLength").clamp(1, MAX_STEPS as i32) as usize,
-            rows: self.bass_rows(),
+            first: (self.bass_bars() - 1) * BAR_STEPS,
             playhead: self.view.bass_step,
         }
     }
@@ -248,28 +230,25 @@ impl Editor {
 
     fn press_grid(&mut self, press: Press, window: &mut Window) {
         let pattern = self.bass_pattern();
-        let grid = Grid::new(press.local(), pattern.rows);
+        let grid = Grid::new(press.local(), pattern.first);
         let step = grid.step(press.at);
-        let row = grid.row(step / ROW_STEPS);
         if !press.right && grid.is_on_range(&pattern, press.at) {
             self.follow(press, move |this, now| {
-                let columns = ROW_STEPS as f32;
-                let length = ((now.at.0 - grid.range.x) / grid.range.w * columns).round().clamp(1.0, columns);
-                this.set("drone.patternLength", (grid.full_steps() + length as usize) as i32);
+                this.set("drone.patternLength", grid.length_at(now.at.0) as i32);
             });
-        } else if row.modifiers.contains(press.at) {
+        } else if grid.modifiers.contains(press.at) {
             if press.right || press.clicks > 1 {
                 self.set_step("Modifier", step, drone::NONE);
             } else {
-                let cell = rect(grid.x(step % ROW_STEPS), row.modifiers.y, grid.step_width, row.modifiers.h);
+                let cell = rect(grid.x(step), 0.0, grid.step_width, grid.modifiers.h);
                 let items = modifier_items(step, pattern.modifiers[step]);
                 self.open_menu(cell.offset(press.area.x, press.area.y), colour::GREEN, items, window);
             }
         } else if press.right {
             // Rien d'autre ne se règle au clic droit.
-        } else if row.toggles.contains(press.at) {
+        } else if grid.toggles.contains(press.at) {
             self.set_step("State", step, (pattern.states[step] != 1) as i32);
-        } else if row.plot.contains(press.at) {
+        } else if grid.plot.contains(press.at) {
             if press.clicks == 2 {
                 self.set_step("Velocity", step, 90);
                 self.set_step("Gate", step, 127);
@@ -277,13 +256,14 @@ impl Editor {
             } else if let Some(step) = grid.gate_near(&pattern, press.at) {
                 self.follow(press, move |this, now| {
                     let longest = (pattern.length - step) as i32 * 127;
-                    let (gate, extension) = split_length(grid.note_units(step, now.at).clamp(5, longest));
+                    let length = (now.at.0 - grid.x(step) - 2.0) / grid.step_width * 127.0;
+                    let (gate, extension) = split_length((length.round() as i32).clamp(5, longest));
                     this.set_step("Gate", step, gate);
                     this.set_step("Extension", step, extension);
                 });
             } else {
                 let velocity = move |this: &mut Editor, now: Press| {
-                    let level = ((row.plot.bottom() - now.at.1) / row.plot.h).clamp(0.0, 1.0);
+                    let level = ((grid.plot.bottom() - now.at.1) / grid.plot.h).clamp(0.0, 1.0);
                     this.set_step("Velocity", step, ((level * 127.0).round() as i32).max(1));
                 };
                 velocity(self, press);
@@ -335,12 +315,11 @@ fn modifier_items(step: usize, current: i32) -> Vec<MenuItem> {
 }
 
 fn paint_grid(p: &mut Painter, pattern: &Pattern) {
-    let grid = Grid::new(p.area(), pattern.rows);
+    let grid = Grid::new(p.area(), pattern.first);
     if let Some(at) = p.mouse {
-        let row = grid.row(grid.row_at(at.1));
         let style = if grid.is_on_range(pattern, at) || grid.gate_near(pattern, at).is_some() {
             CursorStyle::ResizeLeftRight
-        } else if row.modifiers.contains(at) || row.toggles.contains(at) {
+        } else if grid.modifiers.contains(at) || grid.toggles.contains(at) {
             CursorStyle::PointingHand
         } else {
             CursorStyle::ResizeUpDown
@@ -348,74 +327,65 @@ fn paint_grid(p: &mut Painter, pattern: &Pattern) {
         p.window.set_window_cursor_style(style);
     }
     p.fill(p.area(), colour::FIELD);
-    for column in 0..=ROW_STEPS {
+    for column in 0..=BAR_STEPS {
         let strength = if column % 4 == 0 { 0.42 } else { 0.20 };
-        p.vertical(grid.x(column), 0.0, grid.lines.bottom(), alpha(colour::GRID, strength));
+        p.vertical(grid.x(grid.first + column), 0.0, grid.toggles.bottom(), alpha(colour::GRID, strength));
     }
-    for row in 0..grid.rows {
-        let Row { modifiers, plot, .. } = grid.row(row);
-        if row > 0 {
-            p.horizontal(modifiers.y, plot.x, plot.right(), alpha(colour::GRID, 0.42));
-        }
-        for line in 1..4 {
-            let y = plot.y + plot.h * line as f32 / 4.0;
-            p.horizontal(y, plot.x, plot.right(), alpha(colour::GRID, 0.14));
+    for line in 1..4 {
+        let y = grid.plot.y + grid.plot.h * line as f32 / 4.0;
+        p.horizontal(y, grid.plot.x, grid.plot.right(), alpha(colour::GRID, 0.14));
+    }
+    let bar_height = |step: usize| (grid.plot.h * pattern.velocities[step].clamp(1, 127) as f32 / 127.0).max(2.0);
+    // Notes des mesures précédentes qui durent encore.
+    for step in 0..grid.first {
+        let (left, right) = (grid.plot.x + 2.0, grid.gate_end(pattern, step));
+        if pattern.states[step] == 1 && right > left {
+            let height = bar_height(step);
+            let bar = rect(left, grid.plot.bottom() - height, right - left, height);
+            p.fill(bar, colour::GREEN);
+            p.fill(rect(bar.right() - 2.0, bar.y, 2.0, bar.h), brighter(colour::GREEN, 0.35));
         }
     }
-    for step in 0..grid.rows * ROW_STEPS {
-        let first_row = step / ROW_STEPS;
-        let row = grid.row(first_row);
+    for step in grid.steps() {
         let in_range = step < pattern.length;
         let enabled = pattern.states[step] == 1;
         let current = in_range && step as i32 == pattern.playhead;
-        let (x, width) = (grid.x(step % ROW_STEPS) + 2.0, grid.cell_width());
+        let (x, width) = (grid.x(step) + 2.0, grid.cell_width());
         let background = alpha(colour::GRID, if in_range { 0.11 } else { 0.045 });
-        p.fill(rect(x, row.plot.y + 1.0, width, row.plot.h - 2.0), background);
+        p.fill(rect(x, grid.plot.y + 1.0, width, grid.plot.h - 2.0), background);
 
-        let (fill, edge) = if current || (enabled && in_range) {
+        let height = bar_height(step);
+        let bar = rect(x, grid.plot.bottom() - height, (grid.gate_end(pattern, step) - x).max(2.0), height);
+        let edge = rect(bar.right() - 2.0, bar.y, 2.0, bar.h);
+        if current || (enabled && in_range) {
             let tint = if current { colour::YELLOW } else { colour::GREEN };
-            (alpha(tint, 1.0), alpha(brighter(tint, 0.35), 1.0))
+            p.fill(bar, tint);
+            p.fill(edge, brighter(tint, 0.35));
         } else {
             let strength = if in_range { 0.28 } else { 0.12 };
-            (alpha(colour::GRID, strength), alpha(brighter(colour::GRID, 0.35), strength))
-        };
-        // Une note longue continue au début des lignes suivantes.
-        let height = (row.plot.h * pattern.velocities[step].clamp(1, 127) as f32 / 127.0).max(2.0);
-        let (last_row, end) = grid.gate_end(pattern, step);
-        for line in first_row..=last_row {
-            let plot = grid.row(line).plot;
-            let left = if line == first_row { x } else { plot.x + 2.0 };
-            let right = if line == last_row { end } else { plot.right() };
-            let bar = rect(left, plot.bottom() - height, (right - left).max(2.0), height);
-            p.fill(bar, fill);
-            if line == last_row {
-                p.fill(rect(bar.right() - 2.0, bar.y, 2.0, bar.h), edge);
-            }
+            p.fill(bar, alpha(colour::GRID, strength));
+            p.fill(edge, alpha(brighter(colour::GRID, 0.35), strength));
         }
 
         let modifier = pattern.modifiers[step];
         if modifier != drone::NONE {
             let (border, text) = modifier_colours(modifier);
-            let cell = rect(x, row.modifiers.y + 2.0, width, row.modifiers.h - 4.0);
+            let cell = rect(x, 2.0, width, grid.modifiers.h - 4.0);
             p.outline(cell, 2.0, 1.4, alpha(border, if in_range { 0.92 } else { 0.28 }));
             let size = (width / 3.2).clamp(7.0, 10.0);
             let tint = alpha(text, if in_range { 1.0 } else { 0.34 });
             p.text(&drone::label(modifier), cell, size, true, Align::Centre, tint);
         }
 
-        let toggle = rect(x, row.toggles.y + 2.0, width, row.toggles.h - 4.0);
+        let toggle = rect(x, grid.toggles.y + 2.0, width, grid.toggles.h - 4.0);
         let fill = if enabled && in_range {
             alpha(colour::GREEN, 0.92)
         } else {
             alpha(colour::GRID, if in_range { 0.20 } else { 0.08 })
         };
         p.round(toggle, 3.0, fill);
-        // Sur quatre lignes, la case n'a de place que pour son numéro.
-        if enabled && toggle.h >= 16.0 {
-            p.fill(
-                rect(toggle.x + toggle.w * 0.32, toggle.y + 4.0_f32.min(toggle.h - 14.0), toggle.w * 0.36, 2.0),
-                0xd33a32,
-            );
+        if enabled {
+            p.fill(rect(toggle.x + toggle.w * 0.32, toggle.y + 4.0, toggle.w * 0.36, 2.0), 0xd33a32);
         }
         let tint = if current {
             alpha(colour::YELLOW, 1.0)
@@ -450,28 +420,27 @@ mod tests {
     }
 
     #[test]
-    fn a_note_can_end_on_another_row() {
+    fn a_long_note_continues_on_the_next_bar() {
         let mut pattern = Pattern {
             states: [0; MAX_STEPS],
             velocities: [90; MAX_STEPS],
             gates: [127; MAX_STEPS],
             extensions: [0; MAX_STEPS],
             modifiers: [0; MAX_STEPS],
-            length: 64,
-            rows: 4,
+            length: 32,
+            first: 16,
             playhead: -1,
         };
         pattern.states[14] = 1;
         pattern.extensions[14] = 3;
-        let grid = Grid::new(rect(0.0, 0.0, 520.0, 296.0), 4);
-        let (row, x) = grid.gate_end(&pattern, 14);
-        assert_eq!(row, 1);
-        let at = (x, grid.row(1).plot.y + 1.0);
+        let grid = Grid::new(rect(0.0, 0.0, 520.0, 296.0), pattern.first);
+        let at = (grid.gate_end(&pattern, 14), grid.plot.y + 1.0);
         assert_eq!(grid.step(at), 17);
         assert_eq!(grid.gate_near(&pattern, at), Some(14));
-        assert_eq!(split_length(grid.note_units(14, at)).1, 3);
-        // Limitée à la longueur du pattern.
-        pattern.length = 16;
-        assert_eq!(grid.gate_end(&pattern, 14).0, 0);
+        pattern.extensions[14] = 1;
+        assert_eq!(grid.gate_near(&pattern, (grid.plot.x + 1.0, at.1)), None);
+        // La poignée ne raccourcit que la mesure affichée.
+        assert_eq!(grid.length_at(-100.0), 17);
+        assert_eq!(grid.length_at(1000.0), 32);
     }
 }

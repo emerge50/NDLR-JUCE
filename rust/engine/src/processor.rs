@@ -749,8 +749,8 @@ impl Processor {
     fn modulate(&mut self, s: &mut Settings, lfo_values: [f32; 3], output: &mut MidiBuffer) {
         self.modulated = [None; dest::COUNT];
         let slots = s.slots;
-        // La longueur de la Bass varie sur les lignes choisies avec LENGTH.
-        let bass_length = (bass::rows(s.bass.pattern_length) * bass::ROW_STEPS) as i32;
+        // La longueur de la Bass varie sur les mesures choisies avec LENGTH.
+        let bass_length = (bass::bars(s.bass.pattern_length) * bass::BAR_STEPS) as i32;
         for (number, slot) in slots.iter().enumerate() {
             let sent = self.sent_cc[number].take();
             // Un LFO SYNC ne module rien à l'arrêt ; la première valeur au

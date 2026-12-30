@@ -16,13 +16,13 @@ pub const SOURCE_CHORD: i32 = 1;
 pub const SOURCE_SCALE: i32 = 2;
 pub const SOURCE_CHROMATIC: i32 = 3;
 
-/// Longueur maximale du pattern, en lignes de 16 pas : LENGTH vaut 16, 32, 48 ou 64.
-pub const ROW_STEPS: usize = 16;
-pub const MAX_STEPS: usize = 4 * ROW_STEPS;
+/// Le pattern compte 1 à 4 mesures de 16 pas : LENGTH vaut 16, 32, 48 ou 64.
+pub const BAR_STEPS: usize = 16;
+pub const MAX_STEPS: usize = 4 * BAR_STEPS;
 
-/// Lignes de 16 pas qui contiennent un pattern de `length` pas.
-pub fn rows(length: i32) -> usize {
-    (length.clamp(1, MAX_STEPS as i32) as usize).div_ceil(ROW_STEPS)
+/// Mesures de 16 pas qui contiennent un pattern de `length` pas.
+pub fn bars(length: i32) -> usize {
+    (length.clamp(1, MAX_STEPS as i32) as usize).div_ceil(BAR_STEPS)
 }
 
 const SLIDE_POINTS: i32 = 16;

@@ -283,7 +283,7 @@ fn every_step_of_a_long_bass_pattern_plays() {
 
 /// Un projet de 16 pas dont la longueur est modulée ne change pas de son.
 #[test]
-fn modulation_stays_on_the_chosen_bass_rows() {
+fn modulation_stays_on_the_chosen_bass_bars() {
     use ndlr_engine::processor::destination::BASS_LENGTH;
     for (length, longest) in [(5, 16), (16, 16), (17, 32), (64, 64)] {
         let mut processor = Processor::new(common::RATE);
