@@ -3,7 +3,7 @@
 //!
 //! `NDLR_TRACE=/chemin cargo test` compare une autre trace.
 
-use ndlr_engine::bass::BassSettings;
+use ndlr_engine::bass::{BassSettings, MAX_STEPS};
 use ndlr_engine::chords::{HarmonySettings, PadSettings};
 use ndlr_engine::clock::{MidiClockTransport, OutputState};
 use ndlr_engine::midi::MidiBuffer;
@@ -85,6 +85,11 @@ fn harmony(v: &[i32]) -> HarmonySettings {
     }
 }
 
+/// La version JUCE n'a que 16 pas ; les suivants sont vides.
+fn steps(v: &[i32], at: usize) -> [i32; MAX_STEPS] {
+    std::array::from_fn(|step| if step < 16 { v[at + step] } else { 0 })
+}
+
 fn bass(v: &[i32]) -> BassSettings {
     BassSettings {
         enabled: v[0] != 0,
@@ -95,11 +100,11 @@ fn bass(v: &[i32]) -> BassSettings {
         pattern_length: v[5],
         velocity: v[6],
         midi_channel: v[7],
-        pattern_state: array(v, 10),
-        pattern_velocity: array(v, 26),
-        pattern_gate: array(v, 42),
-        pattern_extension: array(v, 58),
-        pattern_modifier: array(v, 74),
+        pattern_state: steps(v, 10),
+        pattern_velocity: steps(v, 26),
+        pattern_gate: steps(v, 42),
+        pattern_extension: steps(v, 58),
+        pattern_modifier: steps(v, 74),
     }
 }
 

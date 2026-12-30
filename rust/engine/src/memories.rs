@@ -2,11 +2,14 @@
 //!
 //! Choisir un emplacement le charge ; seul SAVE le modifie.
 
+use std::collections::HashMap;
+
+use crate::bass;
 use crate::motif::{MotifSettings, factory_pattern_value};
 use crate::params::Params;
 use crate::processor::Processor;
 use crate::rhythm;
-use crate::state::Tree;
+use crate::state::{Tree, number};
 
 const RHYTHMS: &str = "RhythmMemories";
 const BASS_PATTERNS: &str = "DronePatternMemories";
@@ -115,11 +118,15 @@ fn rhythm_values(project: &Tree, motif: usize, slot: i32) -> SlotValues {
 
 fn bass_values(project: &Tree, slot: i32) -> SlotValues {
     let memory = used_memory(project, BASS_PATTERNS, &format!("User{slot}"));
-    let read = |name: &str, initial| memory.map_or(initial, |memory| memory.int(name, initial));
+    // Relu à chaque image : un index évite de parcourir les 320 attributs pour chacun.
+    let saved: HashMap<&str, &str> = memory
+        .map(|memory| memory.attributes.iter().map(|(name, value)| (name.as_str(), value.as_str())).collect())
+        .unwrap_or_default();
+    let read = |name: &str, initial| saved.get(name).and_then(|value| number(value)).map_or(initial, |v| v as i32);
     let mut values: SlotValues =
         BASS_FIELDS.iter().map(|&(name, initial)| (format!("drone.{name}"), read(name, initial))).collect();
-    for step in 1..=16 {
-        // Pattern initial : un seul pas, long de toute la grille.
+    for step in 1..=bass::MAX_STEPS {
+        // Pattern initial : un seul pas, long de toute la première mesure.
         let first = step == 1;
         let extension = if memory.is_none() && first { 15 } else { 0 };
         for ((parameter, name), initial) in BASS_STEPS.into_iter().zip([first as i32, 90, 127, extension, 0]) {
@@ -245,7 +252,7 @@ impl Processor {
         for (name, _) in BASS_FIELDS {
             memory.set(name, self.params.int(&format!("drone.{name}")));
         }
-        for step in 1..=16 {
+        for step in 1..=bass::MAX_STEPS {
             for (parameter, name) in BASS_STEPS {
                 memory.set(&format!("{name}{step}"), self.params.int(&format!("drone.{parameter}{step}")));
             }

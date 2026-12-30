@@ -165,7 +165,7 @@ impl Editor {
     ) -> AnyElement {
         self.combo_in(self.layout.rect(place), place, text, accent, enabled, cx, items)
     }
-    fn combo_in(
+    pub fn combo_in(
         &self,
         r: Rect,
         place: &str,

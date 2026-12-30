@@ -35,6 +35,15 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   [`ndlr-state`](../ndlr-state), et celle d'un état chargé est ignorée.
 - Dans Harmonic Engine 2, des curseurs remplacent les boutons `-` et `+`, comme
   dans Perlin Noise. La valeur suit le nom ; cliquer dessus pour la saisir.
+- Dans Bass, `LENGTH` donne au pattern 16, 32, 48 ou 64 pas et affiche la
+  dernière mesure jouée : `16` montre les pas 1 à 16, `32` les pas 17 à 32, etc.
+  Les pas des autres mesures sont conservés. La poignée du bas raccourcit la
+  mesure affichée. La version JUCE ne lit que les 16 premiers pas d'un tel
+  projet. `Bass Pattern Length`, dans la matrice, varie de 1 au nombre de pas
+  choisi.
+- Bass n'a pas de réglage `TYPE`. Un projet garde les notes choisies avec la
+  version JUCE ou une version précédente ; sinon, la basse joue la fondamentale et
+  l'octave. `POSITION` a quatre boutons au lieu d'un menu.
 - Les réglages sont séparés de ceux de la version JUCE, dans `~/Library/Application
   Support/NDLR Rust`. Un état enregistré par la version JUCE s'ouvre
   avec `OPTIONS` > `Load a saved state...`.

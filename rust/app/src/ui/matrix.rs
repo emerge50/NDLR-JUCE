@@ -5,6 +5,7 @@ use ndlr_engine::params::MOD_DESTINATION_NAMES;
 use ndlr_engine::processor::destination as dest;
 
 use super::Editor;
+use super::menu::MenuItem;
 use super::painter::{Align, Painter, alpha, colour, rect};
 use super::widgets::{Elements, drawing};
 
@@ -39,7 +40,16 @@ impl Editor {
                 out.push(self.channel_combo(&place("CC Channel"), &id("ccChannel"), 0, green, cx));
             }
             let (id, place) = (id("destination"), place("Destination"));
-            out.push(self.param_combo_in(r, &place, &id, destination, 0, &MOD_DESTINATION_NAMES, green, true, cx));
+            let text = MOD_DESTINATION_NAMES[destination as usize];
+            out.push(self.combo_in(r, &place, text, green, true, cx, move |_| {
+                // Bass n'a plus de réglage TYPE : seul un slot qui le module déjà le propose.
+                let offered = |&(choice, _): &(i32, &str)| choice != dest::BASS_TYPE || choice == destination;
+                let entry = |(choice, name): (i32, &str)| {
+                    let id = id.clone();
+                    MenuItem::action(name, move |this, _, _| this.set(&id, choice)).ticked(choice == destination)
+                };
+                (0..).zip(MOD_DESTINATION_NAMES).filter(offered).map(entry).collect()
+            }));
             let amount = self.param_knob(&format!("mod.slot{slot}.amount"), green);
             out.push(self.knob(&format!("Matrix 2 / Slot {slot} Amount"), amount, cx));
             out.push(self.range(slot, cx));

@@ -1,4 +1,4 @@
-//! Bass (ex-Drone) : pattern de 16 pas, transpositions, slides, accords, strums
+//! Bass (ex-Drone) : pattern de 64 pas au plus, transpositions, slides, accords, strums
 //! et divisions de pas.
 
 use crate::chords::HarmonySettings;
@@ -16,6 +16,15 @@ pub const SOURCE_CHORD: i32 = 1;
 pub const SOURCE_SCALE: i32 = 2;
 pub const SOURCE_CHROMATIC: i32 = 3;
 
+/// Le pattern compte 1 à 4 mesures de 16 pas : LENGTH vaut 16, 32, 48 ou 64.
+pub const BAR_STEPS: usize = 16;
+pub const MAX_STEPS: usize = 4 * BAR_STEPS;
+
+/// Mesures de 16 pas qui contiennent un pattern de `length` pas.
+pub fn bars(length: i32) -> usize {
+    (length.clamp(1, MAX_STEPS as i32) as usize).div_ceil(BAR_STEPS)
+}
+
 const SLIDE_POINTS: i32 = 16;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -29,16 +38,16 @@ pub struct BassSettings {
     pub velocity: i32,
     pub midi_channel: i32,
     /// 1 = le pas joue.
-    pub pattern_state: [i32; 16],
-    pub pattern_velocity: [i32; 16],
-    pub pattern_gate: [i32; 16],
-    pub pattern_extension: [i32; 16],
-    pub pattern_modifier: [i32; 16],
+    pub pattern_state: [i32; MAX_STEPS],
+    pub pattern_velocity: [i32; MAX_STEPS],
+    pub pattern_gate: [i32; MAX_STEPS],
+    pub pattern_extension: [i32; MAX_STEPS],
+    pub pattern_modifier: [i32; MAX_STEPS],
 }
 
 impl Default for BassSettings {
     fn default() -> Self {
-        let mut pattern_state = [2; 16];
+        let mut pattern_state = [2; MAX_STEPS];
         pattern_state[0] = 1;
         Self {
             enabled: false,
@@ -50,10 +59,10 @@ impl Default for BassSettings {
             velocity: 90,
             midi_channel: 2,
             pattern_state,
-            pattern_velocity: [90; 16],
-            pattern_gate: [127; 16],
-            pattern_extension: [0; 16],
-            pattern_modifier: [0; 16],
+            pattern_velocity: [90; MAX_STEPS],
+            pattern_gate: [127; MAX_STEPS],
+            pattern_extension: [0; MAX_STEPS],
+            pattern_modifier: [0; MAX_STEPS],
         }
     }
 }
@@ -320,7 +329,7 @@ impl BassPlayer {
 
         let source = settings.source.clamp(SOURCE_KEY, SOURCE_CHROMATIC);
         let division = settings.division.clamp(0, 20);
-        let length = settings.pattern_length.clamp(1, 16);
+        let length = settings.pattern_length.clamp(1, MAX_STEPS as i32);
         let grid = division_ticks(division) as f64 / PPQN as f64;
         let mut context = Context {
             midi,

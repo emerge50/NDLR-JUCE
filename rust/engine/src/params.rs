@@ -11,7 +11,7 @@ use crate::harmony::{
 };
 use crate::motif::factory_pattern_value;
 use crate::util::round_f32;
-use crate::{DIVISION_NAMES, drone};
+use crate::{DIVISION_NAMES, bass, drone};
 
 pub const FACTORY_PATTERN_NAMES: [&str; 20] = [
     "Up-Down",
@@ -213,14 +213,14 @@ fn declare() -> Table {
     t.choice("drone.type", 4, 1);
     t.choice("drone.source", 4, 1);
     t.choice("drone.division", divisions, 7);
-    t.int("drone.patternLength", 1, 16, 16);
+    t.int("drone.patternLength", 1, bass::MAX_STEPS as i32, 16);
     t.int("drone.patternSlot", 1, 20, 1);
-    for step in 1..=16 {
+    for step in 1..=bass::MAX_STEPS {
         let first = step == 1;
         t.choice(format!("drone.patternState{step}"), 3, first as i32);
         t.int(format!("drone.patternVelocity{step}"), 1, 127, 90);
         t.int(format!("drone.patternGate{step}"), 5, 127, 127);
-        t.int(format!("drone.patternExtension{step}"), 0, 15, if first { 15 } else { 0 });
+        t.int(format!("drone.patternExtension{step}"), 0, bass::MAX_STEPS as i32 - 1, if first { 15 } else { 0 });
         t.choice(format!("drone.patternModifier{step}"), drone::COUNT as usize, drone::NONE);
     }
     t.int("drone.velocity", 1, 127, 90);
@@ -342,7 +342,7 @@ impl Params {
     pub fn on(&self, id: &str) -> bool {
         self.get(id) >= 0.5
     }
-    /// Les 16 ou 32 valeurs `prefixe1`, `prefixe2`, …
+    /// Les 16, 32 ou 64 valeurs `prefixe1`, `prefixe2`, …
     pub fn steps<const N: usize>(&self, prefix: &str) -> [i32; N] {
         std::array::from_fn(|step| self.int(&format!("{prefix}{}", step + 1)))
     }

@@ -1,7 +1,7 @@
 //! Application complète, sans interface : paramètres, entrée MIDI, modulation,
 //! moteur, horloge et état enregistré.
 
-use crate::bass::BassSettings;
+use crate::bass::{self, BassSettings};
 use crate::chords::{HarmonySettings, PadSettings};
 use crate::clock::{MidiClockTransport, OutputState};
 use crate::harmony::{
@@ -749,6 +749,8 @@ impl Processor {
     fn modulate(&mut self, s: &mut Settings, lfo_values: [f32; 3], output: &mut MidiBuffer) {
         self.modulated = [None; dest::COUNT];
         let slots = s.slots;
+        // La longueur de la Bass varie sur les mesures choisies avec LENGTH.
+        let bass_length = (bass::bars(s.bass.pattern_length) * bass::BAR_STEPS) as i32;
         for (number, slot) in slots.iter().enumerate() {
             let sent = self.sent_cc[number].take();
             // Un LFO SYNC ne module rien à l'arrêt ; la première valeur au
@@ -799,7 +801,7 @@ impl Processor {
                 dest::BASS_ON => m.toggle(&mut s.bass.enabled),
                 dest::BASS_POSITION => m.change(&mut s.bass.position, 0, 3),
                 dest::BASS_TYPE => m.change(&mut s.bass.kind, 0, 3),
-                dest::BASS_LENGTH => m.change(&mut s.bass.pattern_length, 1, 16),
+                dest::BASS_LENGTH => m.change(&mut s.bass.pattern_length, 1, bass_length),
                 dest::BASS_VELOCITY => m.change(&mut s.bass.velocity, 1, 127),
 
                 dest::MOTIF_1..dest::PERLIN_ZOOM => {
