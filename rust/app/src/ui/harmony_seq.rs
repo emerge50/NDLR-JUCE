@@ -3,18 +3,19 @@
 use gpui::{AnyElement, Context, IntoElement, Styled};
 use ndlr_engine::harmonic;
 use ndlr_engine::sequencer::{
-    self, ChordSelection, EMPTY_STEP, MAX_STEPS, PanelChord, has_own_tonality, is_step_chord, step_degree, step_root,
-    step_scale, with_tonality,
+    self, ChordSelection, EMPTY_STEP, MAX_STEPS, PAGE_STEPS, PanelChord, has_own_tonality, is_step_chord, step_degree,
+    step_root, step_scale, with_tonality,
 };
 
 use super::harmony::{KEY_NAMES, ROMANS};
 use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::view::View;
-use super::widgets::{ButtonStyle, Elements, drawing};
+use super::widgets::{ButtonStyle, Elements, drawing, slot_text};
 use super::{Editor, Press};
 
 const PREFIX: &str = "LFO Tabs / Harmony Seq /";
+const PAGES: usize = MAX_STEPS / PAGE_STEPS;
 const ALGORITHMS: [&str; 2] = ["Chords Sequencer", "Harmonic Engine 2"];
 const RHYTHM_CONTROLS: [(&str, &str, &str); 4] = [
     ("DIV", "DIV (BARS)", "harmonySeq.bars"),
@@ -43,6 +44,8 @@ const ENGINE_CONTROLS: [(&str, &str); 13] = [
 pub struct HarmonySelection {
     /// Pas que la roue et le panneau Harmony modifient.
     pub step: Option<usize>,
+    /// Groupe de 16 pas affiché.
+    page: usize,
     /// Couleur du panneau lors de la dernière écriture dans le pas.
     written_colour: i32,
     clipboard: Vec<i32>,
@@ -80,6 +83,9 @@ impl Editor {
         let settings = &self.view.sequencer;
         if settings.use_harmonic_engine || self.harmony.step.is_some_and(|step| step as i32 >= settings.steps) {
             self.harmony.step = None;
+        }
+        if !settings.use_harmonic_engine {
+            self.harmony.page = self.harmony.page.min((settings.step_count() as usize - 1) / PAGE_STEPS);
         }
         if self.harmony.step.is_some() && self.panel_colour() != self.harmony.written_colour {
             let code = self.harmony.selected_chord(&self.view);
@@ -188,6 +194,7 @@ impl Editor {
             *slot = code;
         }
         self.write_steps(chords);
+        self.harmony.page = start / PAGE_STEPS;
         if self.harmony.step.is_some() {
             self.select_step(self.harmony.step);
         }
@@ -207,7 +214,8 @@ impl Editor {
         let shown = if settings.use_harmonic_engine { 4 } else { 2 };
         for (name, text, id) in &RHYTHM_CONTROLS[..shown] {
             if settings.use_harmonic_engine {
-                self.engine_slider(&place(name), name, id, view.params.int(id).to_string(), out, cx);
+                let value = if *name == "STEPS" { settings.step_count() } else { view.params.int(id) };
+                self.engine_slider(&place(name), name, id, value.to_string(), out, cx);
                 continue;
             }
             out.push(self.label(&place(&format!("{text} Label")), *text, 9.0, Align::Left, colour::MUTED));
@@ -236,7 +244,71 @@ impl Editor {
             let place = format!("{PREFIX} {name}");
             out.push(self.button(&place, text, 15.0, ButtonStyle::Action, enabled, colour::GREEN, cx, click));
         }
+        let slot = self.view.params.int("harmonySeq.slot");
+        let text = self.chord_slots().swap_remove(slot as usize - 1).1;
+        out.push(self.combo(&format!("{PREFIX} Slot"), text, colour::GREEN, true, cx, move |this| {
+            let entry = |(choice, text): (i32, String)| {
+                MenuItem::action(text, move |this, _, _| {
+                    this.edit(|processor| processor.load_chord_sequence(choice));
+                    this.harmony.step = None;
+                    this.harmony.page = 0;
+                })
+                .ticked(choice == slot)
+            };
+            this.chord_slots().into_iter().map(entry).collect()
+        }));
+        let place = format!("{PREFIX} Save");
+        out.push(self.button(
+            &place,
+            "SAVE",
+            15.0,
+            ButtonStyle::Action,
+            true,
+            colour::GREEN,
+            cx,
+            |this, press, window, _| {
+                let slots = this.chord_slots();
+                this.save_menu(press, slots, colour::GREEN, window, |this, slot| {
+                    this.edit(|processor| processor.save_chord_sequence(slot))
+                });
+            },
+        ));
+        self.page_buttons(out, cx);
         out.push(self.step_grid(cx));
+    }
+
+    fn chord_slots(&self) -> Vec<(i32, String)> {
+        let saved = self.view.params.int("harmonySeq.slot");
+        let text = |(index, &used): (usize, &bool)| {
+            let slot = index as i32 + 1;
+            (slot, slot_text(slot, used, self.view.chords_edited && slot == saved))
+        };
+        self.view.chords_used.iter().enumerate().map(text).collect()
+    }
+
+    /// Choix des 16 pas affichés, parmi ceux que STEPS fait jouer. Un trait souligne
+    /// la page en cours de lecture, qui n'est pas toujours celle affichée.
+    fn page_buttons(&self, out: &mut Elements, cx: &mut Context<Self>) {
+        let pages = (self.view.sequencer.step_count() as usize).div_ceil(PAGE_STEPS);
+        let playing = usize::try_from(self.view.sequencer_step).ok().map(|step| step / PAGE_STEPS);
+        for page in 0..PAGES {
+            let style =
+                ButtonStyle::Choice { selected: page == self.harmony.page, first: page == 0, last: page == PAGES - 1 };
+            let place = format!("{PREFIX} Page {}", page + 1);
+            let text = format!("{}-{}", page * PAGE_STEPS + 1, (page + 1) * PAGE_STEPS);
+            out.push(self.button(&place, &text, 13.0, style, page < pages, colour::GREEN, cx, move |this, _, _, _| {
+                if this.harmony.page != page {
+                    this.harmony.page = page;
+                    // Un pas caché ne doit pas suivre la roue.
+                    this.harmony.step = None;
+                }
+            }));
+            if playing == Some(page) {
+                let r = self.layout.rect(&place);
+                let under = rect(r.x + 4.0, r.bottom() + 1.5, r.w - 8.0, 2.0);
+                out.push(drawing(under, |p| p.fill(p.area(), colour::GREEN)).into_any_element());
+            }
+        }
     }
 
     fn clear_items(&self) -> Vec<MenuItem> {
@@ -271,22 +343,28 @@ impl Editor {
 
     fn step_grid(&self, cx: &mut Context<Self>) -> AnyElement {
         let settings = &self.view.sequencer;
-        let count = settings.steps.clamp(1, MAX_STEPS as i32) as usize;
+        let steps = settings.step_count() as usize;
+        let first = (self.harmony.page * PAGE_STEPS).min(steps - 1);
+        let shown = first..(first + PAGE_STEPS).min(steps);
+        let count = shown.len();
+        // Dans une longue séquence, les pas gardent la même place d'une page à l'autre.
+        let places = if steps > PAGE_STEPS { PAGE_STEPS } else { count };
         let cells: Vec<Option<(String, String)>> =
-            settings.chords[..count].iter().map(|&code| is_step_chord(code).then(|| self.describe(code))).collect();
+            settings.chords[shown].iter().map(|&code| is_step_chord(code).then(|| self.describe(code))).collect();
         let (playing, selected) = (self.view.sequencer_step, self.harmony.step);
         let place = format!("{PREFIX} Step Grid");
         let r = self.layout.rect(&place);
         let paint = move |p: &mut Painter| {
-            for (step, cell) in cells.iter().enumerate() {
-                let area = step_cell(p.area(), cells.len(), step).inset(1.5, 1.5);
+            for (index, cell) in cells.iter().enumerate() {
+                let step = first + index;
+                let area = step_cell(p.area(), places, index).inset(1.5, 1.5);
                 paint_step(p, area, step, cell.as_ref(), step as i32 == playing, Some(step) == selected);
             }
         };
         self.control(place, r, cx, paint, move |this, press, _, _| {
-            let clicked = (0..count).find(|&step| step_cell(press.local(), count, step).contains(press.at));
+            let clicked = (0..count).find(|&index| step_cell(press.local(), places, index).contains(press.at));
             // Un second clic désélectionne le pas.
-            if let Some(step) = clicked {
+            if let Some(step) = clicked.map(|index| first + index) {
                 this.select_step((this.harmony.step != Some(step)).then_some(step));
             }
         })
@@ -371,7 +449,7 @@ impl Editor {
         let settings = &self.view.sequencer;
         let (codes, current) = self.view.progression();
         let progression = ProgressionView {
-            pulses: (0..settings.steps.clamp(1, 16)).map(|step| settings.is_pulse(step as i64)).collect(),
+            pulses: (0..settings.step_count()).map(|step| settings.is_pulse(step as i64)).collect(),
             step: self.view.sequencer_step,
             chords: codes.iter().map(|&code| self.describe(code)).collect(),
             selected: (0..codes.len()).map(|index| self.harmony.chords.contains(index)).collect(),

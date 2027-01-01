@@ -54,6 +54,18 @@ const START: [(&str, [f32; 4]); 4] = [
 /// LEGATO du Pad n'existe que dans la version Rust : sous STRUM, sans déplacer le reste.
 const PAD: [(&str, [f32; 4]); 1] = [("Pad / Legato", [320.0, 192.0, 80.0, 24.0])];
 
+/// Chords Sequencer, seul à avoir des emplacements User et plusieurs pages de pas :
+/// ils prennent la place de PULSES et ROT, propres à Harmonic Engine 2.
+const CHORDS: [(&str, [f32; 4]); 7] = [
+    ("LFO Tabs / Harmony Seq / Slot", [288.0, 49.0, 174.0, 22.0]),
+    ("LFO Tabs / Harmony Seq / Save", [470.0, 49.0, 60.0, 22.0]),
+    ("LFO Tabs / Harmony Seq / Page 1", [288.0, 76.0, 60.5, 20.0]),
+    ("LFO Tabs / Harmony Seq / Page 2", [348.5, 76.0, 60.5, 20.0]),
+    ("LFO Tabs / Harmony Seq / Page 3", [409.0, 76.0, 60.5, 20.0]),
+    ("LFO Tabs / Harmony Seq / Page 4", [469.5, 76.0, 60.5, 20.0]),
+    ("LFO Tabs / Harmony Seq / Step Grid", [8.0, 102.0, 522.0, 122.0]),
+];
+
 pub struct Layout {
     rects: HashMap<String, Rect>,
 }
@@ -101,7 +113,13 @@ impl Layout {
                 let number = |name: &str| item.number(name);
                 Some((item.get("id")?.to_string(), rect(number("x")?, number("y")?, number("w")?, number("h")?)))
             })
-            .chain(BASS.iter().chain(&PAD).chain(&START).map(|&(id, [x, y, w, h])| (id.to_string(), rect(x, y, w, h))))
+            .chain(
+                BASS.iter()
+                    .chain(&PAD)
+                    .chain(&START)
+                    .chain(&CHORDS)
+                    .map(|&(id, [x, y, w, h])| (id.to_string(), rect(x, y, w, h))),
+            )
             .collect();
         Self { rects }
     }

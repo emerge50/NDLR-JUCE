@@ -67,7 +67,7 @@ fn sequencer(v: &[i32]) -> sequencer::Settings {
             influence: v[29],
             phrase: v[30],
         },
-        chords: array(v, 33),
+        chords: std::array::from_fn(|step| if step < 16 { v[33 + step] } else { sequencer::EMPTY_STEP }),
     }
 }
 

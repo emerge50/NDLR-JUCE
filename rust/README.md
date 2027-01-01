@@ -47,6 +47,13 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   Dans Motif 1, Motif 2, Bass et Pad, un bouton `START` / `STOP` remplace la case
   `ON`. Chaque bouton annonce l'effet du clic et s'allume quand il est actif. Avec
   l'horloge externe, le bouton de lecture indique seulement si elle tourne.
+- Dans Harmony Seq, le Chords Sequencer a jusqu'à 64 pas, affichés par groupes de
+  16 : `1-16`, `17-32`, `33-48` et `49-64`. Un trait souligne le groupe en cours de
+  lecture. Harmonic Engine 2 reste limité à 16 pas. La version JUCE ne lit que les
+  16 premiers pas.
+- Le Chords Sequencer a aussi 20 emplacements User et un bouton `SAVE`, comme Bass.
+  Un emplacement contient `DIV`, `STEPS` et les accords ; en choisir un le charge.
+  Les pas sans tonalité propre suivent toujours celle du panneau Harmony.
 - Bass n'a pas de réglage `TYPE`. Un projet garde les notes choisies avec la
   version JUCE ou une version précédente ; sinon, la basse joue la fondamentale et
   l'octave. `POSITION` a quatre boutons au lieu d'un menu.

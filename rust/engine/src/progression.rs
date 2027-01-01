@@ -269,7 +269,7 @@ impl Progression {
         self.transition = None;
         // Prochains accords : à l'arrêt, ceux que PLAY fera entendre.
         let first = if playing { self.last_boundary + 1 } else { 0 };
-        let mut next = (first..first + (MAX_STEPS * PREVIEW_LENGTH) as i64)
+        let mut next = (first..first + settings.step_count() as i64 * PREVIEW_LENGTH as i64)
             .filter(|&boundary| settings.changes_chord(boundary))
             .map(|boundary| settings.chord_at(boundary));
         self.preview = std::array::from_fn(|_| next.next().unwrap_or(EMPTY_STEP));

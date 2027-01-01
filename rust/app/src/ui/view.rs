@@ -5,7 +5,7 @@ use ndlr_engine::BarPosition;
 use ndlr_engine::chords::HarmonySettings;
 use ndlr_engine::harmonic;
 use ndlr_engine::lfo::LfoPreview;
-use ndlr_engine::memories::{BASS_SLOTS, RHYTHM_SLOTS, RhythmMemory};
+use ndlr_engine::memories::{BASS_SLOTS, CHORD_SLOTS, RHYTHM_SLOTS, RhythmMemory};
 use ndlr_engine::params::Params;
 use ndlr_engine::processor::{Processor, destination as dest, read_harmony};
 use ndlr_engine::progression::HarmonicLoop;
@@ -29,6 +29,8 @@ pub struct View {
     pub bass_step: i32,
     pub bass_used: Vec<bool>,
     pub bass_edited: bool,
+    pub chords_used: Vec<bool>,
+    pub chords_edited: bool,
     pub lfo: LfoPreview,
     pub running: bool,
     pub position: BarPosition,
@@ -71,6 +73,8 @@ impl View {
             bass_step: engine.bass().pattern_step(),
             bass_used: (1..=BASS_SLOTS).map(|slot| processor.is_bass_slot_used(slot)).collect(),
             bass_edited: processor.is_bass_pattern_edited(),
+            chords_used: (1..=CHORD_SLOTS).map(|slot| processor.is_chord_slot_used(slot)).collect(),
+            chords_edited: processor.is_chord_sequence_edited(),
             lfo: processor.lfo_preview(),
             running: engine.is_running(),
             position: engine.bar_position(),
@@ -94,6 +98,8 @@ impl View {
             || self.rhythm_used != new.rhythm_used
             || self.bass_used != new.bass_used
             || self.bass_edited != new.bass_edited
+            || self.chords_used != new.chords_used
+            || self.chords_edited != new.chords_edited
             || self.running != new.running
             || self.external_clock_detected != new.external_clock_detected
             || self.sequencer != new.sequencer
