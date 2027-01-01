@@ -33,8 +33,8 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   Le bouton affiche `NO MIDI OUT` si aucune sortie n'est ouverte.
 - Le mode Layout n'est pas porté. L'interface garde la disposition de
   [`ndlr-state`](../ndlr-state), et celle d'un état chargé est ignorée.
-- Dans Harmonic Engine 2, des curseurs remplacent les boutons `-` et `+`, comme
-  dans Perlin Noise. La valeur suit le nom ; cliquer dessus pour la saisir.
+- Dans Harmony Seq, des curseurs remplacent les boutons `-` et `+`, comme dans
+  Perlin Noise. La valeur suit le nom ; cliquer dessus pour la saisir.
 - Dans la Mod Matrix, `AMOUNT` est aussi un curseur, avec sa valeur dessous ;
   cliquer sur la valeur pour la saisir.
 - Dans Bass, `LENGTH` donne au pattern 16, 32, 48 ou 64 pas et affiche la
@@ -44,9 +44,10 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   projet. `Bass Pattern Length`, dans la matrice, varie de 1 au nombre de pas
   choisi.
 - Dans l'en-tête, `PLAY` est un triangle, remplacé par un carré pendant la lecture.
-  Dans Motif 1, Motif 2, Bass et Pad, un bouton `START` / `STOP` remplace la case
-  `ON`. Chaque bouton annonce l'effet du clic et s'allume quand il est actif. Avec
-  l'horloge externe, le bouton de lecture indique seulement si elle tourne.
+  Dans Motif 1, Motif 2, Bass, Pad et Harmony Seq, un bouton `START` / `STOP`
+  remplace la case `ON`. Chaque bouton annonce l'effet du clic et s'allume quand il
+  est actif. Avec l'horloge externe, le bouton de lecture indique seulement si elle
+  tourne.
 - Dans Harmony Seq, le Chords Sequencer a jusqu'à 64 pas, affichés par groupes de
   16 : `1-16`, `17-32`, `33-48` et `49-64`. Un trait souligne le groupe en cours de
   lecture. Harmonic Engine 2 reste limité à 16 pas. La version JUCE ne lit que les
