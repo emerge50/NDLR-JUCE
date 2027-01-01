@@ -311,22 +311,12 @@ impl Editor {
         let above = rect(r.x - 4.0, r.y - 13.0, r.w + 8.0, 14.0);
         let text = format!("{name}  {value}");
         // Les choix de LOOP ne sont pas des nombres à saisir.
-        let typed = name != "LOOP";
-        let paint = move |p: &mut Painter| {
-            let tint = if typed && p.hovers(p.area()) { colour::TEXT } else { colour::MUTED };
-            p.text(&text, p.area(), 10.5, true, Align::Centre, tint);
-        };
-        if !typed {
+        if name == "LOOP" {
+            let paint = move |p: &mut Painter| p.text(&text, p.area(), 10.5, true, Align::Centre, colour::MUTED);
             out.push(drawing(above, paint).into_any_element());
             return;
         }
-        let id = id.to_string();
-        let click = move |this: &mut Editor, press: Press, _: &mut gpui::Window, _: &mut Context<Editor>| {
-            if !press.right {
-                this.open_value_edit(r, &id, colour::GREEN);
-            }
-        };
-        out.push(self.control(format!("{place} Value"), above, cx, paint, click).cursor_text().into_any_element());
+        out.push(self.typed_value(place, above, r, id, text, colour::GREEN, cx));
     }
 
     fn harmonic_engine(&self, out: &mut Elements, cx: &mut Context<Self>) {

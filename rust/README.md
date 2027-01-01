@@ -35,6 +35,8 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   [`ndlr-state`](../ndlr-state), et celle d'un état chargé est ignorée.
 - Dans Harmonic Engine 2, des curseurs remplacent les boutons `-` et `+`, comme
   dans Perlin Noise. La valeur suit le nom ; cliquer dessus pour la saisir.
+- Dans la Mod Matrix, `AMOUNT` est aussi un curseur, avec sa valeur dessous ;
+  cliquer sur la valeur pour la saisir.
 - Dans Bass, `LENGTH` donne au pattern 16, 32, 48 ou 64 pas et affiche la
   dernière mesure jouée : `16` montre les pas 1 à 16, `32` les pas 17 à 32, etc.
   Les pas des autres mesures sont conservés. La poignée du bas raccourcit la
