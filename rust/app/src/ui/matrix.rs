@@ -50,8 +50,7 @@ impl Editor {
                 };
                 (0..).zip(MOD_DESTINATION_NAMES).filter(offered).map(entry).collect()
             }));
-            let amount = self.param_knob(&format!("mod.slot{slot}.amount"), green);
-            out.push(self.knob(&format!("Matrix 2 / Slot {slot} Amount"), amount, cx));
+            self.amount(slot, out, cx);
             out.push(self.range(slot, cx));
         }
         for name in ["SLOT", "SOURCE", "AMOUNT", "RANGE %"] {
@@ -67,6 +66,18 @@ impl Editor {
             out.push(self.label("Matrix 3 / Header MIDI CC", "MIDI CC", 13.0, Align::Centre, colour::MUTED));
             out.push(self.label("Matrix 3 / Header MIDI Channel", "MIDI CH", 13.0, Align::Centre, colour::MUTED));
         }
+    }
+
+    /// Curseur AMOUNT, sur la ligne de celui de RANGE ; sa valeur est dessous, à la
+    /// hauteur des graduations.
+    fn amount(&self, slot: i32, out: &mut Elements, cx: &mut Context<Self>) {
+        let place = format!("Matrix 2 / Slot {slot} Amount");
+        let id = format!("mod.slot{slot}.amount");
+        let value = self.view.params.int(&id);
+        let r = self.layout.rect(&place);
+        let below = rect(r.x, r.bottom(), r.w, 14.0);
+        out.push(self.slider(&place, &id, value as f32, true, colour::GREEN, cx));
+        out.push(self.typed_value(&place, below, r, &id, value.to_string(), colour::GREEN, cx));
     }
 
     /// Curseur à deux poignées : limites basse et haute de la modulation.

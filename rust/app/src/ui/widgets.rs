@@ -510,6 +510,32 @@ impl Editor {
         self.open_menu(press.area, accent, items, window);
     }
 
+    /// Valeur d'un curseur, écrite dans `r`. Un clic ouvre la saisie au clavier dans
+    /// `field`, pour les valeurs précises.
+    pub fn typed_value(
+        &self,
+        place: &str,
+        r: Rect,
+        field: Rect,
+        id: &str,
+        text: String,
+        accent: u32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let paint = move |p: &mut Painter| {
+            let tint = if p.hovers(p.area()) { colour::TEXT } else { colour::MUTED };
+            p.text(&text, p.area(), 10.5, true, Align::Centre, tint);
+        };
+        let id = id.to_string();
+        self.control(format!("{place} Value"), r, cx, paint, move |this, press, _, _| {
+            if !press.right {
+                this.open_value_edit(field, &id, accent);
+            }
+        })
+        .cursor_text()
+        .into_any_element()
+    }
+
     /// Ouvre la saisie au clavier du paramètre `id`, dans `area`.
     pub fn open_value_edit(&mut self, area: Rect, id: &str, accent: u32) {
         let text = self.view.params.int(id).to_string();
