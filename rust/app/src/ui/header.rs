@@ -3,7 +3,7 @@
 use gpui::{Context, IntoElement, Styled, div, px, rgb};
 
 use super::painter::{Align, Rect, colour, rect};
-use super::widgets::{Elements, drawing};
+use super::widgets::{Elements, StartFace, drawing};
 use super::{Editor, layout};
 
 const PANIC: u32 = 0x8f1818;
@@ -30,8 +30,9 @@ impl Editor {
                 .bg(rgb(colour::EDGE))
                 .into_any_element(),
         );
-        let on = view.params.on("transport.play");
-        out.push(self.toggle("Header / Play", "PLAY", "transport.play", on, !external, green, cx));
+        // Avec l'horloge externe, le bouton montre seulement si elle tourne.
+        let on = if external { view.running } else { view.params.on("transport.play") };
+        out.push(self.start_button("Header / Play", StartFace::Icon, "transport.play", (on, on), !external, green, cx));
         let mut tempo = self.param_knob("transport.tempo", green);
         tempo.value = view.params.get("transport.tempo");
         tempo.text = format!("{:.1} BPM", tempo.value);

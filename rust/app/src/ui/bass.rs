@@ -8,7 +8,7 @@ use ndlr_engine::processor::destination as dest;
 
 use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
-use super::widgets::{ButtonStyle, Elements, slot_text};
+use super::widgets::{ButtonStyle, Elements, StartFace, slot_text};
 use super::{Editor, Press};
 
 const POSITION_NAMES: [&str; 4] = ["C1-B2", "C2-B3", "C3-B4", "C4-B5"];
@@ -141,7 +141,8 @@ impl Editor {
             out.push(self.label(&format!("Drone / {place} Label"), text, 13.0, Align::Left, colour::MUTED));
         }
         let on = view.heard(dest::BASS_ON, "drone.on") != 0;
-        out.push(self.toggle("Drone / On", "ON", "drone.on", on, true, green, cx));
+        let state = (view.params.on("drone.on"), on);
+        out.push(self.start_button("Drone / On", StartFace::Words, "drone.on", state, true, green, cx));
 
         let slot = view.params.int("drone.patternSlot");
         let text = self.bass_slots().swap_remove(slot as usize - 1).1;
