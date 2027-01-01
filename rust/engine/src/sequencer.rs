@@ -21,6 +21,17 @@ pub const PREVIEW_LENGTH: usize = 8;
 pub const EMPTY_STEP: i32 = -1;
 pub const TONALITY_UNIT: i32 = 2048;
 
+/// Notes MIDI d'un pas saisi au clavier : bit n = note n. Le code du pas est alors
+/// l'accord le plus proche, que lit la version JUCE.
+pub type NoteSet = u128;
+
+pub fn notes_of(set: NoteSet) -> impl Iterator<Item = i32> {
+    (0..128).filter(move |note| set >> note & 1 != 0)
+}
+pub fn note_set(notes: &[i32]) -> NoteSet {
+    notes.iter().filter(|note| (0..128).contains(*note)).fold(0, |set, note| set | 1 << note)
+}
+
 pub fn base_chord(code: i32) -> i32 {
     if code < 0 { code } else { code % TONALITY_UNIT }
 }
@@ -93,6 +104,8 @@ pub struct Settings {
     pub pulses: i32,
     pub rotation: i32,
     pub chords: [i32; MAX_STEPS],
+    /// Notes exactes des pas saisis au clavier, 0 pour les autres.
+    pub notes: [NoteSet; MAX_STEPS],
     /// Pas modifié par le dernier degré choisi à la main, -1 sinon.
     pub manual_step: i32,
     /// Harmonic Engine 2 choisit les accords à la place des pas.
@@ -113,6 +126,7 @@ impl Default for Settings {
             pulses: 4,
             rotation: 0,
             chords: [EMPTY_STEP; MAX_STEPS],
+            notes: [0; MAX_STEPS],
             manual_step: -1,
             use_harmonic_engine: false,
             seed: 1,

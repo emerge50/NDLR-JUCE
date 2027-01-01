@@ -2,7 +2,7 @@
 
 use crate::harmonic;
 use crate::harmony::{self, *};
-use crate::sequencer::{self, PanelChord};
+use crate::sequencer::{self, NoteSet, PanelChord, notes_of};
 use crate::util::{index, round_f64};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,6 +21,9 @@ pub struct HarmonySettings {
     /// Accord complet choisi par Harmonic Engine 2 : il remplace le degré et la
     /// couleur, mais pas la gamme. -1 = aucun.
     pub engine_chord: i32,
+    /// Notes exactes d'un pas saisi au clavier : elles remplacent l'accord, mais pas
+    /// la gamme. 0 = aucune.
+    pub notes: NoteSet,
 }
 
 impl Default for HarmonySettings {
@@ -35,6 +38,7 @@ impl Default for HarmonySettings {
             chromatic_type: 0,
             play_eleventh: true,
             engine_chord: -1,
+            notes: 0,
         }
     }
 }
@@ -116,9 +120,39 @@ impl HarmonySettings {
         KEY_MIDI[index(self.root, 12)]
     }
 
+    /// Accord d'un pas du Chords Sequencer, avec ses notes s'il a été saisi au clavier.
+    pub fn apply_step(&mut self, code: i32, notes: NoteSet) {
+        self.apply_step_chord(code);
+        if sequencer::is_step_chord(code) {
+            self.notes = notes;
+        }
+    }
+
+    /// Accord du panneau, dans la tonalité et le mode de couleur actuels, dont les
+    /// notes sont les plus proches de `notes`.
+    pub fn closest_chord(&self, notes: NoteSet) -> PanelChord {
+        let wanted = classes_of(notes);
+        let root = recognise(notes).map_or_else(|| bass_class(notes), |(root, _)| root);
+        let chromatic = self.colour_mode == COLOUR_MODE_CHROMATIC;
+        let kinds = if chromatic { CHROMATIC_CHORDS.len() } else { COLOUR_NAMES.len() } as i32;
+        let degrees = self.active_scale().len().min(7);
+        (0..kinds)
+            .flat_map(|kind| (0..degrees).map(move |degree| (kind, degree)))
+            .map(|(kind, degree)| PanelChord { degree, colour_mode: self.colour_mode, kind, eleventh: true })
+            .min_by_key(|chord| {
+                let mut harmony = *self;
+                harmony.apply_step_chord(chord.encode());
+                let tones = harmony.chord_tones();
+                let missed = (0..12).filter(|&class| tones.classes()[class] != wanted[class]).count();
+                2 * missed + (tones.root_class != root) as usize
+            })
+            .expect("une gamme a au moins un degré")
+    }
+
     /// Remplace le degré, la couleur et la tonalité par ceux d'un pas du
     /// séquenceur ou d'un accord de Harmonic Engine 2.
     pub fn apply_step_chord(&mut self, code: i32) {
+        self.notes = 0;
         self.engine_chord = if sequencer::is_engine_chord(code) { sequencer::base_chord(code) } else { -1 };
         if !sequencer::is_step_chord(code) {
             return;
@@ -143,6 +177,12 @@ impl HarmonySettings {
         let scale = self.active_scale();
         let notes = scale.intervals();
         let key_class = self.key_class();
+        if self.notes != 0 {
+            let classes = classes_of(self.notes);
+            let root_class = recognise(self.notes).map_or_else(|| bass_class(self.notes), |(root, _)| root);
+            let present = |interval: &i32| classes[((root_class + interval) % 12) as usize];
+            return ChordTones { root_class, intervals: (0..12).filter(present).collect() };
+        }
         if harmonic::is_valid_chord(self.engine_chord) {
             return ChordTones {
                 root_class: (key_class + harmonic::degree_of(self.engine_chord).offset) % 12,
@@ -285,6 +325,9 @@ impl HarmonySettings {
         let use_sharps = if sharps != flats { sharps < flats } else { (1..=5).contains(&self.root) };
         let names = if use_sharps { &SHARP_NAMES } else { &FLAT_NAMES };
 
+        if self.notes != 0 {
+            return notes_name(self.notes, names);
+        }
         if harmonic::is_valid_chord(self.engine_chord) {
             // bIII, bVI, subV... : une fondamentale hors gamme s'écrit en bémol.
             let root = tones.root_class as usize;
@@ -413,6 +456,56 @@ impl HarmonySettings {
     }
 }
 
+fn bass_class(notes: NoteSet) -> i32 {
+    notes_of(notes).next().unwrap_or(0) % 12
+}
+fn classes_of(notes: NoteSet) -> [bool; 12] {
+    let mut classes = [false; 12];
+    for note in notes_of(notes) {
+        classes[(note % 12) as usize] = true;
+    }
+    classes
+}
+
+/// Fondamentale (0..11) et symbole de l'accord que forment ces notes. La basse est
+/// essayée en premier : C E G A est un C6, et A C E G un Am7. La quinte d'un accord de
+/// quatre notes ou plus peut manquer.
+fn recognise(notes: NoteSet) -> Option<(i32, &'static str)> {
+    let bass = bass_class(notes);
+    let classes = classes_of(notes);
+    let mask = |root: i32| {
+        (0..12).filter(|i| classes[((root + i) % 12) as usize]).fold(0u32, |mask, interval| mask | 1 << interval)
+    };
+    const FIFTH: u32 = 1 << 7;
+    [0, FIFTH].into_iter().find_map(|omitted| {
+        (0..12).map(|up| (bass + up) % 12).find_map(|root| {
+            CHROMATIC_CHORDS.iter().find_map(|chord| {
+                let full = chord.intervals.iter().fold(0u32, |mask, interval| mask | 1 << (interval % 12));
+                let fits = full & !omitted == mask(root)
+                    && (omitted == 0 || (chord.intervals.len() > 3 && full & omitted != 0));
+                fits.then_some((root, chord.symbol))
+            })
+        })
+    })
+}
+
+/// « C/E » pour un accord renversé ; les notes elles-mêmes si elles ne forment pas un
+/// accord connu.
+fn notes_name(notes: NoteSet, names: &[&str; 12]) -> String {
+    let bass = bass_class(notes);
+    if let Some((root, symbol)) = recognise(notes) {
+        let name = format!("{}{symbol}", names[root as usize]);
+        return if root == bass { name } else { format!("{name}/{}", names[bass as usize]) };
+    }
+    let classes = classes_of(notes);
+    let present: Vec<&str> = (0..12)
+        .map(|up| ((bass + up) % 12) as usize)
+        .filter(|&class| classes[class])
+        .map(|class| names[class])
+        .collect();
+    present.join(if present.len() == 2 { " + " } else { " " })
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PadSettings {
     pub enabled: bool,
@@ -477,6 +570,13 @@ pub fn pad_voicing(harmony: &HarmonySettings, pad: &PadSettings) -> PadVoicing {
     // 13e) au-dessus de l'accord de base.
     let tones = harmony.chord_tones();
     let root = 48 + tones.root_class;
+    if harmony.notes != 0 {
+        // Notes choisies une à une : ni voicing ni inversion, seul REGISTER les déplace.
+        let shift = pad.register_octaves.clamp(-2, 2) * 12;
+        let mut notes: Vec<i32> = notes_of(harmony.notes).map(|note| (note + shift).clamp(0, 127)).collect();
+        notes.dedup();
+        return PadVoicing { target_note: (root + shift).clamp(0, 127), centre_note: notes[notes.len() / 2], notes };
+    }
     let (mut base, extensions): (Vec<i32>, Vec<i32>) =
         tones.intervals.iter().map(|interval| root + interval).partition(|note| *note < root + 12);
     if base.is_empty() {
@@ -667,7 +767,7 @@ fn guitar_voicing(bass_class: i32, tones: &ChordTones, voiced: &mut Vec<i32>) {
 /// précédent.
 pub fn voice_led_pad_voicing(harmony: &HarmonySettings, pad: &PadSettings, previous: &[i32]) -> PadVoicing {
     let reference = pad_voicing(harmony, pad);
-    if previous.is_empty() {
+    if previous.is_empty() || harmony.notes != 0 {
         return reference;
     }
     let mean = |notes: &[i32]| notes.iter().map(|note| *note as f64).sum::<f64>() / notes.len() as f64;

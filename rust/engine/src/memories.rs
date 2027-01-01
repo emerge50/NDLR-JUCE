@@ -8,9 +8,9 @@ use std::collections::HashMap;
 use crate::bass;
 use crate::motif::{MotifSettings, factory_pattern_value};
 use crate::params::Params;
-use crate::processor::{Processor, join, split};
+use crate::processor::{Processor, join, join_notes, split, split_notes};
 use crate::rhythm;
-use crate::sequencer::{EMPTY_STEP, MAX_STEPS};
+use crate::sequencer::{EMPTY_STEP, MAX_STEPS, NoteSet};
 use crate::state::{Tree, number};
 
 const RHYTHMS: &str = "RhythmMemories";
@@ -146,6 +146,7 @@ struct ChordSequence {
     bars: i32,
     steps: i32,
     chords: [i32; MAX_STEPS],
+    notes: [NoteSet; MAX_STEPS],
 }
 
 impl ChordSequence {
@@ -153,10 +154,12 @@ impl ChordSequence {
     fn read(project: &Tree, slot: i32) -> Self {
         let memory = used_memory(project, CHORD_SEQUENCES, &format!("User{slot}"));
         let int = |name: &str, initial| memory.map_or(initial, |memory| memory.int(name, initial));
+        let chords = split(memory.and_then(|memory| memory.get("chords"))).unwrap_or([EMPTY_STEP; MAX_STEPS]);
         Self {
             bars: int("bars", 1).clamp(1, 32),
             steps: int("steps", 4).clamp(1, MAX_STEPS as i32),
-            chords: split(memory.and_then(|memory| memory.get("chords"))).unwrap_or([EMPTY_STEP; MAX_STEPS]),
+            notes: split_notes(memory.and_then(|memory| memory.get("notes")), &chords),
+            chords,
         }
     }
 }
@@ -298,6 +301,7 @@ impl Processor {
             bars: self.params.int("harmonySeq.bars"),
             steps: self.params.int("harmonySeq.steps"),
             chords: self.harmony_steps(),
+            notes: self.harmony_notes(),
         }
     }
     pub fn load_chord_sequence(&mut self, slot: i32) {
@@ -305,7 +309,7 @@ impl Processor {
         self.set("harmonySeq.slot", slot);
         self.set("harmonySeq.bars", saved.bars);
         self.set("harmonySeq.steps", saved.steps);
-        self.set_harmony_steps(saved.chords);
+        self.set_harmony_chords(saved.chords, saved.notes);
     }
     pub fn save_chord_sequence(&mut self, slot: i32) {
         let current = self.chord_sequence();
@@ -314,6 +318,10 @@ impl Processor {
         memory.set("bars", current.bars);
         memory.set("steps", current.steps);
         memory.set("chords", join(&current.chords));
+        match join_notes(&current.chords, &current.notes) {
+            Some(notes) => memory.set("notes", notes),
+            None => memory.remove("notes"),
+        }
         self.set("harmonySeq.slot", slot);
     }
     pub fn is_chord_slot_used(&self, slot: i32) -> bool {

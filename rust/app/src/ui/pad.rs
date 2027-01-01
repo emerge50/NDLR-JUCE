@@ -1,14 +1,15 @@
 //! Onglet Pad : réglages, et clavier qui montre les notes jouées.
 
-use gpui::{AnyElement, Context, IntoElement};
+use gpui::{AnyElement, Context, IntoElement, Styled};
 use ndlr_engine::DIVISION_NAMES;
 use ndlr_engine::chords::{PadVoicing, pad_voicing, voice_led_pad_voicing};
 use ndlr_engine::harmony::{PAD_INVERSION_NAMES, PAD_VOICING_NAMES};
 use ndlr_engine::processor::{destination as dest, read_pad};
+use ndlr_engine::sequencer::{is_step_chord, note_set};
 
 use super::Editor;
 use super::motif::REGISTER_NAMES;
-use super::painter::{Align, Painter, Rect, alpha, colour, rect};
+use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::widgets::{Elements, StartFace, drawing};
 
 impl Editor {
@@ -16,7 +17,8 @@ impl Editor {
         let green = colour::GREEN;
         let view = &self.view;
         out.push(self.panel(self.layout.rect("Pad"), "", green));
-        out.push(self.pad_keyboard());
+        out.push(self.pad_keyboard(cx));
+        out.extend(self.harmony.entry.map(|step| self.entry_caption(step)));
         let velocity = view.heard(dest::PAD_VELOCITY, "pad.velocity");
         for (place, text) in
             [("Voicing", "VOICING"), ("Inversion", "INVERSION"), ("Register", "REGISTER"), ("Division", "DIV")]
@@ -53,7 +55,7 @@ impl Editor {
     pub fn pad_voicing(&self) -> PadVoicing {
         let view = &self.view;
         let mut harmony = view.panel_harmony();
-        harmony.apply_step_chord(view.playing_chord());
+        harmony.apply_step(view.playing_chord(), view.playing_notes());
         let mut pad = read_pad(&view.params);
         pad.voicing = view.heard(dest::PAD_VOICING, "pad.voicing");
         pad.inversion = view.heard(dest::PAD_INVERSION, "pad.inversionMode");
@@ -65,9 +67,64 @@ impl Editor {
         }
     }
 
-    fn pad_keyboard(&self) -> AnyElement {
-        let voicing = self.pad_voicing();
-        drawing(self.layout.rect("Pad / Voicing Map"), move |p| paint_keyboard(p, &voicing)).into_any_element()
+    fn pad_keyboard(&self, cx: &mut Context<Self>) -> AnyElement {
+        const PLACE: &str = "Pad / Voicing Map";
+        let area = self.layout.rect(PLACE);
+        let Some(step) = self.harmony.entry else {
+            let voicing = self.pad_voicing();
+            return drawing(area, move |p| paint_keyboard(p, &voicing)).into_any_element();
+        };
+        let notes = self.entry_notes(step);
+        let paint = move |p: &mut Painter| paint_entry(p, &notes);
+        self.control(PLACE, area, cx, paint, |this, press, _, _| {
+            let Some(step) = this.harmony.entry else { return };
+            let mut notes = this.entry_notes(step);
+            let Some(note) = Keyboard::for_entry(press.local(), &notes).note_at(press.at) else { return };
+            match notes.iter().position(|&other| other == note) {
+                Some(at) => {
+                    notes.remove(at);
+                }
+                None => notes.push(note),
+            }
+            // Le clavier montre les notes entendues ; le pas les garde sans REGISTER.
+            let shift = this.entry_shift();
+            let notes: Vec<i32> = notes.into_iter().map(|note| note - shift).collect();
+            this.write_entry(note_set(&notes));
+        })
+        .cursor_pointer()
+        .into_any_element()
+    }
+
+    /// Pas en cours de saisie et son accord, à gauche de LEGATO.
+    fn entry_caption(&self, step: usize) -> AnyElement {
+        let legato = self.layout.rect("Pad / Legato");
+        let left = self.layout.rect("Pad / Voicing").x;
+        let code = self.view.sequencer.chords[step];
+        let name = is_step_chord(code).then(|| self.describe(code, self.view.sequencer.notes[step]).0);
+        let title = format!("STEP {}   {}", step + 1, name.as_deref().unwrap_or("-"));
+        drawing(rect(left, legato.y, legato.x - left - 12.0, 42.0), move |p| {
+            let (tint, mut area) = (brighter(colour::GREEN, 0.35), p.area());
+            p.text(&title, area.take_top(24.0), 15.0, true, Align::Left, tint);
+            p.text("Click keys to add or remove notes, Esc to finish", area, 10.5, false, Align::Left, colour::MUTED);
+        })
+        .into_any_element()
+    }
+
+    /// Décalage de REGISTER, sans modulation pour que le clavier reste en place.
+    fn entry_shift(&self) -> i32 {
+        12 * (self.view.params.int("pad.register") - 2)
+    }
+
+    /// Notes du pas en cours de saisie. Un accord choisi autrement donne celles que le
+    /// Pad en fait, comme point de départ.
+    fn entry_notes(&self, step: usize) -> Vec<i32> {
+        let (code, notes) = (self.view.sequencer.chords[step], self.view.sequencer.notes[step]);
+        if !is_step_chord(code) {
+            return Vec::new();
+        }
+        let mut harmony = self.view.panel_harmony();
+        harmony.apply_step(code, notes);
+        pad_voicing(&harmony, &read_pad(&self.view.params)).notes
     }
 }
 
@@ -94,6 +151,22 @@ impl Keyboard {
         let white = area.w / ((last - first + 1) * 7) as f32;
         Self { area, first: first * 12, last: (last * 12 + 11).min(127), white }
     }
+    /// Cinq octaves fixes, et plus si des notes en sortent : les touches ne bougent
+    /// pas pendant la saisie.
+    fn for_entry(area: Rect, notes: &[i32]) -> Self {
+        let lowest = notes.iter().copied().min().unwrap_or(36).min(36);
+        let highest = notes.iter().copied().max().unwrap_or(95).max(95);
+        Self::around(Self::frame(area), &[lowest, highest], lowest)
+    }
+    fn frame(area: Rect) -> Rect {
+        area.inset(2.0, 0.6)
+    }
+    /// Touche sous la souris ; les noires sont devant.
+    fn note_at(&self, at: (f32, f32)) -> Option<i32> {
+        let under =
+            |black: bool| (self.first..=self.last).find(|&note| is_black(note) == black && self.key(note).contains(at));
+        under(true).or_else(|| under(false))
+    }
     fn contains(&self, note: i32) -> bool {
         (self.first..=self.last).contains(&note)
     }
@@ -119,11 +192,37 @@ fn is_black(note: i32) -> bool {
 }
 
 fn paint_keyboard(p: &mut Painter, voicing: &PadVoicing) {
-    let green = colour::GREEN;
-    let area = p.area().inset(2.0, 0.6);
+    let area = Keyboard::frame(p.area());
     p.round(area, 6.0, alpha(colour::BACKGROUND, 0.58));
-    p.outline(area, 6.0, 1.2, alpha(green, 0.52));
+    p.outline(area, 6.0, 1.2, alpha(colour::GREEN, 0.52));
     let keyboard = Keyboard::around(area, &voicing.notes, voicing.centre_note);
+    paint_keys(p, &keyboard, &voicing.notes);
+    if keyboard.contains(voicing.target_note) {
+        let (x, _) = keyboard.dot(voicing.target_note);
+        p.vertical(x, area.y, area.bottom(), alpha(colour::ORANGE, 0.72));
+    }
+    if keyboard.contains(voicing.centre_note) {
+        let (x, y) = keyboard.dot(voicing.centre_note);
+        p.circle(x, y, 11.0, 1.5, colour::ORANGE);
+    }
+}
+
+/// Clavier en mode saisie : cadre vert vif, comme le pas, et touche survolée éclairée.
+fn paint_entry(p: &mut Painter, notes: &[i32]) {
+    let lit = brighter(colour::GREEN, 0.35);
+    let area = Keyboard::frame(p.area());
+    let keyboard = Keyboard::for_entry(p.area(), notes);
+    p.round(area, 6.0, alpha(colour::GREEN, 0.10));
+    if let Some(note) = p.mouse.and_then(|mouse| keyboard.note_at(mouse)) {
+        p.round(keyboard.key(note).inset(0.8, 0.8), 2.0, alpha(lit, 0.22));
+    }
+    paint_keys(p, &keyboard, notes);
+    p.outline(area.inset(0.5, 0.5), 6.0, 2.0, lit);
+}
+
+fn paint_keys(p: &mut Painter, keyboard: &Keyboard, notes: &[i32]) {
+    let green = colour::GREEN;
+    let area = keyboard.area;
     for note in keyboard.first..=keyboard.last {
         let key = keyboard.key(note);
         if is_black(note) {
@@ -141,7 +240,7 @@ fn paint_keyboard(p: &mut Painter, voicing: &PadVoicing) {
             p.vertical(key.x, area.y, area.bottom(), alpha(green, 0.22));
         }
     }
-    for &note in voicing.notes.iter().filter(|&&note| keyboard.contains(note)) {
+    for &note in notes.iter().filter(|&&note| keyboard.contains(note)) {
         let key = keyboard.key(note).inset(0.8, 0.8);
         let (radius, strength) = if is_black(note) { ((key.w * 0.20).min(4.0), 0.25) } else { (0.0, 0.15) };
         p.round(key, radius, alpha(green, strength));
@@ -150,17 +249,9 @@ fn paint_keyboard(p: &mut Painter, voicing: &PadVoicing) {
         let name = keyboard.key(note).take_bottom(14.0);
         p.text(&format!("C{}", note / 12 - 2), name, 9.0, true, Align::Centre, alpha(colour::MUTED, 0.9));
     }
-    for &note in voicing.notes.iter().filter(|&&note| keyboard.contains(note)) {
+    for &note in notes.iter().filter(|&&note| keyboard.contains(note)) {
         let (x, y) = keyboard.dot(note);
         p.disc(x, y, 10.0, alpha(green, 0.20));
         p.disc(x, y, 5.4, green);
-    }
-    if keyboard.contains(voicing.target_note) {
-        let (x, _) = keyboard.dot(voicing.target_note);
-        p.vertical(x, area.y, area.bottom(), alpha(colour::ORANGE, 0.72));
-    }
-    if keyboard.contains(voicing.centre_note) {
-        let (x, y) = keyboard.dot(voicing.centre_note);
-        p.circle(x, y, 11.0, 1.5, colour::ORANGE);
     }
 }

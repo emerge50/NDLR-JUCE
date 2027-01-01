@@ -14,7 +14,7 @@ use crate::motif::{MotifSettings, PATTERN_MAXIMA};
 use crate::params::Params;
 use crate::perlin::{PatternQuery, PerlinNoise};
 use crate::progression::HarmonicLoop;
-use crate::sequencer::{self, EMPTY_STEP, MAX_STEPS, PAGE_STEPS};
+use crate::sequencer::{self, EMPTY_STEP, MAX_STEPS, NoteSet, PAGE_STEPS};
 use crate::state::{self, Tree};
 use crate::util::{index, round_f32};
 use crate::{NdlrEngine, Transport, timing};
@@ -76,6 +76,7 @@ const LOOP_PROPERTY: &str = "harmonicEngineLoop";
 /// La version JUCE exige exactement 16 accords ici : les suivants sont à part.
 const STEPS_PROPERTY: &str = "harmonyStepChords";
 const NEXT_STEPS_PROPERTY: &str = "harmonyStepChordsNext";
+const NOTES_PROPERTY: &str = "harmonyStepNotes";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PerlinSettings {
@@ -376,6 +377,7 @@ pub struct Processor {
     rhythm_memories: Vec<RhythmMemory>,
 
     steps: [i32; MAX_STEPS],
+    step_notes: [NoteSet; MAX_STEPS],
     /// Pas modifié par le degré choisi à la main en dernier.
     manual_step: i32,
     manual_changes: i32,
@@ -416,6 +418,7 @@ impl Processor {
             clock: MidiClockTransport::new(sample_rate),
             clock_detected: false,
             steps: [EMPTY_STEP; MAX_STEPS],
+            step_notes: [0; MAX_STEPS],
             manual_step: -1,
             manual_changes: 0,
             trigger_counter: 0,
@@ -463,7 +466,14 @@ impl Processor {
     pub fn harmony_steps(&self) -> [i32; MAX_STEPS] {
         self.steps
     }
+    /// Notes exactes des pas saisis au clavier, 0 pour les autres.
+    pub fn harmony_notes(&self) -> [NoteSet; MAX_STEPS] {
+        self.step_notes
+    }
     pub fn set_harmony_steps(&mut self, chords: [i32; MAX_STEPS]) {
+        self.set_harmony_chords(chords, [0; MAX_STEPS]);
+    }
+    pub fn set_harmony_chords(&mut self, chords: [i32; MAX_STEPS], notes: [NoteSet; MAX_STEPS]) {
         self.steps = chords.map(|code| if sequencer::is_step_chord(code) { code } else { EMPTY_STEP });
         let (first, next) = self.steps.split_at(PAGE_STEPS);
         self.project.set(STEPS_PROPERTY, join(first));
@@ -471,6 +481,11 @@ impl Processor {
             self.project.remove(NEXT_STEPS_PROPERTY);
         } else {
             self.project.set(NEXT_STEPS_PROPERTY, join(next));
+        }
+        self.step_notes = std::array::from_fn(|step| if self.steps[step] == EMPTY_STEP { 0 } else { notes[step] });
+        match join_notes(&self.steps, &self.step_notes) {
+            Some(notes) => self.project.set(NOTES_PROPERTY, notes),
+            None => self.project.remove(NOTES_PROPERTY),
         }
     }
     fn stored_harmony_steps(&self) -> [i32; MAX_STEPS] {
@@ -485,7 +500,12 @@ impl Processor {
         steps
     }
     pub fn sequencer_settings(&self) -> sequencer::Settings {
-        sequencer::Settings { chords: self.steps, manual_step: self.manual_step, ..read_sequencer(&self.params) }
+        sequencer::Settings {
+            chords: self.steps,
+            notes: self.step_notes,
+            manual_step: self.manual_step,
+            ..read_sequencer(&self.params)
+        }
     }
 
     fn learning_rates(&self) -> (f64, f64) {
@@ -586,7 +606,9 @@ impl Processor {
         }
         let codes: Option<HarmonicLoop> = split(self.project.get(LOOP_PROPERTY));
         self.engine.progression.restore_loop(codes);
-        self.set_harmony_steps(self.stored_harmony_steps());
+        let chords = self.stored_harmony_steps();
+        let notes = split_notes(self.project.get(NOTES_PROPERTY), &chords);
+        self.set_harmony_chords(chords, notes);
         self.refresh_rhythm_memories();
         self.manual_step = -1;
         self.manual_changes = self.manual_changes.wrapping_add(1);
@@ -629,8 +651,12 @@ impl Processor {
 
         // Le séquenceur harmonique reçoit le degré avant modulation.
         let progression = &mut self.engine.progression;
-        progression.settings =
-            sequencer::Settings { chords: self.steps, manual_step: self.manual_step, ..s.sequencer.clone() };
+        progression.settings = sequencer::Settings {
+            chords: self.steps,
+            notes: self.step_notes,
+            manual_step: self.manual_step,
+            ..s.sequencer.clone()
+        };
         progression.input_degree = s.harmony.degree;
         progression.manual_changes = self.manual_changes;
 
@@ -888,6 +914,34 @@ impl Processor {
     }
 }
 
+/// Notes des pas saisis au clavier, « pas:code:note note... » séparés par des
+/// virgules ; `None` s'il n'y en a pas.
+pub(crate) fn join_notes(codes: &[i32; MAX_STEPS], notes: &[NoteSet; MAX_STEPS]) -> Option<String> {
+    let entries: Vec<String> = (0..MAX_STEPS)
+        .filter(|&step| notes[step] != 0)
+        .map(|step| {
+            let list: Vec<i32> = sequencer::notes_of(notes[step]).collect();
+            format!("{}:{}:{}", step + 1, codes[step], join(&list))
+        })
+        .collect();
+    (!entries.is_empty()).then(|| entries.join(","))
+}
+/// Les notes d'un pas dont l'accord a changé depuis, dans la version JUCE, sont
+/// ignorées.
+pub(crate) fn split_notes(text: Option<&str>, codes: &[i32; MAX_STEPS]) -> [NoteSet; MAX_STEPS] {
+    let mut notes = [0; MAX_STEPS];
+    for entry in text.unwrap_or_default().split(',') {
+        let mut parts = entry.split(':');
+        let mut number = || parts.next()?.trim().parse::<i32>().ok();
+        let (Some(step), Some(code)) = (number(), number()) else { continue };
+        let Some(at) = usize::try_from(step - 1).ok().filter(|&at| at < MAX_STEPS && codes[at] == code) else {
+            continue;
+        };
+        let list: Vec<i32> = parts.next().unwrap_or_default().split_whitespace().flat_map(str::parse).collect();
+        notes[at] = sequencer::note_set(&list);
+    }
+    notes
+}
 pub(crate) fn join(codes: &[i32]) -> String {
     codes.iter().map(i32::to_string).collect::<Vec<_>>().join(" ")
 }

@@ -43,6 +43,10 @@ use panels::Panels;
 use view::View;
 use widgets::ValueEdit;
 
+/// Onglets PAD et Harmony Seq, dans `generator_tab` et `lfo_tab`.
+const PAD_TAB: usize = 3;
+const HARMONY_SEQ_TAB: usize = 4;
+
 const FRAME: Duration = Duration::from_millis(33);
 const PORT_SCAN: Duration = Duration::from_secs(2);
 const AUTOSAVE: Duration = Duration::from_secs(10);
@@ -309,6 +313,8 @@ impl Editor {
             self.type_progression(event, window, cx);
         } else if self.value_edit.is_some() {
             self.type_value(event);
+        } else if self.harmony.entry.is_some() && event.keystroke.key == "escape" {
+            self.harmony.entry = None;
         } else {
             return;
         }

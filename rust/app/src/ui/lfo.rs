@@ -4,11 +4,11 @@ use gpui::{Context, IntoElement};
 use ndlr_engine::lfo::SHAPE_PULSE;
 use ndlr_engine::params::{LFO_DIVISION_NAMES, LFO_SHAPE_COUNT, LFO_WAVE_NAMES, pattern_name};
 
-use super::Editor;
 use super::matrix::{SOURCE_CC, SOURCE_NAMES};
 use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, colour, rect};
 use super::widgets::{Elements, drawing};
+use super::{Editor, HARMONY_SEQ_TAB};
 
 const SHAPE_RANDOM: i32 = SHAPE_PULSE + 1;
 const MODE_NAMES: [&str; 3] = ["FREE", "RETRIGGER", "SYNC"];
@@ -32,7 +32,7 @@ impl Editor {
         }
         match self.lfo_tab {
             3 => self.perlin_page(out, cx),
-            4 => self.harmony_seq_page(out, cx),
+            HARMONY_SEQ_TAB => self.harmony_seq_page(out, cx),
             lfo => self.lfo_page(lfo, out, cx),
         }
     }

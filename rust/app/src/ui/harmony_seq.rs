@@ -2,9 +2,10 @@
 
 use gpui::{AnyElement, Context, IntoElement, Styled};
 use ndlr_engine::harmonic;
+use ndlr_engine::processor::read_harmony;
 use ndlr_engine::sequencer::{
-    self, ChordSelection, EMPTY_STEP, MAX_STEPS, PAGE_STEPS, PanelChord, has_own_tonality, is_step_chord, step_degree,
-    step_root, step_scale, with_tonality,
+    self, ChordSelection, EMPTY_STEP, MAX_STEPS, NoteSet, PAGE_STEPS, PanelChord, has_own_tonality, is_step_chord,
+    step_degree, step_root, step_scale, with_tonality,
 };
 
 use super::harmony::{KEY_NAMES, ROMANS};
@@ -12,7 +13,7 @@ use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::view::View;
 use super::widgets::{ButtonStyle, Elements, StartFace, drawing, slot_text};
-use super::{Editor, Press};
+use super::{Editor, HARMONY_SEQ_TAB, PAD_TAB, Press};
 
 const PREFIX: &str = "LFO Tabs / Harmony Seq /";
 const PAGES: usize = MAX_STEPS / PAGE_STEPS;
@@ -44,11 +45,14 @@ const ENGINE_CONTROLS: [(&str, &str); 13] = [
 pub struct HarmonySelection {
     /// Pas que la roue et le panneau Harmony modifient.
     pub step: Option<usize>,
+    /// Pas dont le clavier du Pad choisit les notes ; il n'est alors pas dans `step`.
+    pub entry: Option<usize>,
     /// Groupe de 16 pas affiché.
     page: usize,
     /// Couleur du panneau lors de la dernière écriture dans le pas.
     written_colour: i32,
-    clipboard: Vec<i32>,
+    /// Codes et notes exactes.
+    clipboard: Vec<(i32, NoteSet)>,
     /// Accords choisis dans Harmonic Engine 2.
     chords: ChordSelection,
     /// Dernier mode joué : 0 majeur, 1 mineur.
@@ -58,6 +62,13 @@ pub struct HarmonySelection {
 impl HarmonySelection {
     pub fn selected_chord(&self, view: &View) -> i32 {
         self.step.map_or(EMPTY_STEP, |step| view.sequencer.chords[step])
+    }
+    pub fn selected_notes(&self, view: &View) -> NoteSet {
+        self.step.map_or(0, |step| view.sequencer.notes[step])
+    }
+    /// Pas sur lequel agissent COPY, PASTE et CLEAR.
+    fn target(&self) -> Option<usize> {
+        self.step.or(self.entry)
     }
 }
 
@@ -84,6 +95,16 @@ impl Editor {
         if settings.use_harmonic_engine || self.harmony.step.is_some_and(|step| step as i32 >= settings.steps) {
             self.harmony.step = None;
         }
+        // La saisie s'arrête dès que son pas ou le clavier n'est plus affiché.
+        let shown = self.lfo_tab == HARMONY_SEQ_TAB && self.generator_tab == PAD_TAB && !settings.use_harmonic_engine;
+        let steps = settings.step_count();
+        if self
+            .harmony
+            .entry
+            .is_some_and(|step| !shown || step as i32 >= steps || step / PAGE_STEPS != self.harmony.page)
+        {
+            self.harmony.entry = None;
+        }
         if !settings.use_harmonic_engine {
             self.harmony.page = self.harmony.page.min((settings.step_count() as usize - 1) / PAGE_STEPS);
         }
@@ -105,17 +126,51 @@ impl Editor {
         self.pad_notes = self.pad_voicing().notes;
     }
 
-    fn write_steps(&mut self, chords: [i32; MAX_STEPS]) {
+    fn write_steps(&mut self, chords: [i32; MAX_STEPS], notes: [NoteSet; MAX_STEPS]) {
         self.view.sequencer.chords = chords;
-        self.edit(|processor| processor.set_harmony_steps(chords));
+        self.view.sequencer.notes = notes;
+        self.edit(|processor| processor.set_harmony_chords(chords, notes));
+    }
+
+    /// Commence la saisie d'un pas au clavier du Pad, ou la termine.
+    fn toggle_entry(&mut self, step: usize) {
+        if self.harmony.entry == Some(step) {
+            self.harmony.entry = None;
+            return;
+        }
+        self.harmony.step = None;
+        self.harmony.entry = Some(step);
+        self.generator_tab = PAD_TAB;
+    }
+
+    /// Écrit les notes du pas en cours de saisie ; sans note, il redevient vide.
+    pub fn write_entry(&mut self, notes: NoteSet) {
+        let Some(step) = self.harmony.entry else { return };
+        let (mut chords, mut all) = (self.view.sequencer.chords, self.view.sequencer.notes);
+        chords[step] = if notes == 0 { EMPTY_STEP } else { self.code_of(notes, chords[step]) };
+        all[step] = notes;
+        self.write_steps(chords, all);
+    }
+    /// Accord le plus proche de `notes`, dans la tonalité propre du pas `old` s'il en
+    /// a une.
+    fn code_of(&self, notes: NoteSet, old: i32) -> i32 {
+        let mut harmony = read_harmony(&self.view.params);
+        if has_own_tonality(old) {
+            (harmony.root, harmony.scale) = (step_root(old), step_scale(old));
+        }
+        let chord = harmony.closest_chord(notes).encode();
+        if has_own_tonality(old) { with_tonality(chord, step_root(old), step_scale(old)) } else { chord }
     }
 
     fn select_step(&mut self, step: Option<usize>) {
+        self.harmony.entry = None;
         self.harmony.step = step;
         let code = self.harmony.selected_chord(&self.view);
         // Le panneau prend la couleur du pas : la modifier modifie le pas. La roue
-        // ne le suit qu'à l'arrêt, pour ne pas changer l'accord entendu.
-        if let Some(chord) = PanelChord::decode(code) {
+        // ne le suit qu'à l'arrêt, pour ne pas changer l'accord entendu. Les notes
+        // saisies au clavier n'ont pas de couleur.
+        let exact = self.harmony.selected_notes(&self.view) != 0;
+        if let Some(chord) = PanelChord::decode(code).filter(|_| !exact) {
             self.set("harmony.colourMode", chord.colour_mode);
             let chromatic = chord.colour_mode == ndlr_engine::harmony::COLOUR_MODE_CHROMATIC;
             self.set(if chromatic { "harmony.chromaticType" } else { "harmony.type" }, chord.kind);
@@ -138,7 +193,9 @@ impl Editor {
         // Le pas garde sa tonalité et sa gamme.
         chords[step] =
             if has_own_tonality(old) { with_tonality(chord, step_root(old), step_scale(old)) } else { chord };
-        self.write_steps(chords);
+        let mut notes = self.view.sequencer.notes;
+        notes[step] = 0;
+        self.write_steps(chords, notes);
     }
 
     /// Tonalité et gamme du pas sélectionné ; `None` : inchangée. Un pas vide
@@ -156,17 +213,25 @@ impl Editor {
         // Revenu à la tonalité et à la gamme générales, le pas les suit de nouveau.
         chords[step] =
             if chosen == panel { sequencer::base_chord(code) } else { with_tonality(code, chosen.0, chosen.1) };
-        self.write_steps(chords);
+        // Des notes saisies au clavier restent les mêmes ; seul leur degré change.
+        let notes = self.view.sequencer.notes;
+        if notes[step] != 0 {
+            chords[step] = self.code_of(notes[step], chords[step]);
+        }
+        self.write_steps(chords, notes);
     }
 
     /// Copie le pas sélectionné, sinon tous les accords de la séquence.
     fn copy_steps(&mut self) {
         let settings = &self.view.sequencer;
-        let copied: Vec<i32> = match self.harmony.step {
-            Some(step) => vec![settings.chords[step]],
-            None => settings.chords[..settings.steps as usize].to_vec(),
+        let copied = match self.harmony.target() {
+            Some(step) => step..step + 1,
+            None => 0..settings.steps as usize,
         };
-        let copied: Vec<i32> = copied.into_iter().filter(|&code| is_step_chord(code)).collect();
+        let copied: Vec<_> = copied
+            .map(|step| (settings.chords[step], settings.notes[step]))
+            .filter(|&(code, _)| is_step_chord(code))
+            .collect();
         if !copied.is_empty() {
             self.harmony.clipboard = copied;
         }
@@ -178,7 +243,7 @@ impl Editor {
         if copied.is_empty() {
             return;
         }
-        let start = self.harmony.step.unwrap_or(0);
+        let start = self.harmony.target().unwrap_or(0);
         let mut steps = settings.steps as usize;
         // La séquence s'allonge pour contenir les accords. Si Harmonic Engine 2
         // changeait d'accord à chaque pas, il continue.
@@ -190,10 +255,11 @@ impl Editor {
             }
         }
         let mut chords = settings.chords;
-        for (slot, code) in chords[start..steps].iter_mut().zip(copied) {
-            *slot = code;
+        let mut notes = settings.notes;
+        for (step, chord) in (start..steps).zip(copied) {
+            (chords[step], notes[step]) = chord;
         }
-        self.write_steps(chords);
+        self.write_steps(chords, notes);
         self.harmony.page = start / PAGE_STEPS;
         if self.harmony.step.is_some() {
             self.select_step(self.harmony.step);
@@ -246,7 +312,7 @@ impl Editor {
             let entry = |(choice, text): (i32, String)| {
                 MenuItem::action(text, move |this, _, _| {
                     this.edit(|processor| processor.load_chord_sequence(choice));
-                    this.harmony.step = None;
+                    (this.harmony.step, this.harmony.entry) = (None, None);
                     this.harmony.page = 0;
                 })
                 .ticked(choice == slot)
@@ -308,22 +374,27 @@ impl Editor {
     }
 
     fn clear_items(&self) -> Vec<MenuItem> {
-        let one = match self.harmony.step {
+        let one = match self.harmony.target() {
             Some(step) => MenuItem::action(format!("Clear step {}", step + 1), move |this, _, _| {
                 let mut chords = this.view.sequencer.chords;
                 chords[step] = EMPTY_STEP;
-                this.write_steps(chords);
+                this.write_steps(chords, this.view.sequencer.notes);
             }),
             None => MenuItem::action("Clear selected step", |_, _, _| {}).enabled(false),
         };
-        vec![one, MenuItem::action("Clear all steps", |this, _, _| this.write_steps([EMPTY_STEP; MAX_STEPS]))]
+        let all = |this: &mut Editor| this.write_steps([EMPTY_STEP; MAX_STEPS], [0; MAX_STEPS]);
+        vec![one, MenuItem::action("Clear all steps", move |this, _, _| all(this))]
     }
 
     /// Nom et degré de l'accord `code`, ou de celui du panneau s'il est vide.
-    fn describe(&self, code: i32) -> (String, String) {
+    pub fn describe(&self, code: i32, notes: NoteSet) -> (String, String) {
         let mut harmony = self.view.panel_harmony();
-        harmony.apply_step_chord(code);
-        let degree = if sequencer::is_engine_chord(code) {
+        harmony.apply_step(code, notes);
+        let count;
+        let degree = if notes != 0 {
+            count = format!("{} note{}", notes.count_ones(), if notes.count_ones() > 1 { "s" } else { "" });
+            &count
+        } else if sequencer::is_engine_chord(code) {
             harmonic::degree_of(sequencer::base_chord(code)).id
         } else {
             ROMANS[harmony.degree.clamp(0, 6) as usize]
@@ -345,23 +416,34 @@ impl Editor {
         let count = shown.len();
         // Dans une longue séquence, les pas gardent la même place d'une page à l'autre.
         let places = if steps > PAGE_STEPS { PAGE_STEPS } else { count };
-        let cells: Vec<Option<(String, String)>> =
-            settings.chords[shown].iter().map(|&code| is_step_chord(code).then(|| self.describe(code))).collect();
-        let (playing, selected) = (self.view.sequencer_step, self.harmony.step);
+        let cells: Vec<Option<(String, String)>> = shown
+            .map(|step| (settings.chords[step], settings.notes[step]))
+            .map(|(code, notes)| is_step_chord(code).then(|| self.describe(code, notes)))
+            .collect();
+        let (playing, selected, entry) = (self.view.sequencer_step, self.harmony.step, self.harmony.entry);
         let place = format!("{PREFIX} Step Grid");
         let r = self.layout.rect(&place);
         let paint = move |p: &mut Painter| {
             for (index, cell) in cells.iter().enumerate() {
                 let step = first + index;
                 let area = step_cell(p.area(), places, index).inset(1.5, 1.5);
-                paint_step(p, area, step, cell.as_ref(), step as i32 == playing, Some(step) == selected);
+                let mark = if Some(step) == selected {
+                    Some(colour::ORANGE)
+                } else {
+                    (Some(step) == entry).then(|| brighter(colour::GREEN, 0.35))
+                };
+                paint_step(p, area, step, cell.as_ref(), step as i32 == playing, mark);
             }
         };
         self.control(place, r, cx, paint, move |this, press, _, _| {
             let clicked = (0..count).find(|&index| step_cell(press.local(), places, index).contains(press.at));
             // Un second clic désélectionne le pas.
             if let Some(step) = clicked.map(|index| first + index) {
-                this.select_step((this.harmony.step != Some(step)).then_some(step));
+                if press.modifiers.alt {
+                    this.toggle_entry(step);
+                } else {
+                    this.select_step((this.harmony.step != Some(step)).then_some(step));
+                }
             }
         })
         .cursor_pointer()
@@ -447,7 +529,7 @@ impl Editor {
         let progression = ProgressionView {
             pulses: (0..settings.step_count()).map(|step| settings.is_pulse(step as i64)).collect(),
             step: self.view.sequencer_step,
-            chords: codes.iter().map(|&code| self.describe(code)).collect(),
+            chords: codes.iter().map(|&code| self.describe(code, 0)).collect(),
             selected: (0..codes.len()).map(|index| self.harmony.chords.contains(index)).collect(),
             current,
             active: settings.enabled,
@@ -471,7 +553,7 @@ impl Editor {
                     this.harmony.chords.toggle(index);
                 }
                 if had_selection || !this.harmony.chords.is_empty() {
-                    this.harmony.clipboard = this.harmony.chords.codes();
+                    this.harmony.clipboard = this.harmony.chords.codes().into_iter().map(|code| (code, 0)).collect();
                 }
             },
         )
@@ -493,23 +575,18 @@ fn paint_step(
     step: usize,
     chord: Option<&(String, String)>,
     is_playing: bool,
-    is_selected: bool,
+    // Couleur du pas sélectionné, ou de celui que le clavier remplit.
+    mark: Option<u32>,
 ) {
     p.round(area, 3.0, colour::FIELD);
     if is_playing {
         p.round(area, 3.0, alpha(colour::GREEN, 0.28));
     }
-    let edge = if is_selected {
-        colour::ORANGE
-    } else if is_playing {
-        colour::GREEN
-    } else {
-        colour::EDGE
-    };
-    p.outline(area, 3.0, if is_selected { 2.0 } else { 1.0 }, edge);
+    let edge = mark.unwrap_or(if is_playing { colour::GREEN } else { colour::EDGE });
+    p.outline(area, 3.0, if mark.is_some() { 2.0 } else { 1.0 }, edge);
     let mut content = area.inset(4.0, 2.0);
     let number = content.take_top((content.h * 0.4).min(11.0));
-    let tint = if is_selected { colour::ORANGE } else { colour::MUTED };
+    let tint = mark.unwrap_or(colour::MUTED);
     p.text(&(step + 1).to_string(), number, 9.5, true, Align::Left, tint);
     let Some((name, degree)) = chord else {
         p.text("-", content, 9.5, true, Align::Centre, alpha(colour::MUTED, 0.6));

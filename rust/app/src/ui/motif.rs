@@ -10,7 +10,7 @@ use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::view::motif_destination;
 use super::widgets::{ButtonStyle, Elements, StartFace, slot_text};
-use super::{Editor, Press, motif_accent};
+use super::{Editor, PAD_TAB, Press, motif_accent};
 
 pub const REGISTER_NAMES: [&str; 5] = ["-2", "-1", "0", "+1", "+2"];
 const VARIATION_NAMES: [&str; 6] = ["Forward", "Reverse", "Ping-pong", "Ping-pong hold", "Odds / evens", "Random"];
@@ -48,7 +48,7 @@ impl Editor {
         }
         match self.generator_tab {
             2 => self.bass_panel(out, cx),
-            3 => self.pad_panel(out, cx),
+            PAD_TAB => self.pad_panel(out, cx),
             _ => {
                 self.motif_panel(out, cx);
                 self.pattern_panel(out, cx);
