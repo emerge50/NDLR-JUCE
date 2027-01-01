@@ -394,9 +394,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(def) = params::find(id) else { panic!("paramètre inconnu : {id}") };
-        // STEPS va plus loin dans Chords Sequencer que dans Harmonic Engine 2, seul à
-        // utiliser un curseur.
-        let max = if id == "harmonySeq.steps" { PAGE_STEPS as f32 } else { def.max };
+        // STEPS va plus loin dans Chords Sequencer que dans Harmonic Engine 2.
+        let short = id == "harmonySeq.steps" && self.view.sequencer.use_harmonic_engine;
+        let max = if short { PAGE_STEPS as f32 } else { def.max };
         let skew = if id.ends_with(".rate") { RATE_SKEW } else { 1.0 };
         // Pendant le geste, le bouton suit la souris et non la modulation.
         let value = if self.gesture.is_some() { self.view.params.get(id) } else { value };

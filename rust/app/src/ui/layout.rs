@@ -43,20 +43,27 @@ const BASS: [(&str, [f32; 4]); 22] = [
 ];
 
 /// START / STOP, plus étroits que les cases ON de la version JUCE pour ne pas toucher
-/// le contrôle voisin.
-const START: [(&str, [f32; 4]); 4] = [
+/// le contrôle voisin. HOLD et LOOP, à côté, se décalent.
+const START: [(&str, [f32; 4]); 7] = [
     ("Motif 1 / On", [8.0, 8.0, 64.0, 24.0]),
     ("Motif 2 / On", [8.0, 8.0, 64.0, 24.0]),
     ("Drone / On", [8.0, 8.0, 64.0, 24.0]),
     ("Pad / On", [8.0, 8.0, 64.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / On", [8.0, 20.0, 64.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / Hold", [74.0, 20.0, 56.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / HE2 LOOP", [138.0, 22.0, 68.0, 20.0]),
 ];
 
 /// LEGATO du Pad n'existe que dans la version Rust : sous STRUM, sans déplacer le reste.
 const PAD: [(&str, [f32; 4]); 1] = [("Pad / Legato", [320.0, 192.0, 80.0, 24.0])];
 
 /// Chords Sequencer, seul à avoir des emplacements User et plusieurs pages de pas :
-/// ils prennent la place de PULSES et ROT, propres à Harmonic Engine 2.
-const CHORDS: [(&str, [f32; 4]); 7] = [
+/// ils prennent la place de PULSES et ROT, propres à Harmonic Engine 2. COPY, PASTE et
+/// CLEAR laissent sa largeur à START / STOP.
+const CHORDS: [(&str, [f32; 4]); 10] = [
+    ("LFO Tabs / Harmony Seq / Step COPY", [76.0, 20.0, 104.5, 24.0]),
+    ("LFO Tabs / Harmony Seq / Step PASTE", [184.5, 20.0, 104.5, 24.0]),
+    ("LFO Tabs / Harmony Seq / Step CLEAR", [293.0, 20.0, 105.0, 24.0]),
     ("LFO Tabs / Harmony Seq / Slot", [288.0, 49.0, 174.0, 22.0]),
     ("LFO Tabs / Harmony Seq / Save", [470.0, 49.0, 60.0, 22.0]),
     ("LFO Tabs / Harmony Seq / Page 1", [288.0, 76.0, 60.5, 20.0]),

@@ -11,17 +11,17 @@ use super::harmony::{KEY_NAMES, ROMANS};
 use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::view::View;
-use super::widgets::{ButtonStyle, Elements, drawing, slot_text};
+use super::widgets::{ButtonStyle, Elements, StartFace, drawing, slot_text};
 use super::{Editor, Press};
 
 const PREFIX: &str = "LFO Tabs / Harmony Seq /";
 const PAGES: usize = MAX_STEPS / PAGE_STEPS;
 const ALGORITHMS: [&str; 2] = ["Chords Sequencer", "Harmonic Engine 2"];
-const RHYTHM_CONTROLS: [(&str, &str, &str); 4] = [
-    ("DIV", "DIV (BARS)", "harmonySeq.bars"),
-    ("STEPS", "STEPS", "harmonySeq.steps"),
-    ("PULSES", "PULSES", "harmonySeq.pulses"),
-    ("ROT", "ROT", "harmonySeq.rotation"),
+const RHYTHM_CONTROLS: [(&str, &str); 4] = [
+    ("DIV", "harmonySeq.bars"),
+    ("STEPS", "harmonySeq.steps"),
+    ("PULSES", "harmonySeq.pulses"),
+    ("ROT", "harmonySeq.rotation"),
 ];
 const ENGINE_CONTROLS: [(&str, &str); 13] = [
     ("TENSION", "harmonicEngine.tension"),
@@ -206,20 +206,16 @@ impl Editor {
         let settings = &view.sequencer;
         let place = |name: &str| format!("{PREFIX} {name}");
         let on = view.params.on("harmonySeq.on");
-        out.push(self.toggle(&place("On"), "ON", "harmonySeq.on", on, true, green, cx));
+        out.push(self.start_button(&place("On"), StartFace::Words, "harmonySeq.on", (on, on), true, green, cx));
         let algorithm = settings.use_harmonic_engine as i32;
         let id = "harmonySeq.algorithm";
         out.push(self.param_combo(&place("Algorithm"), id, algorithm, 0, &ALGORITHMS, green, true, cx));
         // PULSES et ROT ne servent qu'à Harmonic Engine 2.
         let shown = if settings.use_harmonic_engine { 4 } else { 2 };
-        for (name, text, id) in &RHYTHM_CONTROLS[..shown] {
-            if settings.use_harmonic_engine {
-                let value = if *name == "STEPS" { settings.step_count() } else { view.params.int(id) };
-                self.engine_slider(&place(name), name, id, value.to_string(), out, cx);
-                continue;
-            }
-            out.push(self.label(&place(&format!("{text} Label")), *text, 9.0, Align::Left, colour::MUTED));
-            out.push(self.knob(&place(name), self.param_knob(id, green), cx));
+        for (name, id) in &RHYTHM_CONTROLS[..shown] {
+            let value = if *name == "STEPS" { settings.step_count() } else { view.params.int(id) };
+            let text = if *name == "DIV" && !settings.use_harmonic_engine { "DIV (BARS)" } else { name };
+            self.named_slider(&place(name), text, id, value.to_string(), out, cx);
         }
         if settings.use_harmonic_engine {
             self.harmonic_engine(out, cx);
@@ -372,9 +368,9 @@ impl Editor {
         .into_any_element()
     }
 
-    /// Curseur de Harmonic Engine 2, avec son nom et sa valeur juste au-dessus.
+    /// Curseur avec son nom et sa valeur juste au-dessus.
     /// Un clic sur ce texte ouvre la saisie au clavier, pour les valeurs précises.
-    fn engine_slider(
+    fn named_slider(
         &self,
         place: &str,
         name: &str,
@@ -410,7 +406,7 @@ impl Editor {
                 ("LOOP", _) => (value + 1).to_string(),
                 _ => value.to_string(),
             };
-            self.engine_slider(&format!("{PREFIX} HE2 {name}"), name, id, text, out, cx);
+            self.named_slider(&format!("{PREFIX} HE2 {name}"), name, id, text, out, cx);
         }
         let can_rate = view.can_rate && view.params.int("harmonicEngine.learnRate") > 0;
         for (name, liked) in [("LIKE", true), ("DISLIKE", false)] {
