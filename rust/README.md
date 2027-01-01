@@ -41,6 +41,10 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
   mesure affichée. La version JUCE ne lit que les 16 premiers pas d'un tel
   projet. `Bass Pattern Length`, dans la matrice, varie de 1 au nombre de pas
   choisi.
+- Dans l'en-tête, `PLAY` est un triangle, remplacé par un carré pendant la lecture.
+  Dans Motif 1, Motif 2, Bass et Pad, un bouton `START` / `STOP` remplace la case
+  `ON`. Chaque bouton annonce l'effet du clic et s'allume quand il est actif. Avec
+  l'horloge externe, le bouton de lecture indique seulement si elle tourne.
 - Bass n'a pas de réglage `TYPE`. Un projet garde les notes choisies avec la
   version JUCE ou une version précédente ; sinon, la basse joue la fondamentale et
   l'octave. `POSITION` a quatre boutons au lieu d'un menu.

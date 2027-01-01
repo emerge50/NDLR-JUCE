@@ -42,6 +42,15 @@ const BASS: [(&str, [f32; 4]); 22] = [
     ("Drone / Pattern Grid", [8.0, 116.0, 520.0, 292.0]),
 ];
 
+/// START / STOP, plus étroits que les cases ON de la version JUCE pour ne pas toucher
+/// le contrôle voisin.
+const START: [(&str, [f32; 4]); 4] = [
+    ("Motif 1 / On", [8.0, 8.0, 64.0, 24.0]),
+    ("Motif 2 / On", [8.0, 8.0, 64.0, 24.0]),
+    ("Drone / On", [8.0, 8.0, 64.0, 24.0]),
+    ("Pad / On", [8.0, 8.0, 64.0, 24.0]),
+];
+
 /// LEGATO du Pad n'existe que dans la version Rust : sous STRUM, sans déplacer le reste.
 const PAD: [(&str, [f32; 4]); 1] = [("Pad / Legato", [320.0, 192.0, 80.0, 24.0])];
 
@@ -92,7 +101,7 @@ impl Layout {
                 let number = |name: &str| item.number(name);
                 Some((item.get("id")?.to_string(), rect(number("x")?, number("y")?, number("w")?, number("h")?)))
             })
-            .chain(BASS.iter().chain(&PAD).map(|&(id, [x, y, w, h])| (id.to_string(), rect(x, y, w, h))))
+            .chain(BASS.iter().chain(&PAD).chain(&START).map(|&(id, [x, y, w, h])| (id.to_string(), rect(x, y, w, h))))
             .collect();
         Self { rects }
     }

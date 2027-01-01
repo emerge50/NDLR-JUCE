@@ -59,6 +59,15 @@ pub struct ValueEdit {
 /// Part de la course d'un curseur parcourue par un cran de molette.
 const WHEEL_STEP: f32 = 0.006;
 
+/// Dessin d'un bouton de mise en marche.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum StartFace {
+    /// Triangle, puis carré.
+    Icon,
+    /// START, puis STOP.
+    Words,
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum ButtonStyle {
     /// Action immédiate : SAVE, LIKE...
@@ -142,6 +151,49 @@ impl Editor {
             let left = tick.right() + 6.0;
             let tint = alpha(accent, if on { 1.0 } else { 0.30 } * fade);
             p.text(&text, rect(left, 0.0, p.width - left, p.height), 13.0, true, Align::Left, tint);
+        };
+        self.control(place.to_string(), self.layout.rect(place), cx, paint, move |this, _, _, _| {
+            if enabled {
+                let on = this.view.params.on(&id);
+                this.set(&id, if on { 0.0 } else { 1.0 });
+            }
+        })
+        .cursor(pointer(enabled))
+        .into_any_element()
+    }
+
+    /// Bouton qui met `id` en marche ou l'arrête. Il annonce l'effet du clic (`on` :
+    /// arrêter) ; `lit` l'allume, car une modulation peut couper un module en marche.
+    pub fn start_button(
+        &self,
+        place: &str,
+        face: StartFace,
+        id: &str,
+        (on, lit): (bool, bool),
+        enabled: bool,
+        accent: u32,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let id = id.to_string();
+        let paint = move |p: &mut Painter| {
+            let fade = if enabled { 1.0 } else { 0.4 };
+            let hovered = enabled && p.hovers(p.area());
+            let area = p.area().inset(0.0, 0.5);
+            let tint = if lit {
+                p.round(area, 6.0, alpha(brighter(accent, if hovered { 0.25 } else { 0.1 }), fade));
+                alpha(colour::BACKGROUND, 1.0)
+            } else {
+                p.round(area, 6.0, alpha(accent, if hovered { 0.24 } else { 0.12 } * fade));
+                p.outline(area, 6.0, 1.2, alpha(accent, 0.6 * fade));
+                alpha(accent, fade)
+            };
+            let (x, y) = area.centre();
+            match face {
+                StartFace::Words => p.text(if on { "STOP" } else { "START" }, area, 13.0, true, Align::Centre, tint),
+                StartFace::Icon if on => p.round(Rect::centred(x, y, 12.0, 12.0), 1.0, tint),
+                // Le centre de gravité du triangle est au centre du bouton.
+                StartFace::Icon => p.polygon(&[(x - 4.0, y - 7.0), (x + 8.0, y), (x - 4.0, y + 7.0)], tint),
+            }
         };
         self.control(place.to_string(), self.layout.rect(place), cx, paint, move |this, _, _, _| {
             if enabled {

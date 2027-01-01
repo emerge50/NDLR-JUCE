@@ -9,7 +9,7 @@ use ndlr_engine::processor::destination::motif as motif_dest;
 use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::view::motif_destination;
-use super::widgets::{ButtonStyle, Elements, slot_text};
+use super::widgets::{ButtonStyle, Elements, StartFace, slot_text};
 use super::{Editor, Press, motif_accent};
 
 pub const REGISTER_NAMES: [&str; 5] = ["-2", "-1", "0", "+1", "+2"];
@@ -76,7 +76,9 @@ impl Editor {
             out.push(self.label(&place(name), text, 13.0, align, colour::MUTED));
         }
         let on = heard(motif_dest::ON, "on") != 0;
-        out.push(self.toggle(&place("On"), "ON", &self.motif_id("on"), on, true, accent, cx));
+        let id = self.motif_id("on");
+        let state = (self.view.params.on(&id), on);
+        out.push(self.start_button(&place("On"), StartFace::Words, &id, state, true, accent, cx));
         let id = self.motif_id("velocity");
         out.push(self.slider(&place("Velocity"), &id, velocity as f32, true, accent, cx));
         out.push(self.channel_combo(&place("MIDI Channel"), &self.motif_id("channel"), 1, accent, cx));

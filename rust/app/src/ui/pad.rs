@@ -9,7 +9,7 @@ use ndlr_engine::processor::{destination as dest, read_pad};
 use super::Editor;
 use super::motif::REGISTER_NAMES;
 use super::painter::{Align, Painter, Rect, alpha, colour, rect};
-use super::widgets::{Elements, drawing};
+use super::widgets::{Elements, StartFace, drawing};
 
 impl Editor {
     pub fn pad_panel(&self, out: &mut Elements, cx: &mut Context<Self>) {
@@ -27,7 +27,8 @@ impl Editor {
         out.push(self.label("Pad / MIDI Label", "MIDI CH", 13.0, Align::Centre, colour::MUTED));
 
         let on = view.heard(dest::PAD_ON, "pad.on") != 0;
-        out.push(self.toggle("Pad / On", "ON", "pad.on", on, true, green, cx));
+        let state = (view.params.on("pad.on"), on);
+        out.push(self.start_button("Pad / On", StartFace::Words, "pad.on", state, true, green, cx));
         for (place, text, id) in [
             ("Pad / Voice Leading", "VOICE LEADING", "pad.voiceLeading"),
             ("Pad / Strum", "STRUM", "pad.strum"),
