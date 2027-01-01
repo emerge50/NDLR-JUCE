@@ -32,6 +32,7 @@ impl Editor {
             ("Pad / Voice Leading", "VOICE LEADING", "pad.voiceLeading"),
             ("Pad / Strum", "STRUM", "pad.strum"),
             ("Pad / Group", "GROUP", "pad.group"),
+            ("Pad / Legato", "LEGATO", "pad.legato"),
         ] {
             out.push(self.toggle(place, text, id, view.params.on(id), true, green, cx));
         }

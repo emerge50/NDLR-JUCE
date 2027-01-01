@@ -427,6 +427,8 @@ pub struct PadSettings {
     /// Option de jeu : à chaque changement d'accord, choisit l'inversion et
     /// l'octave qui font le moins bouger les voix.
     pub voice_leading: bool,
+    /// Tient les notes communes à deux accords et ne rejoue que les autres.
+    pub legato: bool,
 }
 
 impl Default for PadSettings {
@@ -442,6 +444,7 @@ impl Default for PadSettings {
             strum_division: 16,
             group: false,
             voice_leading: false,
+            legato: false,
         }
     }
 }

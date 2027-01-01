@@ -120,14 +120,16 @@ fn pad(v: &[i32]) -> PadSettings {
         strum_division: v[7],
         group: v[8] != 0,
         voice_leading: v[9] != 0,
+        legato: false,
     }
 }
 
-/// Blocs, par numéro de ligne, où la longueur de la Bass change pendant une note : la
-/// version C++ la coupe ou la rejoue, la version Rust la laisse finir.
+/// Blocs, par numéro de ligne, où la version Rust s'écarte volontairement de la version
+/// C++ : la longueur de la Bass change pendant une note, ou l'accord du Pad change
+/// pendant un strum. Voir `tests/reference/README.md`.
 const DIFFERENT_BLOCKS: &[usize] = &[
-    39858, 39870, 46658, 60145, 60241, 60254, 60301, 60331, 76523, 76528, 88120, 88400, 88408, 103379, 103386, 105555,
-    105852, 105857,
+    19791, 26722, 39858, 39870, 46658, 59071, 60145, 60241, 60254, 60301, 60331, 67055, 76523, 76528, 82629, 86231,
+    86664, 88120, 88400, 88408, 103379, 103386, 105555, 105852, 105857,
 ];
 
 #[test]
