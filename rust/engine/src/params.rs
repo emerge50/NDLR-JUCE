@@ -235,6 +235,8 @@ fn declare() -> Table {
     t.choice("pad.strumDivision", divisions, 16);
     t.toggle("pad.group", false);
     t.toggle("pad.voiceLeading", false);
+    // Propre à la version Rust.
+    t.toggle("pad.legato", false);
     t.choice("pad.inversionMode", PAD_INVERSION_NAMES.len(), 0);
 
     t.toggle("perlin.on", false);

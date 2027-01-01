@@ -44,6 +44,10 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
 - Bass n'a pas de réglage `TYPE`. Un projet garde les notes choisies avec la
   version JUCE ou une version précédente ; sinon, la basse joue la fondamentale et
   l'octave. `POSITION` a quatre boutons au lieu d'un menu.
+- Pad a un réglage `LEGATO` : quand l'accord change, les notes communes restent
+  tenues et seules les autres sont jouées, avant l'arrêt des anciennes. Un accord
+  identique n'est pas rejoué. Avec `STRUM`, seules les nouvelles notes sont
+  égrenées. `VOICE LEADING` augmente le nombre de notes communes.
 - Les réglages sont séparés de ceux de la version JUCE, dans `~/Library/Application
   Support/NDLR Rust`. Un état enregistré par la version JUCE s'ouvre
   avec `OPTIONS` > `Load a saved state...`.

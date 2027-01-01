@@ -10,9 +10,9 @@ use ndlr_engine::processor::Processor;
 use ndlr_engine::state::{self, Tree};
 
 /// Blocs, par numéro de ligne, où la version Rust s'écarte volontairement de la version
-/// C++, qui rejoue des notes : la longueur de la Bass change pendant une note, ou
-/// l'horloge externe recule d'une fraction de top. Voir `tests/reference/README.md`.
-const DIFFERENT_BLOCKS: &[usize] = &[6791, 6800, 6807, 10969, 11021, 11088, 30813];
+/// C++ : la longueur de la Bass change pendant une note, l'horloge externe recule d'une
+/// fraction de top, ou l'accord du Pad change pendant un strum. Voir `tests/reference/README.md`.
+const DIFFERENT_BLOCKS: &[usize] = &[1644, 6564, 6791, 6800, 6807, 10969, 11021, 11088, 22533, 25558, 30813];
 
 #[test]
 fn processor_matches_the_cpp_version() {
@@ -377,5 +377,119 @@ fn modulating_the_bass_length_plays_a_held_note_once() {
             })
             .sum();
         assert_eq!(attacks, 1, "LENGTH {length}");
+    }
+}
+
+/// Pad seul, en lecture, sur l'accord de do majeur (C E G).
+fn pad_playing(settings: &[(&str, i32)]) -> Processor {
+    let mut processor = Processor::new(common::RATE);
+    for (name, value) in [("motif1.on", 0), ("pad.on", 1), ("transport.play", 1)] {
+        processor.set(name, value);
+    }
+    for &(name, value) in settings {
+        processor.set(name, value);
+    }
+    processor
+}
+
+/// Notes jouées (+) et arrêtées (-) pendant des blocs d'une milliseconde, dans l'ordre.
+fn played(processor: &mut Processor, input: &MidiBuffer, milliseconds: i32) -> Vec<String> {
+    let (silence, mut output) = (MidiBuffer::default(), MidiBuffer::default());
+    let mut notes = Vec::new();
+    for block in 0..milliseconds {
+        processor.process_block(if block == 0 { input } else { &silence }, &mut output, 48);
+        for message in output.iter().map(|event| event.message) {
+            if message.is_note_on() || message.is_note_off() {
+                notes.push(format!("{}{}", if message.is_note_on() { '+' } else { '-' }, message.data1()));
+            }
+        }
+    }
+    notes
+}
+
+/// Accord de do majeur, puis de la mineur au 2e renversement : le mi est commun.
+#[test]
+fn legato_holds_the_notes_shared_by_two_chords() {
+    let none = MidiBuffer::default();
+    let change = |legato: i32| {
+        let mut processor = pad_playing(&[("pad.legato", legato), ("pad.voiceLeading", 1)]);
+        let first = played(&mut processor, &none, 10);
+        processor.set_degree(5, -1);
+        (first, played(&mut processor, &none, 10))
+    };
+    let (first, second) = change(0);
+    assert_eq!(first, ["+48", "+52", "+55"]);
+    assert_eq!(second, ["-48", "-52", "-55", "+52", "+57", "+60"]);
+    let (first, second) = change(1);
+    assert_eq!(first, ["+48", "+52", "+55"]);
+    assert_eq!(second, ["+57", "+60", "-48", "-55"]);
+}
+
+/// Rejouer le même accord, changer la vélocité ou activer LEGATO ne relance rien ;
+/// changer de canal déplace tout l'accord, et STOP arrête toutes les notes.
+#[test]
+fn legato_replays_only_what_changes() {
+    let none = MidiBuffer::default();
+    let mut processor = pad_playing(&[]);
+    played(&mut processor, &none, 10);
+    processor.set("pad.legato", 1);
+    assert!(played(&mut processor, &none, 10).is_empty());
+    let mut same_degree = MidiBuffer::default();
+    same_degree.add(MidiMessage::note_on(15, 60, 100), 0);
+    assert!(played(&mut processor, &same_degree, 10).is_empty());
+    processor.set("pad.velocity", 40);
+    assert!(played(&mut processor, &none, 10).is_empty());
+    processor.set("pad.channel", 5);
+    assert_eq!(played(&mut processor, &none, 10), ["-48", "-52", "-55", "+48", "+52", "+55"]);
+    processor.set("pad.legato", 0);
+    assert!(played(&mut processor, &none, 10).is_empty());
+    processor.set("transport.play", 0);
+    assert_eq!(played(&mut processor, &none, 10), ["-48", "-52", "-55"]);
+}
+
+/// Avec STRUM, les notes communes restent tenues et les nouvelles sont égrenées, y
+/// compris quand l'accord change avant la fin du strum précédent.
+#[test]
+fn legato_strums_the_new_notes() {
+    let none = MidiBuffer::default();
+    // Une double croche à 120 BPM : 125 ms entre deux notes.
+    let mut processor = pad_playing(&[("pad.legato", 1), ("pad.strum", 1), ("pad.strumDivision", 13)]);
+    assert_eq!(played(&mut processor, &none, 300), ["+48", "+52", "+55"]);
+    processor.set_degree(4, -1);
+    assert_eq!(played(&mut processor, &none, 100), ["+59", "-48", "-52"]);
+    assert_eq!(played(&mut processor, &none, 300), ["+62"]);
+    processor.set_degree(0, -1);
+    assert_eq!(played(&mut processor, &none, 10), ["+48", "-59", "-62"]);
+    processor.set_degree(4, -1);
+    assert_eq!(played(&mut processor, &none, 300), ["+59", "-48", "+62"]);
+}
+
+/// Changer d'accord juste avant une note du strum ne laisse aucune note tenue.
+#[test]
+fn a_chord_change_during_a_strum_leaves_no_stuck_note() {
+    for legato in [0, 1] {
+        for delay in 1..130 {
+            let none = MidiBuffer::default();
+            let settings = [("pad.legato", legato), ("pad.strum", 1), ("pad.strumDivision", 13)];
+            let mut processor = pad_playing(&settings);
+            let mut notes = Vec::new();
+            let mut output = MidiBuffer::default();
+            let mut run = |processor: &mut Processor, samples: i32| {
+                processor.process_block(&none, &mut output, samples);
+                notes.extend(output.iter().map(|event| event.message));
+            };
+            (0..delay).for_each(|_| run(&mut processor, 50));
+            processor.set_degree(1, -1);
+            run(&mut processor, 6100);
+            processor.set("transport.play", 0);
+            run(&mut processor, 50);
+            let held = |note| {
+                notes
+                    .iter()
+                    .filter(|m| m.data1() == note)
+                    .fold(false, |held, m| m.is_note_on() || held && !m.is_note_off())
+            };
+            assert!(!(0..128).any(held), "LEGATO {legato}, accord changé après {delay} blocs");
+        }
     }
 }
