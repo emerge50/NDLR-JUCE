@@ -3,16 +3,23 @@
 
 mod common;
 
-use common::{array, event_text, ints, message, trace};
+use common::{event_text, ints, message, trace};
 use ndlr_engine::midi::{MidiBuffer, MidiMessage};
 use ndlr_engine::params::Params;
 use ndlr_engine::processor::Processor;
+use ndlr_engine::sequencer::{EMPTY_STEP, MAX_STEPS, PAGE_STEPS};
 use ndlr_engine::state::{self, Tree};
 
 /// Blocs, par numéro de ligne, où la version Rust s'écarte volontairement de la version
 /// C++ : la longueur de la Bass change pendant une note, l'horloge externe recule d'une
 /// fraction de top, ou l'accord du Pad change pendant un strum. Voir `tests/reference/README.md`.
 const DIFFERENT_BLOCKS: &[usize] = &[1644, 6564, 6791, 6800, 6807, 10969, 11021, 11088, 22533, 25558, 30813];
+
+/// La version JUCE n'a que 16 pas ; les suivants sont vides.
+fn first_steps(codes: &[i32]) -> [i32; MAX_STEPS] {
+    assert_eq!(codes.len(), 16);
+    std::array::from_fn(|step| codes.get(step).copied().unwrap_or(EMPTY_STEP))
+}
 
 #[test]
 fn processor_matches_the_cpp_version() {
@@ -40,7 +47,7 @@ fn processor_matches_the_cpp_version() {
             }
             "w" => processor.save_rhythm(ints(rest)[0] as usize, ints(rest)[1]),
             "a" => processor.request_panic(),
-            "h" => processor.set_harmony_steps(array(&ints(rest), 0)),
+            "h" => processor.set_harmony_steps(first_steps(&ints(rest))),
             "g" => processor.set_degree(ints(rest)[0], ints(rest)[1]),
             "r" => assert_eq!(processor.rate_harmonic_transition(fields[0] == "1"), fields[1] == "1", "{}", context()),
             "i" => input.add(message(fields[1]), fields[0].parse().unwrap()),
@@ -253,6 +260,107 @@ fn a_bass_pattern_can_have_64_steps() {
     processor.load_bass_pattern(3);
     assert_eq!(processor.params.int("drone.patternLength"), 16);
     assert_eq!(processor.params.int("drone.patternState64"), 0);
+}
+
+/// Degré seul, en Diatonic : 128 + degré.
+fn chord_steps(chords: &[(usize, i32)]) -> [i32; MAX_STEPS] {
+    let mut steps = [EMPTY_STEP; MAX_STEPS];
+    for &(step, degree) in chords {
+        steps[step - 1] = 128 + degree;
+    }
+    steps
+}
+
+/// Les 64 pas sont joués dans l'ordre, puis la séquence reprend au début.
+#[test]
+fn every_step_of_a_long_chord_sequence_plays() {
+    for length in [16, 17, 64] {
+        let mut processor = Processor::new(common::RATE);
+        processor.set("harmonySeq.on", 1);
+        processor.set("harmonySeq.steps", length);
+        processor.set_harmony_steps(std::array::from_fn(|step| 128 + step as i32 % 7));
+        processor.set("transport.play", 1);
+        let (input, mut output) = (MidiBuffer::default(), MidiBuffer::default());
+        // Un bloc = une mesure = un pas : 48 kHz, 120 BPM.
+        for bar in 0..2 * length {
+            processor.process_block(&input, &mut output, 96000);
+            let step = bar % length;
+            assert_eq!(processor.engine.progression.step(), step, "{length} pas, mesure {bar}");
+            assert_eq!(processor.params.int("harmony.degree") - 1, step % 7, "{length} pas, mesure {bar}");
+        }
+    }
+}
+
+/// STEPS est commun aux deux modes : au-delà de 16, Harmonic Engine 2 joue 16 pas.
+#[test]
+fn harmonic_engine_stays_on_16_steps() {
+    let play = |steps: i32| {
+        let mut processor = Processor::new(common::RATE);
+        processor.set("harmonySeq.on", 1);
+        processor.set("harmonySeq.algorithm", 1);
+        processor.set("harmonySeq.steps", steps);
+        processor.set("harmonySeq.pulses", 5);
+        processor.set("transport.play", 1);
+        let (input, mut output) = (MidiBuffer::default(), MidiBuffer::default());
+        let mut played = Vec::new();
+        for _ in 0..40 {
+            processor.process_block(&input, &mut output, 96000);
+            played.push((processor.engine.progression.step(), processor.engine.progression.engine_chord()));
+        }
+        played
+    };
+    assert_eq!(play(64), play(16));
+}
+
+#[test]
+fn chord_sequence_slots_load_what_was_saved() {
+    let mut processor = Processor::new(common::RATE);
+    assert!(!processor.is_chord_sequence_edited());
+    let chords = chord_steps(&[(1, 0), (16, 3), (17, 4), (64, 6)]);
+    processor.set("harmonySeq.steps", 64);
+    processor.set("harmonySeq.bars", 2);
+    processor.set_harmony_steps(chords);
+    assert!(processor.is_chord_sequence_edited());
+    processor.save_chord_sequence(5);
+    assert!(processor.is_chord_slot_used(5) && !processor.is_chord_slot_used(1));
+    assert!(!processor.is_chord_sequence_edited());
+
+    // Un emplacement vide redonne quatre pas vides.
+    processor.load_chord_sequence(1);
+    assert_eq!(processor.params.int("harmonySeq.steps"), 4);
+    assert_eq!(processor.harmony_steps(), [EMPTY_STEP; MAX_STEPS]);
+    assert!(!processor.is_chord_sequence_edited());
+
+    // Les emplacements font partie du projet enregistré.
+    let saved = state::parse(&state::to_binary(&processor.save_state())).unwrap();
+    let mut copy = Processor::new(common::RATE);
+    copy.load_state(saved);
+    copy.load_chord_sequence(5);
+    assert_eq!(copy.params.int("harmonySeq.slot"), 5);
+    assert_eq!(copy.params.int("harmonySeq.steps"), 64);
+    assert_eq!(copy.params.int("harmonySeq.bars"), 2);
+    assert_eq!(copy.harmony_steps(), chords);
+}
+
+/// La version JUCE refuse une suite qui n'a pas exactement 16 accords.
+#[test]
+fn the_first_16_chords_stay_readable_by_the_cpp_version() {
+    let mut processor = Processor::new(common::RATE);
+    let chords = chord_steps(&[(2, 1), (16, 3), (40, 5)]);
+    processor.set_harmony_steps(chords);
+    let saved = processor.save_state();
+    let codes = ints(saved.get("harmonyStepChords").unwrap());
+    assert_eq!(codes, chords[..PAGE_STEPS]);
+
+    let mut copy = Processor::new(common::RATE);
+    copy.load_state(saved.clone());
+    assert_eq!(copy.harmony_steps(), chords);
+
+    // Projet de 16 pas.
+    let mut old = saved;
+    old.remove("harmonyStepChordsNext");
+    copy.load_state(old);
+    assert_eq!(copy.harmony_steps(), chord_steps(&[(2, 1), (16, 3)]));
 }
 
 /// Pas de doubles croches sur lesquels la Bass attaque, pendant deux tours.

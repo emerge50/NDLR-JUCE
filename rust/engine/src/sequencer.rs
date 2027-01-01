@@ -5,7 +5,10 @@
 
 use crate::{harmonic, harmony, rhythm};
 
-pub const MAX_STEPS: usize = 16;
+/// Pas affichés ensemble ; aussi la limite de Harmonic Engine 2.
+pub const PAGE_STEPS: usize = 16;
+/// Pas du Chords Sequencer. La version JUCE n'en a que 16.
+pub const MAX_STEPS: usize = 4 * PAGE_STEPS;
 pub const PREVIEW_LENGTH: usize = 8;
 
 /// Accord d'un pas, dans un entier :
@@ -124,8 +127,11 @@ pub fn seed_state(seed: i32) -> u32 {
 }
 
 impl Settings {
-    fn step_count(&self) -> i32 {
-        self.steps.clamp(1, MAX_STEPS as i32)
+    /// Pas joués. STEPS est commun aux deux modes, mais le rythme de Harmonic
+    /// Engine 2 s'arrête à 16.
+    pub fn step_count(&self) -> i32 {
+        let longest = if self.use_harmonic_engine { PAGE_STEPS } else { MAX_STEPS };
+        self.steps.clamp(1, longest as i32)
     }
     pub fn step_at(&self, boundary: i64) -> i32 {
         boundary.rem_euclid(self.step_count() as i64) as i32

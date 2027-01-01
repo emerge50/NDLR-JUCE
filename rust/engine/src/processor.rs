@@ -14,7 +14,7 @@ use crate::motif::{MotifSettings, PATTERN_MAXIMA};
 use crate::params::Params;
 use crate::perlin::{PatternQuery, PerlinNoise};
 use crate::progression::HarmonicLoop;
-use crate::sequencer::{self, EMPTY_STEP, MAX_STEPS};
+use crate::sequencer::{self, EMPTY_STEP, MAX_STEPS, PAGE_STEPS};
 use crate::state::{self, Tree};
 use crate::util::{index, round_f32};
 use crate::{NdlrEngine, Transport, timing};
@@ -73,7 +73,9 @@ const SOURCE_CC: i32 = 6;
 
 const MEMORY_PROPERTY: &str = "harmonicEngineMemory";
 const LOOP_PROPERTY: &str = "harmonicEngineLoop";
+/// La version JUCE exige exactement 16 accords ici : les suivants sont à part.
 const STEPS_PROPERTY: &str = "harmonyStepChords";
+const NEXT_STEPS_PROPERTY: &str = "harmonyStepChordsNext";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PerlinSettings {
@@ -463,7 +465,24 @@ impl Processor {
     }
     pub fn set_harmony_steps(&mut self, chords: [i32; MAX_STEPS]) {
         self.steps = chords.map(|code| if sequencer::is_step_chord(code) { code } else { EMPTY_STEP });
-        self.project.set(STEPS_PROPERTY, join(&self.steps));
+        let (first, next) = self.steps.split_at(PAGE_STEPS);
+        self.project.set(STEPS_PROPERTY, join(first));
+        if next.iter().all(|&code| code == EMPTY_STEP) {
+            self.project.remove(NEXT_STEPS_PROPERTY);
+        } else {
+            self.project.set(NEXT_STEPS_PROPERTY, join(next));
+        }
+    }
+    fn stored_harmony_steps(&self) -> [i32; MAX_STEPS] {
+        let mut steps = [EMPTY_STEP; MAX_STEPS];
+        let (first, next) = steps.split_at_mut(PAGE_STEPS);
+        if let Some(codes) = split::<PAGE_STEPS>(self.project.get(STEPS_PROPERTY)) {
+            first.copy_from_slice(&codes);
+        }
+        if let Some(codes) = split::<{ MAX_STEPS - PAGE_STEPS }>(self.project.get(NEXT_STEPS_PROPERTY)) {
+            next.copy_from_slice(&codes);
+        }
+        steps
     }
     pub fn sequencer_settings(&self) -> sequencer::Settings {
         sequencer::Settings { chords: self.steps, manual_step: self.manual_step, ..read_sequencer(&self.params) }
@@ -567,7 +586,7 @@ impl Processor {
         }
         let codes: Option<HarmonicLoop> = split(self.project.get(LOOP_PROPERTY));
         self.engine.progression.restore_loop(codes);
-        self.set_harmony_steps(split(self.project.get(STEPS_PROPERTY)).unwrap_or([EMPTY_STEP; MAX_STEPS]));
+        self.set_harmony_steps(self.stored_harmony_steps());
         self.refresh_rhythm_memories();
         self.manual_step = -1;
         self.manual_changes = self.manual_changes.wrapping_add(1);
@@ -869,11 +888,11 @@ impl Processor {
     }
 }
 
-fn join(codes: &[i32]) -> String {
+pub(crate) fn join(codes: &[i32]) -> String {
     codes.iter().map(i32::to_string).collect::<Vec<_>>().join(" ")
 }
 /// `None` s'il n'y a pas exactement `N` nombres.
-fn split<const N: usize>(text: Option<&str>) -> Option<[i32; N]> {
+pub(crate) fn split<const N: usize>(text: Option<&str>) -> Option<[i32; N]> {
     let codes: Vec<i32> = text?.split_whitespace().map(|code| code.parse().ok()).collect::<Option<_>>()?;
     codes.try_into().ok()
 }

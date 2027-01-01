@@ -7,6 +7,7 @@ use gpui::{
     MouseDownEvent, ParentElement, ScrollEvent, Stateful, Styled, Window, canvas, div, px,
 };
 use ndlr_engine::params;
+use ndlr_engine::sequencer::PAGE_STEPS;
 
 use super::menu::MenuItem;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, mix, rect};
@@ -393,10 +394,13 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> AnyElement {
         let Some(def) = params::find(id) else { panic!("paramètre inconnu : {id}") };
+        // STEPS va plus loin dans Chords Sequencer que dans Harmonic Engine 2, seul à
+        // utiliser un curseur.
+        let max = if id == "harmonySeq.steps" { PAGE_STEPS as f32 } else { def.max };
         let skew = if id.ends_with(".rate") { RATE_SKEW } else { 1.0 };
         // Pendant le geste, le bouton suit la souris et non la modulation.
         let value = if self.gesture.is_some() { self.view.params.get(id) } else { value };
-        let position = ((value - def.min) / (def.max - def.min)).clamp(0.0, 1.0).powf(skew);
+        let position = ((value - def.min) / (max - def.min)).clamp(0.0, 1.0).powf(skew);
         let paint = move |p: &mut Painter| {
             let fade = if enabled { 1.0 } else { 0.35 };
             let (left, right, y) = (THUMB, p.width - THUMB, (p.height / 2.0).round());
@@ -414,7 +418,7 @@ impl Editor {
             let id = id.clone();
             let apply = move |this: &mut Editor, now: Press| {
                 let position = ((now.at.0 - THUMB) / (now.area.w - 2.0 * THUMB)).clamp(0.0, 1.0).powf(1.0 / skew);
-                this.set(&id, def.min + (def.max - def.min) * position);
+                this.set(&id, def.min + (max - def.min) * position);
             };
             apply(this, press);
             this.follow(press, apply);
@@ -425,11 +429,11 @@ impl Editor {
                 return;
             }
             // Réglage fin : un cran vaut au moins un pas du paramètre.
-            let value = this.view.params.get(&scrolled_id);
-            let position = ((value - def.min) / (def.max - def.min)).powf(skew) + notches * WHEEL_STEP;
-            let target = def.min + (def.max - def.min) * position.clamp(0.0, 1.0).powf(1.0 / skew);
+            let value = this.view.params.get(&scrolled_id).min(max);
+            let position = ((value - def.min) / (max - def.min)).powf(skew) + notches * WHEEL_STEP;
+            let target = def.min + (max - def.min) * position.clamp(0.0, 1.0).powf(1.0 / skew);
             let change = (target - value).abs().max(def.step * notches.abs());
-            this.set(&scrolled_id, value + change * notches.signum());
+            this.set(&scrolled_id, (value + change * notches.signum()).min(max));
             this.edited(cx);
         }))
         .cursor(pointer(enabled))

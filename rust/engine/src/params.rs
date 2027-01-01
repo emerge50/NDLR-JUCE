@@ -9,9 +9,10 @@ use std::sync::LazyLock;
 use crate::harmony::{
     CHROMATIC_CHORDS, COLOUR_MODE_NAMES, COLOUR_NAMES, PAD_INVERSION_NAMES, PAD_VOICING_NAMES, SCALE_NAMES,
 };
+use crate::memories::CHORD_SLOTS;
 use crate::motif::factory_pattern_value;
 use crate::util::round_f32;
-use crate::{DIVISION_NAMES, bass, drone};
+use crate::{DIVISION_NAMES, bass, drone, sequencer};
 
 pub const FACTORY_PATTERN_NAMES: [&str; 20] = [
     "Up-Down",
@@ -255,11 +256,12 @@ fn declare() -> Table {
     t.toggle("harmonySeq.on", false);
     t.toggle("harmonySeq.hold", false);
     t.int("harmonySeq.bars", 1, 32, 1);
-    t.int("harmonySeq.steps", 1, 16, 4);
+    t.int("harmonySeq.steps", 1, sequencer::MAX_STEPS as i32, 4);
     t.int("harmonySeq.pulses", 1, 16, 4);
     t.int("harmonySeq.rotation", 0, 15, 0);
     t.int("harmonySeq.seed", 1, 999, 1);
     t.choice("harmonySeq.algorithm", 2, 0);
+    t.int("harmonySeq.slot", 1, CHORD_SLOTS, 1);
     for (name, default) in [
         ("tension", 45),
         ("chroma", 35),

@@ -1,4 +1,5 @@
-//! Emplacements User : patterns mélodiques, rythmes et patterns de Bass.
+//! Emplacements User : patterns mélodiques, rythmes, patterns de Bass et suites
+//! d'accords du Chords Sequencer.
 //!
 //! Choisir un emplacement le charge ; seul SAVE le modifie.
 
@@ -7,14 +8,17 @@ use std::collections::HashMap;
 use crate::bass;
 use crate::motif::{MotifSettings, factory_pattern_value};
 use crate::params::Params;
-use crate::processor::Processor;
+use crate::processor::{Processor, join, split};
 use crate::rhythm;
+use crate::sequencer::{EMPTY_STEP, MAX_STEPS};
 use crate::state::{Tree, number};
 
 const RHYTHMS: &str = "RhythmMemories";
 const BASS_PATTERNS: &str = "DronePatternMemories";
+const CHORD_SEQUENCES: &str = "ChordSequenceMemories";
 pub const RHYTHM_SLOTS: i32 = 40;
 pub const BASS_SLOTS: i32 = 20;
+pub const CHORD_SLOTS: i32 = 20;
 
 /// Paramètres d'un rythme enregistrés une fois : nom et valeur initiale.
 const RHYTHM_FIELDS: [(&str, i32); 6] = [
@@ -134,6 +138,27 @@ fn bass_values(project: &Tree, slot: i32) -> SlotValues {
         }
     }
     values
+}
+
+/// Réglages et accords du Chords Sequencer dans un emplacement.
+#[derive(PartialEq)]
+struct ChordSequence {
+    bars: i32,
+    steps: i32,
+    chords: [i32; MAX_STEPS],
+}
+
+impl ChordSequence {
+    /// Un emplacement vide contient quatre pas vides, comme un nouveau projet.
+    fn read(project: &Tree, slot: i32) -> Self {
+        let memory = used_memory(project, CHORD_SEQUENCES, &format!("User{slot}"));
+        let int = |name: &str, initial| memory.map_or(initial, |memory| memory.int(name, initial));
+        Self {
+            bars: int("bars", 1).clamp(1, 32),
+            steps: int("steps", 4).clamp(1, MAX_STEPS as i32),
+            chords: split(memory.and_then(|memory| memory.get("chords"))).unwrap_or([EMPTY_STEP; MAX_STEPS]),
+        }
+    }
 }
 
 /// Même arrondi et mêmes limites que lors du chargement.
@@ -264,6 +289,38 @@ impl Processor {
     }
     pub fn is_bass_pattern_edited(&self) -> bool {
         differs(&self.params, &bass_values(&self.project, self.params.int("drone.patternSlot")))
+    }
+
+    // --- Chords Sequencer ------------------------------------------------------
+
+    fn chord_sequence(&self) -> ChordSequence {
+        ChordSequence {
+            bars: self.params.int("harmonySeq.bars"),
+            steps: self.params.int("harmonySeq.steps"),
+            chords: self.harmony_steps(),
+        }
+    }
+    pub fn load_chord_sequence(&mut self, slot: i32) {
+        let saved = ChordSequence::read(&self.project, slot);
+        self.set("harmonySeq.slot", slot);
+        self.set("harmonySeq.bars", saved.bars);
+        self.set("harmonySeq.steps", saved.steps);
+        self.set_harmony_steps(saved.chords);
+    }
+    pub fn save_chord_sequence(&mut self, slot: i32) {
+        let current = self.chord_sequence();
+        let memory = self.project.child_or_new(CHORD_SEQUENCES).child_or_new(&format!("User{slot}"));
+        memory.set("used", 1);
+        memory.set("bars", current.bars);
+        memory.set("steps", current.steps);
+        memory.set("chords", join(&current.chords));
+        self.set("harmonySeq.slot", slot);
+    }
+    pub fn is_chord_slot_used(&self, slot: i32) -> bool {
+        used_memory(&self.project, CHORD_SEQUENCES, &format!("User{slot}")).is_some()
+    }
+    pub fn is_chord_sequence_edited(&self) -> bool {
+        self.chord_sequence() != ChordSequence::read(&self.project, self.params.int("harmonySeq.slot"))
     }
 
     // --- Patterns mélodiques ---------------------------------------------------
