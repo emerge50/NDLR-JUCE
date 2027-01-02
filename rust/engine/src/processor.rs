@@ -11,6 +11,8 @@ use crate::lfo::{self, LfoPreview, LfoSettings, LfoState};
 use crate::memories::{self, RhythmMemory};
 use crate::midi::{MidiBuffer, MidiMessage};
 use crate::motif::{MotifSettings, PATTERN_MAXIMA};
+use crate::output::CLOCK_JITTER;
+use crate::pad_style;
 use crate::params::Params;
 use crate::perlin::{PatternQuery, PerlinNoise};
 use crate::progression::HarmonicLoop;
@@ -62,7 +64,9 @@ pub mod destination {
     pub const PERLIN_X: i32 = 45;
     pub const PERLIN_Y: i32 = 46;
     pub const MIDI_CC: i32 = 47;
-    pub const COUNT: usize = 48;
+    /// Propre à la version Rust, donc après celles de la version JUCE.
+    pub const PAD_STYLE: i32 = 48;
+    pub const COUNT: usize = 49;
 }
 use destination as dest;
 
@@ -394,6 +398,8 @@ pub struct Processor {
     lfo_cycle: [u64; 3],
     lfo_states: [LfoState; 3],
     lfo_running: bool,
+    /// Temps où le style modulé du Pad a été choisi, et ce style.
+    style_beat: Option<(f64, i32)>,
     was_external_playing: bool,
     was_internal_playing: bool,
     /// Dernier CC envoyé par chaque slot : canal, numéro, valeur.
@@ -432,6 +438,7 @@ impl Processor {
             lfo_cycle: [0; 3],
             lfo_states: Default::default(),
             lfo_running: false,
+            style_beat: None,
             was_external_playing: false,
             was_internal_playing: false,
             sent_cc: [None; 8],
@@ -664,6 +671,7 @@ impl Processor {
 
         let levels = self.process_lfos(&s, transport, num_samples);
         self.modulate(&mut s, levels, output);
+        self.hold_style_until_next_beat(&mut s, transport, num_samples);
         if s.perlin.enabled {
             self.perlin_noise.set_seed(s.perlin.seed);
             for (motif, settings) in s.motifs.iter_mut().enumerate().filter(|(motif, _)| s.perlin.motifs[*motif]) {
@@ -796,6 +804,8 @@ impl Processor {
 
     fn modulate(&mut self, s: &mut Settings, lfo_values: [f32; 3], output: &mut MidiBuffer) {
         self.modulated = [None; dest::COUNT];
+        // Le style est modulé selon son rang dans le menu.
+        let mut style = pad_style::menu_position(s.pad.style);
         let slots = s.slots;
         // La longueur de la Bass varie sur les mesures choisies avec LENGTH.
         let bass_length = (bass::bars(s.bass.pattern_length) * bass::BAR_STEPS) as i32;
@@ -843,6 +853,7 @@ impl Processor {
                 dest::PAD_REGISTER => m.change(&mut s.pad.register_octaves, -2, 2),
                 dest::PAD_INVERSION => m.change(&mut s.pad.inversion, 0, last(PAD_INVERSION_NAMES.len())),
                 dest::PAD_VOICING => m.change(&mut s.pad.voicing, 0, last(PAD_VOICING_NAMES.len())),
+                dest::PAD_STYLE => m.change(&mut style, 0, last(pad_style::STYLE_COUNT)),
                 dest::PAD_STRUM => m.change(&mut s.pad.strum_division, 0, 20),
                 dest::PAD_VELOCITY => m.change(&mut s.pad.velocity, 1, 127),
 
@@ -892,10 +903,38 @@ impl Processor {
                 _ => m.change(&mut s.perlin.brightness, 0, 100),
             }
         }
+        if let Some(shown) = &mut self.modulated[dest::PAD_STYLE as usize] {
+            s.pad.style = pad_style::style_at(style);
+            *shown = s.pad.style;
+        }
         self.modulated_gates = [dest::MOTIF_1, dest::MOTIF_2].map(|motif| {
             self.modulated[(motif + dest::motif::GATE) as usize]?;
             Some(s.motifs[(motif == dest::MOTIF_2) as usize].pattern_gates)
         });
+    }
+
+    /// En lecture, le style modulé ne change qu'au début d'un temps : un LFO rapide ne
+    /// hache pas le rythme.
+    fn hold_style_until_next_beat(&mut self, s: &mut Settings, transport: Transport, num_samples: i32) {
+        let (playing, start, tempo) = match transport {
+            Transport::External { playing, tempo, ppq } => (playing, ppq, tempo),
+            Transport::Internal { playing, tempo } => {
+                (playing, self.engine.next_internal_ppq(), tempo.clamp(20.0, 300.0))
+            }
+        };
+        let Some(shown) = self.modulated[dest::PAD_STYLE as usize].as_mut().filter(|_| playing) else {
+            self.style_beat = None;
+            return;
+        };
+        // Comme les accords, le style d'un temps vaut dès le bloc où ce temps tombe.
+        let end = start + num_samples as f64 * tempo / (60.0 * self.sample_rate) - 1.0e-9;
+        match self.style_beat {
+            Some((beat, style)) if start > beat - CLOCK_JITTER && end < beat + 1.0 => {
+                s.pad.style = style;
+                *shown = style;
+            }
+            _ => self.style_beat = Some((end.floor(), s.pad.style)),
+        }
     }
 
     /// Recopie l'accord du séquenceur dans les paramètres (roue, projet), sans

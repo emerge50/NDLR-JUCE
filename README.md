@@ -377,7 +377,7 @@ Huit lignes relient une source à une destination.
 | Module | Destinations |
 |---|---|
 | Harmony | Key, Scales, Degree, Colors |
-| Pad | On, Register, Inversion, Voicing, Strum (durée entre les notes), Velocity |
+| Pad | On, Register, Inversion, Voicing, Style, Strum (durée entre les notes), Velocity |
 | Bass | On, Position, Pattern Length (de 1 au nombre de pas choisi), Velocity |
 | M1 et M2 | On, Register, Pattern, Active Pattern Pitch, Length, Variation, Division, Velocity, Active Pattern Gate, Accent, Rhythm |
 | Perlin | Zoom, Roughness, Seed, Brightness, Spacing, Persistence, Resolution, X et Y (position dans l'image) |
@@ -386,6 +386,9 @@ Huit lignes relient une source à une destination.
 `Active Pattern Pitch` pousse les notes du pattern vers le grave ou l'aigu, et
 `Active Pattern Gate` change leur durée. `Rhythm` parcourt les 40 rythmes ; un
 emplacement vide laisse le rythme en cours.
+
+`Style` parcourt les styles dans l'ordre du menu : `RANGE %` permet de rester dans
+quelques familles. En lecture, le style change au début d'un temps.
 
 ## LFO 1, 2 et 3
 

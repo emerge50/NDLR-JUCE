@@ -831,3 +831,32 @@ fn a_jittery_clock_plays_each_attack_of_a_pad_style_once() {
     assert!(!steady.is_empty());
     assert_eq!(attacks_on_a_jittery_clock(&settings, 90), steady);
 }
+
+/// Modulé, le style suit l'ordre du menu et ne change qu'au début d'un temps.
+#[test]
+fn the_modulation_changes_the_pad_style_on_the_beat() {
+    use ndlr_engine::pad_style::{STYLE_COUNT, menu_position, style_at};
+    use ndlr_engine::processor::destination::PAD_STYLE;
+    let last = STYLE_COUNT as i32 - 1;
+    assert_eq!((style_at(0), menu_position(style_at(last))), (0, last));
+
+    let slot = [("mod.slot1.on", 1), ("mod.slot1.source", 6), ("mod.slot1.destination", PAD_STYLE)];
+    let mut processor = styled(0, &slot);
+    processor.set("mod.slot1.amount", 100);
+    let send = |processor: &mut Processor, value: i32| {
+        let mut input = MidiBuffer::default();
+        input.add(MidiMessage::controller(1, 1, value), 0);
+        played(processor, &input, 1);
+        processor.modulated(PAD_STYLE).unwrap()
+    };
+    assert_eq!(send(&mut processor, 0), 0);
+    // Un temps dure 480 ms à 125 BPM.
+    assert_eq!(send(&mut processor, 127), 0);
+    played(&mut processor, &MidiBuffer::default(), 477);
+    assert_eq!(processor.modulated(PAD_STYLE), Some(0));
+    played(&mut processor, &MidiBuffer::default(), 2);
+    assert_eq!(processor.modulated(PAD_STYLE), Some(style_at(last)));
+    // À l'arrêt, le choix est immédiat.
+    processor.set("transport.play", 0);
+    assert_eq!(send(&mut processor, 0), 0);
+}

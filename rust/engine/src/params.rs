@@ -42,7 +42,7 @@ pub const LFO_DIVISION_NAMES: [&str; 11] = [
 ];
 pub const MOD_SOURCE_NAMES: [&str; 8] =
     ["Off", "LFO 1", "LFO 2", "LFO 3", "MIDI Velocity", "Pitch Bend", "MIDI CC", "Aftertouch"];
-pub const MOD_DESTINATION_NAMES: [&str; 48] = [
+pub const MOD_DESTINATION_NAMES: [&str; 49] = [
     "None",
     "Key",
     "Scales",
@@ -91,6 +91,7 @@ pub const MOD_DESTINATION_NAMES: [&str; 48] = [
     "Perlin X",
     "Perlin Y",
     "MIDI CC",
+    "Pad Style",
 ];
 
 /// Formes d'un LFO : ondes, patterns d'usine puis patterns User.

@@ -67,7 +67,7 @@ impl Editor {
     /// Style de jeu et SPEED, qui n'agit pas sur Hold.
     fn pad_style(&self, out: &mut Elements, cx: &mut Context<Self>) {
         let (green, params) = (colour::GREEN, &self.view.params);
-        let (style, speed) = (params.int("pad.style"), params.int("pad.speed"));
+        let (style, speed) = (self.view.heard(dest::PAD_STYLE, "pad.style"), params.int("pad.speed"));
         for (place, text) in [("Pad / Style Label", "STYLE"), ("Pad / Speed Label", "SPEED")] {
             out.push(self.label(place, text, 9.0, Align::Left, colour::MUTED));
         }
@@ -102,6 +102,7 @@ impl Editor {
             inversion: view.heard(dest::PAD_INVERSION, "pad.inversionMode"),
             register_octaves: view.heard(dest::PAD_REGISTER, "pad.register") - 2,
             velocity: view.heard(dest::PAD_VELOCITY, "pad.velocity"),
+            style: view.heard(dest::PAD_STYLE, "pad.style"),
             strum_division: view.heard(dest::PAD_STRUM, "pad.strumDivision"),
             ..read_pad(&view.params)
         }

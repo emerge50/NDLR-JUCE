@@ -43,12 +43,19 @@ impl Editor {
             let text = MOD_DESTINATION_NAMES[destination as usize];
             out.push(self.combo_in(r, &place, text, green, true, cx, move |_| {
                 // Bass n'a plus de réglage TYPE : seul un slot qui le module déjà le propose.
-                let offered = |&(choice, _): &(i32, &str)| choice != dest::BASS_TYPE || choice == destination;
-                let entry = |(choice, name): (i32, &str)| {
+                let offered = |choice: &i32| *choice != dest::BASS_TYPE || *choice == destination;
+                let entry = |choice: i32| {
                     let id = id.clone();
-                    MenuItem::action(name, move |this, _, _| this.set(&id, choice)).ticked(choice == destination)
+                    MenuItem::action(MOD_DESTINATION_NAMES[choice as usize], move |this, _, _| this.set(&id, choice))
+                        .ticked(choice == destination)
                 };
-                (0..).zip(MOD_DESTINATION_NAMES).filter(offered).map(entry).collect()
+                // Pad Style, ajouté après les autres, rejoint celles du Pad.
+                (0..=dest::PAD_VOICING)
+                    .chain([dest::PAD_STYLE])
+                    .chain(dest::PAD_STRUM..=dest::MIDI_CC)
+                    .filter(offered)
+                    .map(entry)
+                    .collect()
             }));
             self.amount(slot, out, cx);
             out.push(self.range(slot, cx));

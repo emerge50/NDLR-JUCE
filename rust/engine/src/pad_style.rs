@@ -3,6 +3,8 @@
 //! [`Score`] donne les notes d'un cycle : le moteur les joue et l'interface les
 //! dessine.
 
+use std::sync::LazyLock;
+
 use crate::chords::PadSettings;
 use crate::midi::MidiBuffer;
 use crate::output::{Block, CLOCK_JITTER, NoteOutput};
@@ -559,6 +561,19 @@ pub fn style_families() -> impl Iterator<Item = (&'static str, Vec<i32>)> {
     FAMILIES.iter().map(|&family| {
         (family, (0..STYLE_COUNT as i32).filter(|&style| STYLES[style as usize].family == family).collect())
     })
+}
+
+/// Styles dans l'ordre du menu : la modulation le suit, pour qu'une partie de sa course
+/// reste dans une famille.
+static MENU_ORDER: LazyLock<Vec<i32>> =
+    LazyLock::new(|| std::iter::once(HOLD).chain(style_families().flat_map(|(_, styles)| styles)).collect());
+
+/// Rang d'un style dans le menu, et l'inverse.
+pub fn menu_position(style: i32) -> i32 {
+    MENU_ORDER.iter().position(|&other| other == style).unwrap_or(0) as i32
+}
+pub fn style_at(position: i32) -> i32 {
+    MENU_ORDER[index(position, STYLE_COUNT)]
 }
 
 /// Note d'un cycle. Débuts et durées sont en noires.
