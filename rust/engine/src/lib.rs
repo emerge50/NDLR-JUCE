@@ -4,6 +4,7 @@
 //! chaque module ; [`processor::Processor`] y ajoute les paramètres, la
 //! modulation, l'entrée MIDI et la sauvegarde.
 
+pub mod audition;
 pub mod bass;
 pub mod chords;
 pub mod clock;
@@ -26,6 +27,7 @@ pub mod state;
 pub mod timing;
 pub mod util;
 
+use audition::Audition;
 use bass::{BassPlayer, BassSettings};
 use chords::{HarmonySettings, PadSettings};
 use midi::{MidiBuffer, MidiMessage};
@@ -71,6 +73,7 @@ pub struct NdlrEngine {
     motifs: [MotifPlayer; 2],
     pad: PadPlayer,
     bass: BassPlayer,
+    pub audition: Audition,
     pub progression: Progression,
 }
 
@@ -96,6 +99,7 @@ impl NdlrEngine {
             motifs: MOTIF_SEEDS.map(MotifPlayer::new),
             pad: PadPlayer::default(),
             bass: BassPlayer::default(),
+            audition: Audition::default(),
             progression: Progression::default(),
         }
     }
@@ -135,6 +139,7 @@ impl NdlrEngine {
         self.motifs = MOTIF_SEEDS.map(MotifPlayer::new);
         self.pad = PadPlayer::default();
         self.bass = BassPlayer::default();
+        self.audition = Audition::default();
         self.last_trigger = 0;
         self.out = NoteOutput::default();
     }
@@ -191,6 +196,7 @@ impl NdlrEngine {
             player.process(midi, &mut self.out, &block, &harmony, settings);
         }
         self.pad.process(midi, &mut self.out, &block, &harmony, pad, retrigger);
+        self.audition.process(midi, &mut self.out, pad.midi_channel, pad.velocity);
         self.bass.process(midi, &mut self.out, &block, &harmony, bass, retrigger);
     }
 }

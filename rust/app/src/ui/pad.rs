@@ -11,6 +11,7 @@ use super::Editor;
 use super::motif::REGISTER_NAMES;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::widgets::{ButtonStyle, Elements, StartFace, drawing};
+use crate::midi::lock;
 
 impl Editor {
     pub fn pad_panel(&self, out: &mut Elements, cx: &mut Context<Self>) {
@@ -99,6 +100,21 @@ impl Editor {
         })
         .cursor_pointer()
         .into_any_element()
+    }
+
+    /// À chaque image : l'accord du pas en cours de saisie sonne jusqu'à la fin de la
+    /// saisie, et repart quand il change. Quand le Pad joue ce pas, il le fait déjà.
+    pub fn follow_entry(&mut self) {
+        let view = &self.view;
+        let pad_plays = view.running && view.heard(dest::PAD_ON, "pad.on") != 0;
+        let notes = match self.harmony.entry {
+            Some(step) if !(pad_plays && view.sounding_step == step as i32) => self.entry_notes(step),
+            _ => Vec::new(),
+        };
+        if notes != self.harmony.held {
+            self.harmony.held.clone_from(&notes);
+            lock(&self.processor).engine.audition.hold(notes);
+        }
     }
 
     /// Pas en cours de saisie et son accord, sous VOICING.

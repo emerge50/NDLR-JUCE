@@ -47,6 +47,8 @@ pub struct HarmonySelection {
     pub step: Option<usize>,
     /// Pas dont le clavier du Pad choisit les notes ; il n'est alors pas dans `step`.
     pub entry: Option<usize>,
+    /// Notes de ce pas que le moteur tient.
+    pub held: Vec<i32>,
     /// Groupe de 16 pas affiché.
     page: usize,
     /// Couleur du panneau lors de la dernière écriture dans le pas.
@@ -124,6 +126,7 @@ impl Editor {
             self.harmony.mode = (view.engine_chord / 64) as usize;
         }
         self.pad_notes = self.pad_voicing().notes;
+        self.follow_entry();
     }
 
     fn write_steps(&mut self, chords: [i32; MAX_STEPS], notes: [NoteSet; MAX_STEPS]) {
