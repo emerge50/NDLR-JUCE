@@ -10,7 +10,7 @@ use ndlr_engine::sequencer::{is_step_chord, note_set};
 use super::Editor;
 use super::motif::REGISTER_NAMES;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
-use super::widgets::{Elements, StartFace, drawing};
+use super::widgets::{ButtonStyle, Elements, StartFace, drawing};
 
 impl Editor {
     pub fn pad_panel(&self, out: &mut Elements, cx: &mut Context<Self>) {
@@ -31,13 +31,19 @@ impl Editor {
         let on = view.heard(dest::PAD_ON, "pad.on") != 0;
         let state = (view.params.on("pad.on"), on);
         out.push(self.start_button("Pad / On", StartFace::Words, "pad.on", state, true, green, cx));
-        for (place, text, id) in [
-            ("Pad / Voice Leading", "VOICE LEADING", "pad.voiceLeading"),
-            ("Pad / Strum", "STRUM", "pad.strum"),
-            ("Pad / Group", "GROUP", "pad.group"),
-            ("Pad / Legato", "LEGATO", "pad.legato"),
-        ] {
+        for (place, text, id) in [("Pad / Strum", "STRUM", "pad.strum"), ("Pad / Group", "GROUP", "pad.group")] {
             out.push(self.toggle(place, text, id, view.params.on(id), true, green, cx));
+        }
+        // Accolés, mais indépendants : les deux peuvent être actifs.
+        for (place, text, id, first) in [
+            ("Pad / Voice Leading", "VOICE LEADING", "pad.voiceLeading", true),
+            ("Pad / Legato", "LEGATO", "pad.legato", false),
+        ] {
+            let style = ButtonStyle::Choice { selected: view.params.on(id), first, last: !first };
+            out.push(self.button(place, text, 12.0, style, true, green, cx, move |this, _, _, _| {
+                let on = this.view.params.on(id);
+                this.set(id, if on { 0.0 } else { 1.0 });
+            }));
         }
         out.push(self.slider("Pad / Velocity", "pad.velocity", velocity as f32, true, green, cx));
         out.push(self.channel_combo("Pad / MIDI Channel", "pad.channel", 1, green, cx));
@@ -95,14 +101,13 @@ impl Editor {
         .into_any_element()
     }
 
-    /// Pas en cours de saisie et son accord, à gauche de LEGATO.
+    /// Pas en cours de saisie et son accord, sous VOICING.
     fn entry_caption(&self, step: usize) -> AnyElement {
-        let legato = self.layout.rect("Pad / Legato");
-        let left = self.layout.rect("Pad / Voicing").x;
+        let voicing = self.layout.rect("Pad / Voicing");
         let code = self.view.sequencer.chords[step];
         let name = is_step_chord(code).then(|| self.describe(code, self.view.sequencer.notes[step]).0);
         let title = format!("STEP {}   {}", step + 1, name.as_deref().unwrap_or("-"));
-        drawing(rect(left, legato.y, legato.x - left - 12.0, 42.0), move |p| {
+        drawing(rect(voicing.x, voicing.bottom() + 8.0, 300.0, 42.0), move |p| {
             let (tint, mut area) = (brighter(colour::GREEN, 0.35), p.area());
             p.text(&title, area.take_top(24.0), 15.0, true, Align::Left, tint);
             p.text("Click keys to add or remove notes, Esc to finish", area, 10.5, false, Align::Left, colour::MUTED);

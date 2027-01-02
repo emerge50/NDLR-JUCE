@@ -180,12 +180,20 @@ impl Editor {
             let fade = if enabled { 1.0 } else { 0.4 };
             let hovered = enabled && p.hovers(p.area());
             let area = p.area().inset(0.0, 0.5);
+            let words = face == StartFace::Words;
             let tint = if lit {
                 p.round(area, 6.0, alpha(brighter(accent, if hovered { 0.25 } else { 0.1 }), fade));
+                if words {
+                    p.outline(area.inset(0.75, 0.75), 5.25, 1.5, alpha(brighter(accent, 0.65), fade));
+                }
                 alpha(colour::BACKGROUND, 1.0)
             } else {
                 p.round(area, 6.0, alpha(accent, if hovered { 0.24 } else { 0.12 } * fade));
-                p.outline(area, 6.0, 1.2, alpha(accent, 0.6 * fade));
+                if words {
+                    p.outline(area.inset(0.75, 0.75), 5.25, 1.5, alpha(brighter(accent, 0.15), fade));
+                } else {
+                    p.outline(area, 6.0, 1.2, alpha(accent, 0.6 * fade));
+                }
                 alpha(accent, fade)
             };
             let (x, y) = area.centre();

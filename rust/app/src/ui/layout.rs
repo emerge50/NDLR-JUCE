@@ -18,52 +18,59 @@ const PAGE_ORIGIN: (f32, f32) = (3.0, TAB_BAR + 2.0);
 /// égale distance, les commandes forment deux colonnes de mêmes bords, et les
 /// boutons de POSITION et de SOURCE sont exactement superposés.
 const BASS: [(&str, [f32; 4]); 22] = [
-    ("Drone / Pattern Slot", [80.0, 8.0, 196.0, 24.0]),
+    ("Drone / Pattern Slot", [84.0, 8.0, 192.0, 24.0]),
     ("Drone / Pattern Save", [284.0, 8.0, 64.0, 24.0]),
     ("Drone / MIDI Label", [356.0, 8.0, 60.0, 24.0]),
     ("Drone / MIDI Channel", [416.0, 8.0, 112.0, 24.0]),
-    ("Drone / Position Label", [8.0, 44.0, 72.0, 24.0]),
-    ("Drone / Position / 1", [80.0, 44.0, 67.0, 24.0]),
-    ("Drone / Position / 2", [147.0, 44.0, 67.0, 24.0]),
-    ("Drone / Position / 3", [214.0, 44.0, 67.0, 24.0]),
-    ("Drone / Position / 4", [281.0, 44.0, 67.0, 24.0]),
+    ("Drone / Position Label", [9.0, 44.0, 72.0, 24.0]),
+    ("Drone / Position / 1", [84.0, 44.0, 66.0, 24.0]),
+    ("Drone / Position / 2", [150.0, 44.0, 66.0, 24.0]),
+    ("Drone / Position / 3", [216.0, 44.0, 66.0, 24.0]),
+    ("Drone / Position / 4", [282.0, 44.0, 66.0, 24.0]),
     ("Drone / Length Label", [356.0, 44.0, 60.0, 24.0]),
     ("Drone / Length / 16", [416.0, 44.0, 28.0, 24.0]),
     ("Drone / Length / 32", [444.0, 44.0, 28.0, 24.0]),
     ("Drone / Length / 48", [472.0, 44.0, 28.0, 24.0]),
     ("Drone / Length / 64", [500.0, 44.0, 28.0, 24.0]),
-    ("Drone / Source Label", [8.0, 80.0, 72.0, 24.0]),
-    ("Drone / Source / Key", [80.0, 80.0, 67.0, 24.0]),
-    ("Drone / Source / Chord", [147.0, 80.0, 67.0, 24.0]),
-    ("Drone / Source / Scale", [214.0, 80.0, 67.0, 24.0]),
-    ("Drone / Source / Chromatic", [281.0, 80.0, 67.0, 24.0]),
+    ("Drone / Source Label", [9.0, 80.0, 72.0, 24.0]),
+    ("Drone / Source / Key", [84.0, 80.0, 66.0, 24.0]),
+    ("Drone / Source / Chord", [150.0, 80.0, 66.0, 24.0]),
+    ("Drone / Source / Scale", [216.0, 80.0, 66.0, 24.0]),
+    ("Drone / Source / Chromatic", [282.0, 80.0, 66.0, 24.0]),
     ("Drone / Division Label", [356.0, 80.0, 60.0, 24.0]),
     ("Drone / Division", [416.0, 80.0, 112.0, 24.0]),
     ("Drone / Pattern Grid", [8.0, 116.0, 520.0, 292.0]),
 ];
 
-/// START / STOP, plus étroits que les cases ON de la version JUCE pour ne pas toucher
-/// le contrôle voisin. HOLD et LOOP, à côté, se décalent.
+/// START / STOP, à la même distance du bord gauche dans tous les modules. Celle de Pad
+/// sert de modèle : le bouton est à 7 points du filet coloré (qui finit à 6) comme du
+/// bouton VOICE LEADING (qui commence à 84). HOLD et LOOP, à côté, se décalent.
 const START: [(&str, [f32; 4]); 7] = [
-    ("Motif 1 / On", [8.0, 8.0, 64.0, 24.0]),
-    ("Motif 2 / On", [8.0, 8.0, 64.0, 24.0]),
-    ("Drone / On", [8.0, 8.0, 64.0, 24.0]),
-    ("Pad / On", [8.0, 8.0, 64.0, 24.0]),
-    ("LFO Tabs / Harmony Seq / On", [8.0, 20.0, 64.0, 24.0]),
-    ("LFO Tabs / Harmony Seq / Hold", [74.0, 20.0, 56.0, 24.0]),
-    ("LFO Tabs / Harmony Seq / HE2 LOOP", [138.0, 22.0, 68.0, 20.0]),
+    ("Motif 1 / On", [13.0, 8.0, 64.0, 24.0]),
+    ("Motif 2 / On", [13.0, 8.0, 64.0, 24.0]),
+    ("Drone / On", [13.0, 8.0, 64.0, 24.0]),
+    ("Pad / On", [13.0, 8.0, 64.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / On", [13.0, 20.0, 64.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / Hold", [80.0, 20.0, 60.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / HE2 LOOP", [147.0, 22.0, 60.0, 20.0]),
 ];
 
-/// LEGATO du Pad n'existe que dans la version Rust : sous STRUM, sans déplacer le reste.
-const PAD: [(&str, [f32; 4]); 1] = [("Pad / Legato", [320.0, 192.0, 80.0, 24.0])];
+/// VOICE LEADING et LEGATO, propre à la version Rust, forment un bouton double à droite
+/// de START. VELOCITY se décale et son curseur raccourcit.
+const PAD: [(&str, [f32; 4]); 4] = [
+    ("Pad / Voice Leading", [84.0, 8.0, 96.0, 24.0]),
+    ("Pad / Legato", [180.0, 8.0, 60.0, 24.0]),
+    ("Pad / Velocity Label", [244.0, 8.0, 98.0, 24.0]),
+    ("Pad / Velocity", [342.0, 10.0, 66.0, 20.0]),
+];
 
 /// Chords Sequencer, seul à avoir des emplacements User et plusieurs pages de pas :
 /// ils prennent la place de PULSES et ROT, propres à Harmonic Engine 2. COPY, PASTE et
 /// CLEAR laissent sa largeur à START / STOP.
 const CHORDS: [(&str, [f32; 4]); 10] = [
-    ("LFO Tabs / Harmony Seq / Step COPY", [76.0, 20.0, 104.5, 24.0]),
-    ("LFO Tabs / Harmony Seq / Step PASTE", [184.5, 20.0, 104.5, 24.0]),
-    ("LFO Tabs / Harmony Seq / Step CLEAR", [293.0, 20.0, 105.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / Step COPY", [84.0, 20.0, 102.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / Step PASTE", [190.0, 20.0, 102.0, 24.0]),
+    ("LFO Tabs / Harmony Seq / Step CLEAR", [296.0, 20.0, 102.0, 24.0]),
     ("LFO Tabs / Harmony Seq / Slot", [288.0, 49.0, 174.0, 22.0]),
     ("LFO Tabs / Harmony Seq / Save", [470.0, 49.0, 60.0, 22.0]),
     ("LFO Tabs / Harmony Seq / Page 1", [288.0, 76.0, 60.5, 20.0]),
@@ -164,6 +171,18 @@ mod tests {
         for id in layout.rects.keys() {
             let r = layout.rect(id);
             assert!(r.x >= 0.0 && r.y >= 0.0 && r.right() <= WIDTH && r.bottom() <= HEIGHT, "{id} : {r:?}");
+        }
+    }
+
+    #[test]
+    fn start_buttons_share_the_same_place() {
+        let layout = Layout::compiled();
+        let pad = layout.local("Pad / On");
+        // Filet du panneau à gauche, VOICE LEADING à droite.
+        assert_eq!(pad.x - 6.0, layout.local("Pad / Voice Leading").x - pad.right());
+        for module in ["Motif 1", "Motif 2", "Drone", "LFO Tabs / Harmony Seq"] {
+            let button = layout.local(&format!("{module} / On"));
+            assert_eq!((button.x, button.w, button.h), (pad.x, pad.w, pad.h), "{module}");
         }
     }
 }
