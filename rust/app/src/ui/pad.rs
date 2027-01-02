@@ -90,11 +90,10 @@ impl Editor {
                 Some(at) => {
                     notes.remove(at);
                 }
-                None => {
-                    notes.push(note);
-                    this.play_key(step, note, press);
-                }
+                None => notes.push(note),
             }
+            notes.sort_unstable();
+            this.play_entry(step, notes.clone(), press);
             // Le clavier montre les notes entendues ; le pas les garde sans REGISTER.
             let shift = this.entry_shift();
             let notes: Vec<i32> = notes.into_iter().map(|note| note - shift).collect();
@@ -104,14 +103,14 @@ impl Editor {
         .into_any_element()
     }
 
-    /// Fait entendre la touche ajoutée au pas, tant que la souris la tient. Le Pad le
-    /// fait déjà s'il joue ce pas.
-    fn play_key(&mut self, step: usize, note: i32, press: Press) {
+    /// Fait entendre l'accord du pas, tant que la souris tient la touche. Le Pad le fait
+    /// déjà s'il joue ce pas.
+    fn play_entry(&mut self, step: usize, notes: Vec<i32>, press: Press) {
         let view = &self.view;
         if view.running && view.sounding_step == step as i32 && view.heard(dest::PAD_ON, "pad.on") != 0 {
             return;
         }
-        self.edit(|processor| processor.engine.audition.press(note));
+        self.edit(|processor| processor.engine.audition.press(notes));
         self.follow(press, |this, now| {
             if now.released {
                 this.edit(|processor| processor.engine.audition.release());

@@ -695,10 +695,10 @@ fn notes_entered_on_the_keyboard_are_named() {
     }
 }
 
-/// Une touche du clavier du Pad s'entend à l'arrêt, tant qu'elle est tenue et au moins
-/// 0,4 s, sur le canal et avec la vélocité du Pad.
+/// L'accord saisi au clavier du Pad s'entend à l'arrêt, tant que la touche est tenue et
+/// au moins 0,4 s, sur le canal et avec la vélocité du Pad.
 #[test]
-fn a_key_of_the_pad_keyboard_sounds_while_stopped() {
+fn a_chord_entered_on_the_pad_keyboard_sounds_while_stopped() {
     const BLOCK: i32 = 4800;
     let mut processor = Processor::new(common::RATE);
     processor.set("pad.channel", 5);
@@ -714,7 +714,7 @@ fn a_key_of_the_pad_keyboard_sounds_while_stopped() {
     assert_eq!(events(&mut processor), []);
 
     // Clic bref : 4 blocs de 0,1 s.
-    processor.engine.audition.press(60);
+    processor.engine.audition.press(vec![60]);
     processor.engine.audition.release();
     assert_eq!(events(&mut processor), [(true, 5, 60)]);
     for _ in 0..3 {
@@ -722,14 +722,19 @@ fn a_key_of_the_pad_keyboard_sounds_while_stopped() {
     }
     assert_eq!(events(&mut processor), [(false, 5, 60)]);
 
-    // Touche tenue une seconde, puis une autre la remplace, puis arrêt général.
-    processor.engine.audition.press(64);
-    assert_eq!(events(&mut processor), [(true, 5, 64)]);
+    // Accord tenu une seconde, puis un autre le remplace, puis arrêt général.
+    processor.engine.audition.press(vec![60, 64]);
+    assert_eq!(events(&mut processor), [(true, 5, 60), (true, 5, 64)]);
     for _ in 0..10 {
         assert_eq!(events(&mut processor), []);
     }
-    processor.engine.audition.press(67);
-    assert_eq!(events(&mut processor), [(false, 5, 64), (true, 5, 67)]);
+    processor.engine.audition.press(vec![67]);
+    assert_eq!(events(&mut processor), [(false, 5, 60), (false, 5, 64), (true, 5, 67)]);
+    // Dernière note retirée.
+    processor.engine.audition.press(Vec::new());
+    assert_eq!(events(&mut processor), [(false, 5, 67)]);
+    processor.engine.audition.press(vec![67]);
+    assert_eq!(events(&mut processor), [(true, 5, 67)]);
     processor.request_panic();
     events(&mut processor);
     processor.engine.audition.release();

@@ -485,8 +485,8 @@ recommence à les suivre.
 
 1. Cliquer sur une touche ajoute ou retire la note. Un accord déjà présent sert de
    point de départ, et un pas sans note est vide.
-   La note ajoutée s'entend tant que la souris la tient, même à l'arrêt, sur le canal
-   MIDI et avec la vélocité du Pad.
+   À chaque clic, l'accord complet s'entend tant que le bouton de la souris est
+   enfoncé, même à l'arrêt, sur le canal MIDI et avec la vélocité du Pad.
 2. `Option` + clic sur un autre pas passe à celui-ci.
 3. `Échap`, ou de nouveau `Option` + clic sur le même pas, termine.
 
