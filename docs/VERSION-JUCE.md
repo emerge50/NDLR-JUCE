@@ -34,7 +34,7 @@ Sequencer, et remplace les notes choisies au clavier par l'accord le plus proche
 | Lecture | Case `PLAY` | Triangle / carré |
 | Motifs, Bass, Pad et Harmony Seq | Case `ON` | Bouton `START` / `STOP` |
 | Bass | 16 pas ; réglage `TYPE` ; menu `POSITION` | Jusqu'à 64 pas ; fondamentale et octave, sauf projet ayant un autre `TYPE` ; quatre boutons `POSITION` |
-| Pad | Rejoue tout l'accord à chaque changement | `LEGATO` tient les notes communes |
+| Pad | Rejoue tout l'accord à chaque changement | `LEGATO` tient les notes communes ; `STYLE` joue l'accord en rythme, avec une timeline |
 | Chords Sequencer | 16 pas | Jusqu'à 64 pas, 20 emplacements User, notes au clavier du Pad |
 | Harmony Seq et `AMOUNT` | Boutons `-` et `+` | Curseurs, avec saisie au clavier |
 

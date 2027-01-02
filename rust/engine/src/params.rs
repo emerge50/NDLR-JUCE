@@ -12,7 +12,7 @@ use crate::harmony::{
 use crate::memories::CHORD_SLOTS;
 use crate::motif::factory_pattern_value;
 use crate::util::round_f32;
-use crate::{DIVISION_NAMES, bass, drone, sequencer};
+use crate::{DIVISION_NAMES, bass, drone, pad_style, sequencer};
 
 pub const FACTORY_PATTERN_NAMES: [&str; 20] = [
     "Up-Down",
@@ -238,6 +238,9 @@ fn declare() -> Table {
     t.toggle("pad.voiceLeading", false);
     // Propre à la version Rust.
     t.toggle("pad.legato", false);
+    t.choice("pad.style", pad_style::STYLE_COUNT, pad_style::HOLD);
+    t.choice("pad.speed", pad_style::SPEED_NAMES.len(), pad_style::SPEED_NORMAL);
+    t.int("pad.dynamics", 0, 100, pad_style::DEFAULT_DYNAMICS);
     t.choice("pad.inversionMode", PAD_INVERSION_NAMES.len(), 0);
 
     t.toggle("perlin.on", false);

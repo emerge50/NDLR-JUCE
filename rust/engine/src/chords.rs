@@ -2,6 +2,7 @@
 
 use crate::harmonic;
 use crate::harmony::{self, *};
+use crate::pad_style;
 use crate::sequencer::{self, NoteSet, PanelChord, notes_of};
 use crate::util::{index, round_f64};
 
@@ -522,6 +523,11 @@ pub struct PadSettings {
     pub voice_leading: bool,
     /// Tient les notes communes à deux accords et ne rejoue que les autres.
     pub legato: bool,
+    /// Rythme joué, voir `pad_style`.
+    pub style: i32,
+    pub speed: i32,
+    /// Force des accents du style, de 0 à 100.
+    pub dynamics: i32,
 }
 
 impl Default for PadSettings {
@@ -538,6 +544,9 @@ impl Default for PadSettings {
             group: false,
             voice_leading: false,
             legato: false,
+            style: pad_style::HOLD,
+            speed: pad_style::SPEED_NORMAL,
+            dynamics: pad_style::DEFAULT_DYNAMICS,
         }
     }
 }

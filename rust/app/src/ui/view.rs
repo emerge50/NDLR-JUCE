@@ -34,6 +34,8 @@ pub struct View {
     pub lfo: LfoPreview,
     pub running: bool,
     pub position: BarPosition,
+    /// Position de lecture, en noires.
+    pub ppq: f64,
     pub external_clock_detected: bool,
     pub sequencer: sequencer::Settings,
     pub sequencer_step: i32,
@@ -78,6 +80,7 @@ impl View {
             lfo: processor.lfo_preview(),
             running: engine.is_running(),
             position: engine.bar_position(),
+            ppq: engine.position(),
             external_clock_detected: processor.external_clock_detected(),
             sequencer: processor.sequencer_settings(),
             sequencer_step: progression.step(),

@@ -29,7 +29,7 @@ la version Rust, que décrit cette page.
 - [Pattern Editor](#pattern-editor) : les notes des motifs
 - [Rhythm Editor](#rhythm-editor) : le rythme des motifs
 - [Bass](#bass) : ligne de basse de 1 à 64 pas
-- [Pad](#pad) : accords tenus ou arpégés
+- [Pad](#pad) : accords tenus, égrenés ou joués en rythme
 - [Mod Matrix](#mod-matrix) et [LFO](#lfo-1-2-et-3) : modulations
 - [Perlin Noise](#perlin-noise) : patterns générés
 - [Harmony Seq](#harmony-seq) : progressions d'accords automatiques
@@ -298,8 +298,8 @@ peuvent donc jouer la même note.
 
 ![Module Pad](docs/images/pad.png)
 
-Le Pad tient l'accord et le rejoue quand il change. Le clavier montre les notes
-jouées.
+Le Pad tient l'accord et le rejoue quand il change, ou le joue en rythme avec
+`STYLE`. Le clavier montre les notes de l'accord.
 
 | Commande | Rôle |
 |---|---|
@@ -313,7 +313,31 @@ jouées.
 | `STRUM` | Joue les notes l'une après l'autre, du grave à l'aigu |
 | `GROUP` | Avec `STRUM`, joue d'abord trois notes ensemble, puis les autres une à une |
 | `DIV` | Temps entre deux notes de `STRUM` |
+| `STYLE` | Rythme joué avec les notes de l'accord, décrit ci-dessous |
+| `SPEED` | Joue le style deux fois moins vite ou deux fois plus vite |
+| `DYNAMICS` | Force des accents du style : à 0, toutes les notes sont à `VELOCITY` |
 | `VELOCITY` | Vélocité, de 1 à 127 : curseur en haut, valeur après le nom |
+
+| `STYLE` | Jeu |
+|---|---|
+| `Hold` | Accord tenu, sans rythme |
+| `Pulse` | Accord répété à chaque temps |
+| `Offbeat` | Accord bref à contretemps |
+| `Bass + Chord` | Basse, puis le reste de l'accord |
+| `Broken` | Notes jouées l'une après l'autre, puis tenues |
+| `Ballad` | Basse longue et accords doux au-dessus |
+| `Syncopated` | Accords aux accents décalés |
+| `Jazz Comp` | Accords brefs et irréguliers, avec swing |
+| `Triplet` | Basse et accords en triolets |
+
+La timeline montre ce que joue le style : le temps va de gauche à droite et les notes
+sont en hauteur. Un trait est une note, d'autant plus vif qu'elle est forte. Pendant la
+lecture, une ligne orange avance et les notes qui sonnent s'éclairent.
+
+Le style suit la mesure. Si l'accord change, il continue avec les nouvelles notes. Il
+utilise les notes données par `VOICING`, `INVERSION` et `REGISTER`, ou celles saisies
+pour un pas du Chords Sequencer. `LEGATO` y prolonge chaque note jusqu'à l'attaque
+suivante, et `STRUM` étale chaque accord, plus vite que `DIV` si l'accord est bref.
 
 | `VOICING` | Disposition |
 |---|---|

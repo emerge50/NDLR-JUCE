@@ -56,12 +56,22 @@ const START: [(&str, [f32; 4]); 7] = [
 ];
 
 /// VOICE LEADING et LEGATO, propre à la version Rust, forment un bouton double à droite
-/// de START. VELOCITY se décale et son curseur raccourcit.
-const PAD: [(&str, [f32; 4]); 4] = [
+/// de START. VELOCITY se décale et son curseur raccourcit. Les styles de jeu et leur
+/// timeline occupent le bas, aux mêmes intervalles que les lignes du dessus.
+const PAD: [(&str, [f32; 4]); 13] = [
     ("Pad / Voice Leading", [84.0, 8.0, 96.0, 24.0]),
     ("Pad / Legato", [180.0, 8.0, 60.0, 24.0]),
     ("Pad / Velocity Label", [244.0, 8.0, 98.0, 24.0]),
     ("Pad / Velocity", [342.0, 10.0, 66.0, 20.0]),
+    ("Pad / Style Label", [8.0, 184.0, 60.0, 24.0]),
+    ("Pad / Style", [8.0, 208.0, 176.0, 24.0]),
+    ("Pad / Speed Label", [192.0, 184.0, 60.0, 24.0]),
+    ("Pad / Speed / 1", [192.0, 208.0, 40.0, 24.0]),
+    ("Pad / Speed / 2", [232.0, 208.0, 40.0, 24.0]),
+    ("Pad / Speed / 3", [272.0, 208.0, 40.0, 24.0]),
+    ("Pad / Dynamics Label", [320.0, 184.0, 120.0, 24.0]),
+    ("Pad / Dynamics", [320.0, 210.0, 208.0, 20.0]),
+    ("Pad / Timeline", [8.0, 244.0, 520.0, 164.0]),
 ];
 
 /// Chords Sequencer, seul à avoir des emplacements User et plusieurs pages de pas :
