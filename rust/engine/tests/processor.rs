@@ -694,3 +694,44 @@ fn notes_entered_on_the_keyboard_are_named() {
         assert_eq!(chord.degree, degree, "{notes:?}");
     }
 }
+
+/// Une touche du clavier du Pad s'entend à l'arrêt, tant qu'elle est tenue et au moins
+/// 0,4 s, sur le canal et avec la vélocité du Pad.
+#[test]
+fn a_key_of_the_pad_keyboard_sounds_while_stopped() {
+    const BLOCK: i32 = 4800;
+    let mut processor = Processor::new(common::RATE);
+    processor.set("pad.channel", 5);
+    processor.set("pad.velocity", 77);
+    let mut output = MidiBuffer::default();
+    let mut events = |processor: &mut Processor| -> Vec<(bool, i32, i32)> {
+        processor.process_block(&MidiBuffer::default(), &mut output, BLOCK);
+        output
+            .iter()
+            .map(|event| (event.message.is_note_on(), event.message.channel(), event.message.data1()))
+            .collect()
+    };
+    assert_eq!(events(&mut processor), []);
+
+    // Clic bref : 4 blocs de 0,1 s.
+    processor.engine.audition.press(60);
+    processor.engine.audition.release();
+    assert_eq!(events(&mut processor), [(true, 5, 60)]);
+    for _ in 0..3 {
+        assert_eq!(events(&mut processor), []);
+    }
+    assert_eq!(events(&mut processor), [(false, 5, 60)]);
+
+    // Touche tenue une seconde, puis une autre la remplace, puis arrêt général.
+    processor.engine.audition.press(64);
+    assert_eq!(events(&mut processor), [(true, 5, 64)]);
+    for _ in 0..10 {
+        assert_eq!(events(&mut processor), []);
+    }
+    processor.engine.audition.press(67);
+    assert_eq!(events(&mut processor), [(false, 5, 64), (true, 5, 67)]);
+    processor.request_panic();
+    events(&mut processor);
+    processor.engine.audition.release();
+    assert_eq!(events(&mut processor), []);
+}

@@ -7,10 +7,10 @@ use ndlr_engine::harmony::{PAD_INVERSION_NAMES, PAD_VOICING_NAMES};
 use ndlr_engine::processor::{destination as dest, read_pad};
 use ndlr_engine::sequencer::{is_step_chord, note_set};
 
-use super::Editor;
 use super::motif::REGISTER_NAMES;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::widgets::{ButtonStyle, Elements, StartFace, drawing};
+use super::{Editor, Press};
 
 impl Editor {
     pub fn pad_panel(&self, out: &mut Elements, cx: &mut Context<Self>) {
@@ -90,7 +90,10 @@ impl Editor {
                 Some(at) => {
                     notes.remove(at);
                 }
-                None => notes.push(note),
+                None => {
+                    notes.push(note);
+                    this.play_key(step, note, press);
+                }
             }
             // Le clavier montre les notes entendues ; le pas les garde sans REGISTER.
             let shift = this.entry_shift();
@@ -99,6 +102,21 @@ impl Editor {
         })
         .cursor_pointer()
         .into_any_element()
+    }
+
+    /// Fait entendre la touche ajoutée au pas, tant que la souris la tient. Le Pad le
+    /// fait déjà s'il joue ce pas.
+    fn play_key(&mut self, step: usize, note: i32, press: Press) {
+        let view = &self.view;
+        if view.running && view.sounding_step == step as i32 && view.heard(dest::PAD_ON, "pad.on") != 0 {
+            return;
+        }
+        self.edit(|processor| processor.engine.audition.press(note));
+        self.follow(press, |this, now| {
+            if now.released {
+                this.edit(|processor| processor.engine.audition.release());
+            }
+        });
     }
 
     /// Pas en cours de saisie et son accord, sous VOICING.
