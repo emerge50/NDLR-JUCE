@@ -196,7 +196,7 @@ impl NdlrEngine {
             player.process(midi, &mut self.out, &block, &harmony, settings);
         }
         self.pad.process(midi, &mut self.out, &block, &harmony, pad, retrigger);
-        self.audition.process(midi, &mut self.out, num_samples, self.sample_rate, pad.midi_channel, pad.velocity);
+        self.audition.process(midi, &mut self.out, pad.midi_channel, pad.velocity);
         self.bass.process(midi, &mut self.out, &block, &harmony, bass, retrigger);
     }
 }

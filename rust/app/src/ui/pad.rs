@@ -7,10 +7,11 @@ use ndlr_engine::harmony::{PAD_INVERSION_NAMES, PAD_VOICING_NAMES};
 use ndlr_engine::processor::{destination as dest, read_pad};
 use ndlr_engine::sequencer::{is_step_chord, note_set};
 
+use super::Editor;
 use super::motif::REGISTER_NAMES;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::widgets::{ButtonStyle, Elements, StartFace, drawing};
-use super::{Editor, Press};
+use crate::midi::lock;
 
 impl Editor {
     pub fn pad_panel(&self, out: &mut Elements, cx: &mut Context<Self>) {
@@ -92,8 +93,6 @@ impl Editor {
                 }
                 None => notes.push(note),
             }
-            notes.sort_unstable();
-            this.play_entry(step, notes.clone(), press);
             // Le clavier montre les notes entendues ; le pas les garde sans REGISTER.
             let shift = this.entry_shift();
             let notes: Vec<i32> = notes.into_iter().map(|note| note - shift).collect();
@@ -103,19 +102,19 @@ impl Editor {
         .into_any_element()
     }
 
-    /// Fait entendre l'accord du pas, tant que la souris tient la touche. Le Pad le fait
-    /// déjà s'il joue ce pas.
-    fn play_entry(&mut self, step: usize, notes: Vec<i32>, press: Press) {
+    /// À chaque image : l'accord du pas en cours de saisie sonne jusqu'à la fin de la
+    /// saisie, et repart quand il change. Quand le Pad joue ce pas, il le fait déjà.
+    pub fn follow_entry(&mut self) {
         let view = &self.view;
-        if view.running && view.sounding_step == step as i32 && view.heard(dest::PAD_ON, "pad.on") != 0 {
-            return;
+        let pad_plays = view.running && view.heard(dest::PAD_ON, "pad.on") != 0;
+        let notes = match self.harmony.entry {
+            Some(step) if !(pad_plays && view.sounding_step == step as i32) => self.entry_notes(step),
+            _ => Vec::new(),
+        };
+        if notes != self.harmony.held {
+            self.harmony.held.clone_from(&notes);
+            lock(&self.processor).engine.audition.hold(notes);
         }
-        self.edit(|processor| processor.engine.audition.press(notes));
-        self.follow(press, |this, now| {
-            if now.released {
-                this.edit(|processor| processor.engine.audition.release());
-            }
-        });
     }
 
     /// Pas en cours de saisie et son accord, sous VOICING.

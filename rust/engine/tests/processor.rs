@@ -695,8 +695,8 @@ fn notes_entered_on_the_keyboard_are_named() {
     }
 }
 
-/// L'accord saisi au clavier du Pad s'entend à l'arrêt, tant que la touche est tenue et
-/// au moins 0,4 s, sur le canal et avec la vélocité du Pad.
+/// L'accord saisi au clavier du Pad sonne à l'arrêt jusqu'au suivant, sur le canal et
+/// avec la vélocité du Pad.
 #[test]
 fn a_chord_entered_on_the_pad_keyboard_sounds_while_stopped() {
     const BLOCK: i32 = 4800;
@@ -713,30 +713,23 @@ fn a_chord_entered_on_the_pad_keyboard_sounds_while_stopped() {
     };
     assert_eq!(events(&mut processor), []);
 
-    // Clic bref : 4 blocs de 0,1 s.
-    processor.engine.audition.press(vec![60]);
-    processor.engine.audition.release();
-    assert_eq!(events(&mut processor), [(true, 5, 60)]);
-    for _ in 0..3 {
-        assert_eq!(events(&mut processor), []);
-    }
-    assert_eq!(events(&mut processor), [(false, 5, 60)]);
-
-    // Accord tenu une seconde, puis un autre le remplace, puis arrêt général.
-    processor.engine.audition.press(vec![60, 64]);
+    processor.engine.audition.hold(vec![60, 64]);
     assert_eq!(events(&mut processor), [(true, 5, 60), (true, 5, 64)]);
-    for _ in 0..10 {
+    for _ in 0..50 {
         assert_eq!(events(&mut processor), []);
     }
-    processor.engine.audition.press(vec![67]);
-    assert_eq!(events(&mut processor), [(false, 5, 60), (false, 5, 64), (true, 5, 67)]);
-    // Dernière note retirée.
-    processor.engine.audition.press(Vec::new());
-    assert_eq!(events(&mut processor), [(false, 5, 67)]);
-    processor.engine.audition.press(vec![67]);
-    assert_eq!(events(&mut processor), [(true, 5, 67)]);
+    // L'accord suivant coupe les notes sur leur canal d'origine.
+    processor.set("pad.channel", 6);
+    processor.engine.audition.hold(vec![64, 67]);
+    assert_eq!(events(&mut processor), [(false, 5, 60), (false, 5, 64), (true, 6, 64), (true, 6, 67)]);
+    processor.engine.audition.hold(Vec::new());
+    assert_eq!(events(&mut processor), [(false, 6, 64), (false, 6, 67)]);
+
+    // ALL NOTES OFF l'oublie.
+    processor.engine.audition.hold(vec![60]);
+    events(&mut processor);
     processor.request_panic();
     events(&mut processor);
-    processor.engine.audition.release();
+    processor.engine.audition.hold(Vec::new());
     assert_eq!(events(&mut processor), []);
 }
