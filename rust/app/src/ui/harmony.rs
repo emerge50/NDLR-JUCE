@@ -128,10 +128,15 @@ impl Editor {
 
     fn harmony_wheel(&self, selected: i32, cx: &mut Context<Self>) -> AnyElement {
         // La roue montre le pas sélectionné, sinon l'accord joué.
-        let chord = if is_step_chord(selected) { selected } else { self.view.playing_chord() };
+        let (chord, notes) = if is_step_chord(selected) {
+            (selected, self.harmony.selected_notes(&self.view))
+        } else {
+            (self.view.playing_chord(), self.view.playing_notes())
+        };
         let mut harmony = self.view.panel_harmony();
-        harmony.apply_step_chord(chord);
-        let caption = format!("{} - {}  ({})", scale_name(&harmony), harmony.chord_name(), self.colour_name(chord));
+        harmony.apply_step(chord, notes);
+        let kind = if notes != 0 { "Notes".into() } else { self.colour_name(chord) };
+        let caption = format!("{} - {}  ({})", scale_name(&harmony), harmony.chord_name(), kind);
         let (key, degree) = (harmony.root.clamp(0, 11) as usize, harmony.degree.clamp(0, 6) as usize);
         let paint = move |p: &mut Painter| paint_wheel(p, key, degree, &caption);
         self.control("Harmony / Wheel", self.layout.rect("Harmony / Wheel"), cx, paint, |this, press, _, _| {

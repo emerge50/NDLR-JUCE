@@ -68,6 +68,7 @@ fn sequencer(v: &[i32]) -> sequencer::Settings {
             phrase: v[30],
         },
         chords: std::array::from_fn(|step| if step < 16 { v[33 + step] } else { sequencer::EMPTY_STEP }),
+        notes: [0; sequencer::MAX_STEPS],
     }
 }
 
@@ -82,6 +83,7 @@ fn harmony(v: &[i32]) -> HarmonySettings {
         chromatic_type: v[6],
         play_eleventh: v[7] != 0,
         engine_chord: -1,
+        notes: 0,
     }
 }
 

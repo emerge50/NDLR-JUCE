@@ -275,11 +275,14 @@ impl Progression {
         self.preview = std::array::from_fn(|_| next.next().unwrap_or(EMPTY_STEP));
 
         // Lu à chaque bloc : modifier le pas en cours s'entend aussitôt.
-        let code = settings.chords.get(self.sounding_step as usize).copied().unwrap_or(EMPTY_STEP);
+        let (code, notes) = match usize::try_from(self.sounding_step) {
+            Ok(step) => (settings.chords[step], settings.notes[step]),
+            Err(_) => (EMPTY_STEP, 0),
+        };
         if !sequencer::is_step_chord(code) {
             self.sounding_step = -1;
         }
-        harmony.apply_step_chord(code);
+        harmony.apply_step(code, notes);
         self.engine_chord = harmony.engine_chord;
     }
 

@@ -55,6 +55,15 @@ La première compilation prend plusieurs minutes, les suivantes beaucoup moins.
 - Le Chords Sequencer a aussi 20 emplacements User et un bouton `SAVE`, comme Bass.
   Un emplacement contient `DIV`, `STEPS` et les accords ; en choisir un le charge.
   Les pas sans tonalité propre suivent toujours celle du panneau Harmony.
+- Option-clic (Alt-clic hors Mac) sur un pas du Chords Sequencer l'entoure de vert et
+  ouvre le clavier de Pad pour en choisir les notes : un clic sur une touche l'ajoute
+  ou la retire, et un pas sans note est vide. Un accord déjà présent sert de point de
+  départ. Option-clic sur un autre pas passe à celui-ci ; Échap ou un nouvel
+  Option-clic termine. Pad joue exactement ces notes, sans `VOICING`, `INVERSION` ni
+  `VOICE LEADING` ; `REGISTER` les décale. Les motifs et Bass suivent l'accord
+  qu'elles forment. Elles ne sont pas transposées avec la tonalité. Choisir un degré
+  sur la roue, le pas étant sélectionné, les remplace. La version JUCE lit à la place
+  l'accord le plus proche.
 - Bass n'a pas de réglage `TYPE`. Un projet garde les notes choisies avec la
   version JUCE ou une version précédente ; sinon, la basse joue la fondamentale et
   l'octave. `POSITION` a quatre boutons au lieu d'un menu.

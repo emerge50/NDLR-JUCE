@@ -601,3 +601,96 @@ fn a_chord_change_during_a_strum_leaves_no_stuck_note() {
         }
     }
 }
+
+/// Un pas saisi au clavier fait jouer au Pad ses notes exactes, sans voicing.
+#[test]
+fn a_step_entered_on_the_keyboard_plays_its_notes() {
+    use ndlr_engine::chords::HarmonySettings;
+    use ndlr_engine::sequencer::note_set;
+    let notes = [45, 60, 64, 79];
+    let code = HarmonySettings::default().closest_chord(note_set(&notes)).encode();
+    let mut set = [0; MAX_STEPS];
+    set[0] = note_set(&notes);
+    set[1] = note_set(&[61]);
+    for (register, shift) in [(2, 0), (3, 12)] {
+        let mut processor = Processor::new(common::RATE);
+        for (id, value) in [
+            ("motif1.on", 0),
+            ("motif2.on", 0),
+            ("drone.on", 0),
+            ("pad.on", 1),
+            ("pad.voicing", 3),
+            ("pad.inversionMode", 1),
+            ("pad.voiceLeading", 1),
+            ("pad.register", register),
+            ("harmonySeq.on", 1),
+            ("transport.play", 1),
+        ] {
+            processor.set(id, value);
+        }
+        processor.set_harmony_chords(chord_steps(&[(1, code - 128)]), set);
+        // Un pas vide n'a pas de notes.
+        assert_eq!(processor.harmony_notes()[1], 0);
+        let mut output = MidiBuffer::default();
+        processor.process_block(&MidiBuffer::default(), &mut output, 64);
+        let mut played: Vec<i32> =
+            output.iter().filter(|e| e.message.is_note_on()).map(|e| e.message.data1()).collect();
+        played.sort_unstable();
+        assert_eq!(played, notes.map(|note| note + shift));
+    }
+}
+
+#[test]
+fn notes_entered_on_the_keyboard_are_saved() {
+    use ndlr_engine::sequencer::note_set;
+    let mut processor = Processor::new(common::RATE);
+    let chords = chord_steps(&[(1, 0), (41, 2), (42, 3)]);
+    let mut notes = [0; MAX_STEPS];
+    notes[0] = note_set(&[0, 48, 127]);
+    notes[40] = note_set(&[50, 53]);
+    processor.set_harmony_chords(chords, notes);
+    processor.save_chord_sequence(3);
+    assert!(!processor.is_chord_sequence_edited());
+
+    let saved = state::parse(&state::to_binary(&processor.save_state())).unwrap();
+    let mut copy = Processor::new(common::RATE);
+    copy.load_state(saved.clone());
+    assert_eq!((copy.harmony_steps(), copy.harmony_notes()), (chords, notes));
+    copy.set_harmony_steps(chords);
+    assert!(copy.is_chord_sequence_edited() && copy.save_state().get("harmonyStepNotes").is_none());
+    copy.load_chord_sequence(3);
+    assert_eq!(copy.harmony_notes(), notes);
+
+    // Pas 1 changé par la version JUCE, qui ne connaît pas ces notes.
+    let mut changed = saved;
+    let codes = changed.get("harmonyStepChords").unwrap().replacen("128", "129", 1);
+    changed.set("harmonyStepChords", codes);
+    copy.load_state(changed);
+    notes[0] = 0;
+    assert_eq!(copy.harmony_notes(), notes);
+}
+
+#[test]
+fn notes_entered_on_the_keyboard_are_named() {
+    use ndlr_engine::chords::HarmonySettings;
+    use ndlr_engine::sequencer::{PanelChord, note_set};
+    let panel = HarmonySettings::default();
+    for (notes, name, degree) in [
+        (&[48, 52, 55][..], "C", 0),
+        (&[52, 55, 60], "C/E", 0),
+        (&[45, 48, 52, 55], "Am7", 5),
+        (&[48, 52, 55, 57], "C6", 0),
+        (&[43, 53, 59], "G7", 4),
+        (&[50, 53, 57, 60, 64], "Dm9", 1),
+        (&[48], "C", 0),
+        (&[48, 52], "C + E", 0),
+        (&[48, 49, 50], "C Db D", 0),
+    ] {
+        let chord = panel.closest_chord(note_set(notes));
+        assert!(PanelChord::decode(chord.encode()).is_some());
+        let mut harmony = panel;
+        harmony.apply_step(chord.encode(), note_set(notes));
+        assert_eq!(harmony.chord_name(), name, "{notes:?}");
+        assert_eq!(chord.degree, degree, "{notes:?}");
+    }
+}

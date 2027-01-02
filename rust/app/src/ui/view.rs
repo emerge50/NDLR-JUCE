@@ -9,7 +9,7 @@ use ndlr_engine::memories::{BASS_SLOTS, CHORD_SLOTS, RHYTHM_SLOTS, RhythmMemory}
 use ndlr_engine::params::Params;
 use ndlr_engine::processor::{Processor, destination as dest, read_harmony};
 use ndlr_engine::progression::HarmonicLoop;
-use ndlr_engine::sequencer::{self, EMPTY_STEP, PREVIEW_LENGTH};
+use ndlr_engine::sequencer::{self, EMPTY_STEP, NoteSet, PREVIEW_LENGTH};
 
 pub struct MotifView {
     pub pattern_step: i32,
@@ -176,6 +176,11 @@ impl View {
             Ok(step) => self.sequencer.chords.get(step).copied().unwrap_or(EMPTY_STEP),
             Err(_) => self.engine_chord,
         }
+    }
+
+    /// Notes exactes du pas joué, 0 s'il n'a pas été saisi au clavier.
+    pub fn playing_notes(&self) -> NoteSet {
+        usize::try_from(self.sounding_step).map_or(0, |step| self.sequencer.notes[step])
     }
 
     /// Accords montrés par Harmonic Engine 2 et position de l'accord en cours.
