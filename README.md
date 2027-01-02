@@ -1,19 +1,24 @@
-# NDLR JUCE
+# NDLR
 
-Portage progressif du projet NDLR Max vers JUCE.
+Séquenceur MIDI génératif pour macOS, écrit en Rust avec
+[GPUI](https://www.gpui.rs). Deux motifs mélodiques, une basse et un pad suivent
+le même accord, avec des progressions automatiques, une matrice de modulation, des
+LFO et du bruit de Perlin.
 
-NDLR est maintenant développé en Rust et GPUI, dans [`rust`](rust/README.md). La
-version JUCE reste disponible.
+![Interface de NDLR Rust](docs/images/ndlr-ui.png)
 
-![Interface de NDLR](docs/images/ndlr-ui.png)
+## Installer
 
-## Télécharger
+1. Télécharger `NDLR-Rust-…-macOS-Universal2.zip` dans les
+   [releases GitHub](https://github.com/emerge50/NDLR-JUCE/releases).
+2. Copier `NDLR Rust.app` dans `/Applications`.
 
-Les applications macOS Universal 2, pour Apple Silicon et Intel, sont dans les
-[releases GitHub](https://github.com/emerge50/NDLR-JUCE/releases) :
+macOS 11 ou supérieur, Apple Silicon et Intel. Si macOS bloque la première
+ouverture, suivre le [guide d'installation](docs/INSTALLATION-macOS.md).
 
-- **NDLR Rust** : à partir de la version 0.9.0.
-- **NDLR JUCE** : jusqu'à la version 0.8.0.
+NDLR est né d'un patch Max, porté ensuite en C++ avec JUCE. La
+[version JUCE](docs/VERSION-JUCE.md) reste disponible ; les nouveautés arrivent dans
+la version Rust, que décrit cette page.
 
 ## Sommaire
 
@@ -23,12 +28,11 @@ Les applications macOS Universal 2, pour Apple Silicon et Intel, sont dans les
 - [Motif 1 et Motif 2](#motif-1-et-motif-2) : deux mélodies indépendantes
 - [Pattern Editor](#pattern-editor) : les notes des motifs
 - [Rhythm Editor](#rhythm-editor) : le rythme des motifs
-- [Bass](#bass) : ligne de basse sur 16 pas
+- [Bass](#bass) : ligne de basse de 1 à 64 pas
 - [Pad](#pad) : accords tenus ou arpégés
 - [Mod Matrix](#mod-matrix) et [LFO](#lfo-1-2-et-3) : modulations
 - [Perlin Noise](#perlin-noise) : patterns générés
 - [Harmony Seq](#harmony-seq) : progressions d'accords automatiques
-- [Mode Layout](#mode-layout) : disposition de l'interface
 - [Compiler](#compiler)
 
 ## Démarrer
@@ -36,21 +40,29 @@ Les applications macOS Universal 2, pour Apple Silicon et Intel, sont dans les
 NDLR ne produit pas de son : il envoie des notes MIDI à un synthétiseur, un
 logiciel ou un appareil externe.
 
-1. Dans `Options` > `Audio/MIDI Settings...`, choisir la sortie MIDI et, si
-   besoin, les entrées. Si un port dont le nom contient `NDLR` et finit par `IN`
-   existe (par exemple un bus IAC `NDLR Midi IN`), il est la seule entrée active
-   à chaque lancement. Sinon, NDLR désactive seulement le bus IAC qui lui sert
-   déjà de sortie, pour éviter une boucle.
+1. Dans `OPTIONS` > `MIDI output`, choisir la sortie MIDI et, si besoin, les
+   entrées dans `MIDI inputs`. Le bouton affiche `NO MIDI OUT` tant qu'aucune sortie
+   n'est ouverte. Si un port dont le nom contient `NDLR` et finit par `IN` existe
+   (par exemple un bus IAC `NDLR Midi IN`), il est la seule entrée active à chaque
+   lancement. Sinon, NDLR désactive seulement le bus IAC qui lui sert déjà de
+   sortie, pour éviter une boucle.
 2. Régler le canal `MIDI CH` de chaque partie sur celui de l'instrument.
-3. Activer `ON` dans Motif 1, Motif 2, Bass ou Pad.
-4. Cocher `PLAY`, puis changer de tonalité et de degré sur la roue Harmony.
+3. Cliquer sur `START` dans Motif 1, Motif 2, Bass ou Pad.
+4. Cliquer sur le triangle de l'en-tête, puis changer de tonalité et de
+   degré sur la roue Harmony.
 
 Toutes les parties suivent le même accord. Les réglages sont conservés d'une
-session à l'autre ; `Options` permet aussi d'enregistrer et de recharger un état
-complet dans un fichier.
+session à l'autre. `OPTIONS` permet aussi d'enregistrer un état complet dans un
+fichier (`Cmd+S`), de le recharger (`Cmd+O`) et de revenir à l'état d'origine.
 
-Pour changer une valeur numérique : boutons `-` et `+`, glisser verticalement sur
-le nombre (`Maj` pour plus de précision), ou cliquer dessus et saisir la valeur.
+| Contrôle | Utilisation |
+|---|---|
+| Curseur | Cliquer, glisser, ou utiliser la molette pour un réglage plus fin |
+| Nombre entre `-` et `+` | Boutons, glisser verticalement (`Maj` pour plus de précision), ou cliquer pour saisir la valeur |
+| `START` / `STOP` | Le bouton annonce l'effet du clic et s'allume quand le module est actif |
+
+Dans Harmony Seq et la Mod Matrix, cliquer sur la valeur d'un curseur permet aussi de
+la saisir.
 
 Les divisions rythmiques s'écrivent `4n` (noire), `8n` (croche), `16n` (double
 croche), etc. Le suffixe `d` indique une valeur pointée et `t` un triolet :
@@ -60,11 +72,11 @@ croche), etc. Le suffixe `d` indique une valeur pointée et `t` un triolet :
 
 | Commande | Rôle |
 |---|---|
-| `PLAY` | Démarre ou arrête la lecture avec l'horloge interne |
+| Triangle / carré | Démarre ou arrête la lecture avec l'horloge interne. En `EXT`, montre seulement si l'horloge reçue tourne. |
 | BPM | Tempo interne, de 20 à 300 |
 | `INT` / `EXT` | Horloge interne, ou synchronisation sur une horloge MIDI reçue |
 | `CLOCK OUT` | Envoie l'horloge MIDI et les messages Start, Continue et Stop. Seulement en `INT`. |
-| `LAYOUT` | Ouvre le [mode Layout](#mode-layout) |
+| `OPTIONS` | Ports MIDI, enregistrement et chargement d'un état, retour à l'état d'origine |
 | `KEY MIDI CH` | Les notes reçues sur ce canal choisissent la tonalité |
 | `DEG MIDI CH` | Les touches blanches reçues sur ce canal choisissent le degré : do = I, ré = II, jusqu'à si = VII |
 | `ALL NOTES OFF` | Coupe toutes les notes en cours |
@@ -105,10 +117,10 @@ ouvert : bleu pour Motif 1, orange pour Motif 2.
 
 | Commande | Rôle |
 |---|---|
-| `ON` | Active le motif |
+| `START` / `STOP` | Active ou coupe le motif |
 | `MIDI CH` | Canal de sortie |
 | `VARIATION` | Ordre de lecture du pattern |
-| `VELOCITY` | Vélocité générale, de 1 à 127 : curseur en haut à droite, valeur après le nom |
+| `VELOCITY` | Vélocité générale, de 1 à 127 : curseur en haut, valeur après le nom |
 | `ACCENT` | Façon de calculer la vélocité de chaque note |
 | `HUMANIZE` | Variation aléatoire de la vélocité. Agit seulement avec l'accent `Humanized`. |
 | `SOURCE` | Notes disponibles, voir [Notes des motifs](#notes-des-motifs) |
@@ -232,26 +244,31 @@ un emplacement `[USED]` remplace son contenu.
 
 ## Bass
 
+La basse joue une note et son octave, sur un pattern de 1 à 4 groupes
+de 16 pas. Elle part de la tonique ou de la fondamentale de l'accord, selon
+`SOURCE`.
+
 ![Module Bass](docs/images/bass.png)
 
 | Commande | Rôle |
 |---|---|
-| `ON` | Active la basse |
+| `START` / `STOP` | Active ou coupe la basse |
 | Menu et `SAVE` | 20 emplacements, qui fonctionnent comme ceux du Rhythm Editor |
 | `MIDI CH` | Canal de sortie |
 | `POSITION` | Registre, de C1-B2 à C4-B5 |
-| `TYPE` | Notes jouées : fondamentale seule (`Root`), avec l'octave, la quinte, ou les deux |
+| `LENGTH` | 16, 32, 48 ou 64 pas. Affiche aussi les 16 derniers pas : `16` montre les pas 1 à 16, `32` les pas 17 à 32, etc. |
 | `SOURCE` | Point de départ et notes permises, voir [Notes de la basse](#notes-de-la-basse) |
 | `DIV` | Durée d'un pas |
 
-Dans la grille :
+Raccourcir le pattern conserve les pas qui ne sont plus joués. Dans la grille,
+la note qui sonne est jaune jusqu'à sa fin :
 
 | Zone | Action |
 |---|---|
 | Case numérotée | Clic : active ou coupe le pas |
 | Barre | Glisser verticalement : vélocité. Glisser le bord droit : durée, jusque sur les pas suivants. Double-clic : valeurs initiales. |
 | Rangée du haut | Clic : choisit un modificateur. Clic droit ou double-clic : le retire. |
-| Ligne du bas | Glisser la poignée : longueur du pattern, de 1 à 16 pas |
+| Ligne du bas | Glisser la poignée : nombre de pas joués parmi les 16 affichés |
 
 | Modificateur | Effet sur le pas |
 |---|---|
@@ -274,11 +291,8 @@ Dans la grille :
 Avec `CHORD` et `SCALE`, une note hors de la source est remplacée par la plus
 proche ; à égale distance, dans le sens de la transposition. En do majeur, sur
 l'accord de ré mineur, +4 donne fa# avec `CHROMATIC`, sol avec `SCALE` et fa avec
-`CHORD`. La quinte de `TYPE` suit la même règle. Deux transpositions voisines
+`CHORD`. Deux transpositions voisines
 peuvent donc jouer la même note.
-
-Dans les sessions et les emplacements enregistrés avant la version 0.8.0, `CHORD`
-devient `CHROMATIC` : le son ne change pas.
 
 ## Pad
 
@@ -289,8 +303,9 @@ jouées.
 
 | Commande | Rôle |
 |---|---|
-| `ON` | Active le Pad |
+| `START` / `STOP` | Active ou coupe le Pad |
 | `VOICE LEADING` | Choisit le renversement qui déplace le moins les voix depuis l'accord précédent. `INVERSION` est alors ignoré. |
+| `LEGATO` | Quand l'accord change, garde tenues les notes communes et joue seulement les autres, avant l'arrêt des anciennes. Un accord identique n'est pas rejoué. |
 | `MIDI CH` | Canal de sortie |
 | `VOICING` | Disposition des notes de l'accord |
 | `INVERSION` | Note de basse : position fondamentale, puis 1er, 2e et 3e renversement |
@@ -298,7 +313,7 @@ jouées.
 | `STRUM` | Joue les notes l'une après l'autre, du grave à l'aigu |
 | `GROUP` | Avec `STRUM`, joue d'abord trois notes ensemble, puis les autres une à une |
 | `DIV` | Temps entre deux notes de `STRUM` |
-| `VELOCITY` | Vélocité, de 1 à 127 : curseur en haut à droite, valeur après le nom |
+| `VELOCITY` | Vélocité, de 1 à 127 : curseur en haut, valeur après le nom |
 
 | `VOICING` | Disposition |
 |---|---|
@@ -313,6 +328,13 @@ jouées.
 
 Les 9e, 11e et 13e sont en général placées au-dessus de l'accord.
 
+`VOICE LEADING` et `LEGATO` peuvent être actifs ensemble : le premier augmente le
+nombre de notes communes, que le second tient. Avec `LEGATO` et `STRUM`, seules les
+nouvelles notes sont égrenées.
+
+Le clavier sert aussi à [choisir les notes d'un pas](#choisir-les-notes-au-clavier) du
+Chords Sequencer.
+
 ## Mod Matrix
 
 Huit lignes relient une source à une destination.
@@ -323,14 +345,14 @@ Huit lignes relient une source à une destination.
 | `SOURCE` | LFO 1 à 3, vélocité MIDI reçue, pitch bend, MIDI CC ou aftertouch |
 | `DESTINATION` | Réglage modulé |
 | `MIDI CC`, `MIDI CH` | Numéro et canal du contrôleur, affichés si la source ou la destination est `MIDI CC` |
-| `AMOUNT` | Force : à 0 le réglage ne bouge pas, à 100 il suit entièrement la source |
+| `AMOUNT` | Force : à 0 le réglage ne bouge pas, à 100 il suit entièrement la source. La valeur est sous le curseur. |
 | `RANGE %` | Limites basse et haute, en pourcentage de l'étendue du réglage |
 
 | Module | Destinations |
 |---|---|
 | Harmony | Key, Scales, Degree, Colors |
 | Pad | On, Register, Inversion, Voicing, Strum (durée entre les notes), Velocity |
-| Bass | On, Position, Type, Pattern Length, Velocity |
+| Bass | On, Position, Pattern Length (de 1 au nombre de pas choisi), Velocity |
 | M1 et M2 | On, Register, Pattern, Active Pattern Pitch, Length, Variation, Division, Velocity, Active Pattern Gate, Accent, Rhythm |
 | Perlin | Zoom, Roughness, Seed, Brightness, Spacing, Persistence, Resolution, X et Y (position dans l'image) |
 | Externe | MIDI CC, envoyé sur la sortie MIDI |
@@ -359,7 +381,7 @@ si `PROBABILITY` est entre 1 et 99, ou si `MOD SOURCE` est un LFO plus lent.
 | `SHAPE` | Sine, Triangle, Ramp, Saw, Square, Pulse, Random, ou un des 40 patterns du Pattern Editor |
 | `PULSE WIDTH` | Largeur de l'impulsion, pour la forme Pulse |
 | `LENGTH` | Remplace `PULSE WIDTH` quand la forme est un pattern : nombre de pas lus |
-| `MODE` | `FREE` : continu. `RETRIGGER` : repart au début à chaque `PLAY`. `SYNC` : calé sur les mesures, arrêté avec la lecture. |
+| `MODE` | `FREE` : continu. `RETRIGGER` : repart au début à chaque lancement de la lecture. `SYNC` : calé sur les mesures, arrêté avec la lecture. |
 | `RATE` | Vitesse, de 0,01 à 20 Hz, ou de 64 mesures à 1/16 de mesure en `SYNC` |
 | `PROBABILITY` | Chance que chaque cycle soit joué |
 | `MOD SOURCE` | Source qui module l'amplitude de ce LFO : un autre LFO ou un contrôle MIDI |
@@ -390,6 +412,8 @@ ligne bleue donne les notes de Motif 1, la ligne orange celles de Motif 2.
 
 ## Harmony Seq
 
+![Chords Sequencer](docs/images/chords-sequencer.png)
+
 L'onglet **Harmony Seq** fait évoluer les accords pendant la lecture. Le menu à
 droite choisit le mode :
 
@@ -398,7 +422,8 @@ droite choisit le mode :
   dominantes secondaires et substitutions tritoniques, et apprend de vos
   préférences. C'est un portage du patch Max for v8 du même nom.
 
-`ON` active le séquenceur. Avec Harmonic Engine 2, `HOLD` fige l'accord en cours.
+`START` / `STOP` active ou coupe le séquenceur. Avec Harmonic Engine 2, `HOLD` fige
+l'accord en cours.
 Les accords s'affichent en bas : les pas pour Chords Sequencer, l'accord en cours et
 les suivants pour Harmonic Engine 2. Un degré joué à la main (roue ou MIDI)
 sonne jusqu'au prochain changement d'accord ; Harmonic Engine 2 en fait son nouveau point de départ.
@@ -408,14 +433,15 @@ sonne jusqu'au prochain changement d'accord ; Harmonic Engine 2 en fait son nouv
 | Réglage | Rôle | Valeurs |
 |---|---|---|
 | `DIV (BARS)` | Durée d'un pas, en mesures | 1 à 32 |
-| `STEPS` | Nombre de pas dans le cycle | 1 à 16 |
+| `STEPS` | Nombre de pas dans le cycle | 1 à 64, ou 1 à 16 avec Harmonic Engine 2 |
 | `PULSES` | Harmonic Engine 2 : nombre de pas où l'accord change | 1 à 16 |
 | `ROT` | Harmonic Engine 2 : décale ces changements dans le cycle | 0 à 15 |
 
 Un cycle dure `DIV` × `STEPS` mesures.
 
 **Chords Sequencer** : chaque pas rempli change l'accord, un pas vide garde le
-précédent. Le pas actuel est en vert.
+précédent. Le pas actuel est en vert. Les pas s'affichent par groupes de 16 : `1-16`,
+`17-32`, `33-48` et `49-64`. Un trait souligne le groupe en cours de lecture.
 
 **Harmonic Engine 2** : les `PULSES` sont réparties le plus régulièrement possible sur
 les `STEPS` (rythme euclidien). Un point plein change l'accord, un point vide le garde
@@ -445,6 +471,7 @@ Si `PULSES` est égal ou supérieur à `STEPS`, l'accord change à chaque pas et
 | `COPY` | Copie le pas sélectionné, ou tous les accords si aucun pas n'est sélectionné |
 | `PASTE` | Colle les accords copiés à partir du pas sélectionné, sinon du premier |
 | `CLEAR` | Vide le pas sélectionné ou toute la séquence |
+| Menu et `SAVE` | 20 emplacements, qui fonctionnent comme ceux du Rhythm Editor. Chacun contient `DIV`, `STEPS` et les accords. |
 
 Un pas vide garde l'accord précédent. Les pas sont enregistrés avec le projet.
 
@@ -452,14 +479,32 @@ Sans pas sélectionné, la tonalité et `SCALES` s'appliquent à tous les pas qu
 pas les leurs. Un pas réglé de nouveau sur la tonalité et la gamme générales
 recommence à les suivre.
 
-**Depuis Harmonic Engine 2** : Maj+clic sur un accord du cadre du bas le copie (contour
+#### Choisir les notes au clavier
+
+`Option` + clic sur un pas l'entoure de vert et ouvre le clavier du Pad.
+
+1. Cliquer sur une touche ajoute ou retire la note. Un accord déjà présent sert de
+   point de départ, et un pas sans note est vide.
+2. `Option` + clic sur un autre pas passe à celui-ci.
+3. `Échap`, ou de nouveau `Option` + clic sur le même pas, termine.
+
+Le Pad joue exactement ces notes, sans `VOICING`, `INVERSION` ni `VOICE LEADING` ;
+`REGISTER` les décale. Les motifs et Bass suivent l'accord qu'elles forment. Elles ne
+sont pas transposées avec la tonalité. Choisir un degré sur la roue, le pas étant
+sélectionné, les remplace.
+
+#### Reprendre des accords de Harmonic Engine 2
+
+`Maj` + clic sur un accord du cadre du bas le copie (contour
 orange), puis repasser sur `Chords Sequencer` et appuyer sur `PASTE`, qui affiche le
-nombre d'accords copiés. Un second Maj+clic retire un accord, un clic simple efface
+nombre d'accords copiés. Un second `Maj` + clic retire un accord, un clic simple efface
 tout. Un accord choisi puis joué reste copié, et les accords sont collés dans l'ordre
 de la progression. La séquence s'allonge si
 besoin pour les contenir.
 
 ### Quel accord est joué (Harmonic Engine 2)
+
+![Harmonic Engine 2](docs/images/harmonic-engine-2.png)
 
 Le moteur donne une probabilité à chaque accord possible, puis tire au sort.
 
@@ -479,7 +524,7 @@ Le moteur donne une probabilité à chaque accord possible, puis tire au sort.
 `PHRASE` et `LOOP` se comptent en accords, pas en mesures. Une progression
 verrouillée suit la tonalité, mais ignore les autres réglages du moteur, la
 gamme et les accords joués à la main. Elle repart du premier accord à chaque
-`PLAY` et elle est enregistrée avec le projet.
+lancement de la lecture et elle est enregistrée avec le projet.
 
 Le moteur connaît le majeur et le mineur naturel : il suit la tierce de la
 gamme choisie (en dorien, il utilise ses accords mineurs). Le placement des voix
@@ -515,43 +560,16 @@ espaces, en respectant les majuscules (par exemple `I vi ii V I`) :
 Changer `SEED` jusqu'à ce que les accords affichés plaisent, puis les
 verrouiller avec `LOOP`.
 
-## Mode Layout
-
-`LAYOUT` permet de réorganiser l'interface. La disposition est enregistrée avec
-les réglages.
-
-| Action | Effet |
-|---|---|
-| Glisser un élément | Le déplace, aligné sur une grille de 8 pixels |
-| Glisser son coin inférieur droit | Le redimensionne |
-| `Option` pendant le glissement | Ignore la grille |
-| Clic droit | Change sa couleur |
-| Panneau d'attributs | Règle précisément la position, la taille, la couleur et l'aspect des boutons `-` et `+` |
-| `Réinitialiser le layout` | Après confirmation, remet la disposition d'origine de la version installée, sans toucher aux réglages, aux motifs ni au MIDI |
-
-Décocher `LAYOUT` pour revenir à l'utilisation normale.
-
-## Configuration
-
-- JUCE 8 dans `/Applications/JUCE`
-- CMake 3.22 ou supérieur
-- Xcode et les Command Line Tools
-- VS Code avec C/C++ et CMake Tools
-
 ## Compiler
 
+Il faut [Rust](https://rustup.rs) 1.95 ou supérieur et les Command Line Tools
+(`xcode-select --install`).
+
 ```sh
-cmake -S . -B build -DJUCE_DIR=/Applications/JUCE -DCMAKE_BUILD_TYPE=Debug
-cmake --build build --config Debug -j 4
-ctest --test-dir build --output-on-failure -C Debug
+cd rust
+cargo run --release -p ndlr
 ```
 
-NDLR est une application autonome (Standalone) : aucun plug-in AU ou VST3
-n'est produit. Après compilation, l'application se trouve dans
-`build/NDLR_artefacts/Debug/Standalone/NDLR.app`.
-
-L'architecture macOS native est utilisée par défaut. Pour produire un binaire
-universel, ajouter `-DCMAKE_OSX_ARCHITECTURES="arm64;x86_64"` à la configuration.
-Les builds locaux sont signés ad hoc après génération des ressources ; utiliser
-`-DNDLR_ADHOC_SIGN_BUNDLES=OFF` lorsqu'une signature de distribution est appliquée
-par une étape dédiée.
+Les tests, la création de l'application et l'organisation du code sont décrits dans
+[`rust`](rust/README.md). Pour la version C++, voir
+[Version JUCE](docs/VERSION-JUCE.md#compiler).
