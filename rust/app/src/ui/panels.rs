@@ -22,6 +22,7 @@ const DRAWS: [Draw; Panels::COUNT] = [
     Editor::generator_tabs,
     Editor::lfo_tabs,
     Editor::lfo_scope,
+    Editor::pad_playhead,
 ];
 
 pub struct Panel {
@@ -44,7 +45,7 @@ pub struct Panels {
 }
 
 impl Panels {
-    const COUNT: usize = 7;
+    const COUNT: usize = 8;
     pub const HEADER: usize = 0;
     const HARMONY: usize = 1;
     const RHYTHM: usize = 2;
@@ -52,6 +53,7 @@ impl Panels {
     pub const GENERATORS: usize = 4;
     const LFO: usize = 5;
     const SCOPE: usize = 6;
+    pub const PLAYHEAD: usize = 7;
 
     pub fn new(cx: &mut Context<Editor>) -> Self {
         let editor = cx.weak_entity();
@@ -82,7 +84,7 @@ impl Panels {
     }
 
     /// Marque les panneaux dont le contenu diffère entre deux images.
-    pub fn compare(&mut self, old: &View, new: &View, scope_is_shown: bool) {
+    pub fn compare(&mut self, old: &View, new: &View, scope_is_shown: bool, pad_is_shown: bool) {
         if old.settings_differ(new) {
             self.mark_all();
             return;
@@ -110,6 +112,9 @@ impl Panels {
         }
         if scope_is_shown && old.lfo != new.lfo {
             self.mark(Self::SCOPE);
+        }
+        if pad_is_shown && old.ppq != new.ppq {
+            self.mark(Self::PLAYHEAD);
         }
     }
 

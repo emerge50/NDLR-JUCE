@@ -2,15 +2,20 @@
 
 use gpui::{AnyElement, Context, IntoElement, Styled};
 use ndlr_engine::DIVISION_NAMES;
-use ndlr_engine::chords::{PadVoicing, pad_voicing, voice_led_pad_voicing};
+use ndlr_engine::chords::{PadSettings, PadVoicing, pad_voicing, voice_led_pad_voicing};
 use ndlr_engine::harmony::{PAD_INVERSION_NAMES, PAD_VOICING_NAMES};
+use ndlr_engine::pad_style::{HOLD, SPEED_NAMES, style_families, style_name};
 use ndlr_engine::processor::{destination as dest, read_pad};
 use ndlr_engine::sequencer::{is_step_chord, note_set};
 
 use super::Editor;
+use super::menu::MenuItem;
 use super::motif::REGISTER_NAMES;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::widgets::{ButtonStyle, Elements, StartFace, drawing};
+
+/// Hauteur de la légende de saisie.
+pub const ENTRY_CAPTION: f32 = 42.0;
 
 impl Editor {
     pub fn pad_panel(&self, out: &mut Elements, cx: &mut Context<Self>) {
@@ -55,6 +60,51 @@ impl Editor {
         ] {
             out.push(self.param_combo(place, id, view.heard(destination, id), 0, names, green, true, cx));
         }
+        self.pad_style(out, cx);
+        self.pad_timeline(out);
+    }
+
+    /// Style de jeu et SPEED, qui n'agit pas sur Hold.
+    fn pad_style(&self, out: &mut Elements, cx: &mut Context<Self>) {
+        let (green, params) = (colour::GREEN, &self.view.params);
+        let (style, speed) = (params.int("pad.style"), params.int("pad.speed"));
+        for (place, text) in [("Pad / Style Label", "STYLE"), ("Pad / Speed Label", "SPEED")] {
+            out.push(self.label(place, text, 9.0, Align::Left, colour::MUTED));
+        }
+        out.push(self.combo("Pad / Style", style_name(style), green, true, cx, move |_| {
+            let entry = |choice: i32| {
+                MenuItem::action(style_name(choice), move |this, _, _| this.set("pad.style", choice))
+                    .ticked(choice == style)
+            };
+            let families = style_families().map(|(family, styles)| {
+                let current = styles.contains(&style);
+                MenuItem::submenu(family, styles.into_iter().map(entry).collect()).ticked(current)
+            });
+            std::iter::once(entry(HOLD)).chain(families).collect()
+        }));
+        for (index, text) in SPEED_NAMES.iter().enumerate() {
+            let choice = index as i32;
+            let (first, last) = (index == 0, index + 1 == SPEED_NAMES.len());
+            let button = ButtonStyle::Choice { selected: choice == speed, first, last };
+            let place = format!("Pad / Speed / {}", index + 1);
+            out.push(self.button(&place, text, 13.0, button, style != HOLD, green, cx, move |this, _, _, _| {
+                this.set("pad.speed", choice);
+            }));
+        }
+    }
+
+    /// Réglages du Pad avec leur modulation.
+    pub fn heard_pad(&self) -> PadSettings {
+        let view = &self.view;
+        PadSettings {
+            enabled: view.heard(dest::PAD_ON, "pad.on") != 0,
+            voicing: view.heard(dest::PAD_VOICING, "pad.voicing"),
+            inversion: view.heard(dest::PAD_INVERSION, "pad.inversionMode"),
+            register_octaves: view.heard(dest::PAD_REGISTER, "pad.register") - 2,
+            velocity: view.heard(dest::PAD_VELOCITY, "pad.velocity"),
+            strum_division: view.heard(dest::PAD_STRUM, "pad.strumDivision"),
+            ..read_pad(&view.params)
+        }
     }
 
     /// Voicing affiché. Avec Voice Leading, il part du précédent, comme le moteur.
@@ -62,10 +112,7 @@ impl Editor {
         let view = &self.view;
         let mut harmony = view.panel_harmony();
         harmony.apply_step(view.playing_chord(), view.playing_notes());
-        let mut pad = read_pad(&view.params);
-        pad.voicing = view.heard(dest::PAD_VOICING, "pad.voicing");
-        pad.inversion = view.heard(dest::PAD_INVERSION, "pad.inversionMode");
-        pad.register_octaves = view.heard(dest::PAD_REGISTER, "pad.register") - 2;
+        let pad = self.heard_pad();
         if pad.voice_leading && !self.pad_notes.is_empty() {
             voice_led_pad_voicing(&harmony, &pad, &self.pad_notes)
         } else {
@@ -101,13 +148,13 @@ impl Editor {
         .into_any_element()
     }
 
-    /// Pas en cours de saisie et son accord, sous VOICING.
+    /// Pas en cours de saisie et son accord, sous STYLE. La timeline lui laisse sa place.
     fn entry_caption(&self, step: usize) -> AnyElement {
-        let voicing = self.layout.rect("Pad / Voicing");
+        let timeline = self.layout.rect("Pad / Timeline");
         let code = self.view.sequencer.chords[step];
         let name = is_step_chord(code).then(|| self.describe(code, self.view.sequencer.notes[step]).0);
         let title = format!("STEP {}   {}", step + 1, name.as_deref().unwrap_or("-"));
-        drawing(rect(voicing.x, voicing.bottom() + 8.0, 300.0, 42.0), move |p| {
+        drawing(rect(timeline.x, timeline.y - 4.0, 300.0, ENTRY_CAPTION), move |p| {
             let (tint, mut area) = (brighter(colour::GREEN, 0.35), p.area());
             p.text(&title, area.take_top(24.0), 15.0, true, Align::Left, tint);
             p.text("Click keys to add or remove notes, Esc to finish", area, 10.5, false, Align::Left, colour::MUTED);
@@ -122,7 +169,7 @@ impl Editor {
 
     /// Notes du pas en cours de saisie. Un accord choisi autrement donne celles que le
     /// Pad en fait, comme point de départ.
-    fn entry_notes(&self, step: usize) -> Vec<i32> {
+    pub fn entry_notes(&self, step: usize) -> Vec<i32> {
         let (code, notes) = (self.view.sequencer.chords[step], self.view.sequencer.notes[step]);
         if !is_step_chord(code) {
             return Vec::new();

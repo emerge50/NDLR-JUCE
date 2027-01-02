@@ -13,6 +13,7 @@ mod matrix;
 mod menu;
 mod motif;
 mod pad;
+mod pad_timeline;
 mod painter;
 mod panels;
 mod perlin;
@@ -232,12 +233,13 @@ impl Editor {
         let old = std::mem::replace(&mut self.view, view);
         // À l'arrêt, seul le scope bouge : une image sur deux suffit et coûte moitié moins.
         self.skips_scope = !self.skips_scope && !self.view.running;
-        self.panels.compare(&old, &self.view, self.lfo_tab < 3 && !self.skips_scope);
+        self.panels.compare(&old, &self.view, self.lfo_tab < 3 && !self.skips_scope, self.generator_tab == PAD_TAB);
         let notes = std::mem::take(&mut self.pad_notes);
         self.pad_notes.clone_from(&notes);
         self.follow_harmony();
         if self.pad_notes != notes {
             self.panels.mark(Panels::GENERATORS);
+            self.panels.mark(Panels::PLAYHEAD);
         }
     }
 

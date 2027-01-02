@@ -122,7 +122,7 @@ fn pad(v: &[i32]) -> PadSettings {
         strum_division: v[7],
         group: v[8] != 0,
         voice_leading: v[9] != 0,
-        legato: false,
+        ..PadSettings::default()
     }
 }
 

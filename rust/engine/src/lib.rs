@@ -16,6 +16,7 @@ pub mod midi;
 pub mod motif;
 mod output;
 pub mod pad;
+pub mod pad_style;
 pub mod params;
 pub mod perlin;
 pub mod processor;
@@ -111,6 +112,10 @@ impl NdlrEngine {
     }
     pub fn bass(&self) -> &BassPlayer {
         &self.bass
+    }
+    /// Début du dernier bloc traité, en noires.
+    pub fn position(&self) -> f64 {
+        self.position
     }
     /// Position interne au début du prochain bloc ; PLAY repart de zéro.
     pub fn next_internal_ppq(&self) -> f64 {

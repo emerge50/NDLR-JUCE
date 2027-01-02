@@ -1,9 +1,11 @@
 //! Pad : accord tenu, relancé quand l'accord ou son articulation change. Avec
-//! Legato, seules les notes qui changent sont jouées.
+//! Legato, seules les notes qui changent sont jouées. Un style de jeu remplace
+//! l'accord tenu par un rythme.
 
 use crate::chords::{HarmonySettings, PadSettings, pad_voicing, voice_led_pad_voicing};
 use crate::midi::MidiBuffer;
 use crate::output::{Block, NoteOutput};
+use crate::pad_style::{HOLD, StylePlayer};
 use crate::{PPQN, division_ticks};
 
 #[derive(Default)]
@@ -19,6 +21,7 @@ pub struct PadPlayer {
     strum_interval: f64,
     /// Derniers réglages, pour relancer l'accord quand l'un d'eux change.
     last: Option<PadSettings>,
+    styled: StylePlayer,
 }
 
 impl PadPlayer {
@@ -48,6 +51,7 @@ impl PadPlayer {
     ) {
         if !block.playing || !settings.enabled {
             self.stop(midi, out);
+            self.styled.stop(midi, out);
             return;
         }
         let voicing = if settings.voice_leading {
@@ -55,10 +59,20 @@ impl PadPlayer {
         } else {
             pad_voicing(harmony, settings)
         };
+        if settings.style != HOLD {
+            if !self.held.is_empty() || !self.waiting.is_empty() {
+                self.stop(midi, out);
+            }
+            self.styled.process(midi, out, block, settings, &voicing.notes);
+            self.notes = voicing.notes;
+            return;
+        }
+        let resumed = self.styled.stop(midi, out);
         let channel = settings.midi_channel.clamp(1, 16);
-        // Activer Voice Leading ou Legato ne relance pas l'accord s'il garde ses notes.
-        let articulation = Some(PadSettings { voice_leading: false, legato: false, ..*settings });
-        let changed = voicing.notes != self.notes
+        // Ces réglages ne relancent pas l'accord s'il garde ses notes.
+        let articulation = Some(PadSettings { voice_leading: false, legato: false, speed: 0, ..*settings });
+        let changed = resumed
+            || voicing.notes != self.notes
             || if settings.legato { channel != self.channel } else { articulation != self.last || retrigger };
         self.last = articulation;
         if !changed {
