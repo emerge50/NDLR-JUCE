@@ -724,7 +724,7 @@ const BROKEN: i32 = 4;
 const SYNCOPATED: i32 = 6;
 
 fn styled(style: i32, settings: &[(&str, i32)]) -> Processor {
-    let mut processor = pad_playing(&[("transport.tempo", 125), ("pad.style", style), ("pad.dynamics", 100)]);
+    let mut processor = pad_playing(&[("transport.tempo", 125), ("pad.style", style)]);
     for &(name, value) in settings {
         processor.set(name, value);
     }
@@ -737,24 +737,24 @@ fn a_pad_style_plays_the_chord_in_rhythm() {
     let expected = at(&[
         (0.0, "+48 100"),
         (3.75, "-48"),
-        (4.0, "+52 65"),
-        (4.0, "+55 65"),
+        (4.0, "+52 79"),
+        (4.0, "+55 79"),
         (6.5, "-52"),
         (6.5, "-55"),
-        (8.0, "+48 90"),
+        (8.0, "+48 94"),
         (11.75, "-48"),
-        (12.0, "+52 75"),
-        (12.0, "+55 75"),
+        (12.0, "+52 85"),
+        (12.0, "+55 85"),
         (14.5, "-52"),
         (14.5, "-55"),
         (16.0, "+48 100"),
     ]);
     assert_eq!(timed(&mut styled(BASS_CHORD, &[]), 17), expected);
-    // SPEED double ou divise le tempo ; sans DYNAMICS, toutes les attaques se valent.
-    let fast = timed(&mut styled(BASS_CHORD, &[("pad.speed", 2), ("pad.dynamics", 0)]), 3);
-    assert_eq!(fast, at(&[(0.0, "+48 100"), (1.88, "-48"), (2.0, "+52 100"), (2.0, "+55 100")]));
+    // SPEED double ou divise le tempo.
+    let fast = timed(&mut styled(BASS_CHORD, &[("pad.speed", 2)]), 3);
+    assert_eq!(fast, at(&[(0.0, "+48 100"), (1.88, "-48"), (2.0, "+52 79"), (2.0, "+55 79")]));
     let slow = timed(&mut styled(BASS_CHORD, &[("pad.speed", 0)]), 9);
-    assert_eq!(slow, at(&[(0.0, "+48 100"), (7.5, "-48"), (8.0, "+52 65"), (8.0, "+55 65")]));
+    assert_eq!(slow, at(&[(0.0, "+48 100"), (7.5, "-48"), (8.0, "+52 79"), (8.0, "+55 79")]));
 }
 
 /// LEGATO prolonge chaque note jusqu'à l'attaque suivante, et STRUM étale les accords.
@@ -762,11 +762,11 @@ fn a_pad_style_plays_the_chord_in_rhythm() {
 fn legato_and_strum_apply_to_a_pad_style() {
     let legato = timed(&mut styled(BASS_CHORD, &[("pad.legato", 1)]), 9);
     let expected =
-        [(0.0, "+48 100"), (4.0, "+52 65"), (4.0, "+55 65"), (4.0, "-48"), (8.0, "+48 90"), (8.0, "-52"), (8.0, "-55")];
+        [(0.0, "+48 100"), (4.0, "+52 79"), (4.0, "+55 79"), (4.0, "-48"), (8.0, "+48 94"), (8.0, "-52"), (8.0, "-55")];
     assert_eq!(legato, at(&expected));
     // Triple croche entre les notes.
     let strum = timed(&mut styled(BASS_CHORD, &[("pad.strum", 1), ("pad.strumDivision", 16)]), 7);
-    let expected = [(0.0, "+48 100"), (3.75, "-48"), (4.0, "+52 65"), (4.5, "+55 65"), (6.5, "-52"), (6.5, "-55")];
+    let expected = [(0.0, "+48 100"), (3.75, "-48"), (4.0, "+52 79"), (4.5, "+55 79"), (6.5, "-52"), (6.5, "-55")];
     assert_eq!(strum, at(&expected));
 }
 
@@ -774,8 +774,8 @@ fn legato_and_strum_apply_to_a_pad_style() {
 #[test]
 fn a_chord_change_keeps_the_rhythm_of_a_pad_style() {
     for (legato, expected) in [
-        (0, vec![(5.0, "-48"), (5.0, "-52"), (5.0, "-55"), (5.0, "+57 100"), (5.0, "+60 65"), (5.0, "+64 75")]),
-        (1, vec![(5.0, "+57 100"), (5.0, "+60 65"), (5.0, "+64 75"), (5.0, "-48"), (5.0, "-52"), (5.0, "-55")]),
+        (0, vec![(5.0, "-48"), (5.0, "-52"), (5.0, "-55"), (5.0, "+57 100"), (5.0, "+60 79"), (5.0, "+64 85")]),
+        (1, vec![(5.0, "+57 100"), (5.0, "+60 79"), (5.0, "+64 85"), (5.0, "-48"), (5.0, "-52"), (5.0, "-55")]),
     ] {
         let mut processor = styled(BROKEN, &[("pad.legato", legato)]);
         timed(&mut processor, 5);

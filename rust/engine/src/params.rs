@@ -240,7 +240,6 @@ fn declare() -> Table {
     t.toggle("pad.legato", false);
     t.choice("pad.style", pad_style::STYLE_COUNT, pad_style::HOLD);
     t.choice("pad.speed", pad_style::SPEED_NAMES.len(), pad_style::SPEED_NORMAL);
-    t.int("pad.dynamics", 0, 100, pad_style::DEFAULT_DYNAMICS);
     t.choice("pad.inversionMode", PAD_INVERSION_NAMES.len(), 0);
 
     t.toggle("perlin.on", false);

@@ -70,8 +70,7 @@ impl PadPlayer {
         let resumed = self.styled.stop(midi, out);
         let channel = settings.midi_channel.clamp(1, 16);
         // Ces réglages ne relancent pas l'accord s'il garde ses notes.
-        let articulation =
-            Some(PadSettings { voice_leading: false, legato: false, speed: 0, dynamics: 0, ..*settings });
+        let articulation = Some(PadSettings { voice_leading: false, legato: false, speed: 0, ..*settings });
         let changed = resumed
             || voicing.notes != self.notes
             || if settings.legato { channel != self.channel } else { articulation != self.last || retrigger };

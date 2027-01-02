@@ -238,7 +238,6 @@ pub fn read_pad(params: &Params) -> PadSettings {
         legato: params.on("pad.legato"),
         style: params.int("pad.style"),
         speed: params.int("pad.speed"),
-        dynamics: params.int("pad.dynamics"),
     }
 }
 

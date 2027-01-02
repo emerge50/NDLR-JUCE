@@ -315,20 +315,22 @@ Le Pad tient l'accord et le rejoue quand il change, ou le joue en rythme avec
 | `DIV` | Temps entre deux notes de `STRUM` |
 | `STYLE` | Rythme joué avec les notes de l'accord, décrit ci-dessous |
 | `SPEED` | Joue le style deux fois moins vite ou deux fois plus vite |
-| `DYNAMICS` | Force des accents du style : à 0, toutes les notes sont à `VELOCITY` |
 | `VELOCITY` | Vélocité, de 1 à 127 : curseur en haut, valeur après le nom |
 
-| `STYLE` | Jeu |
+| Famille de `STYLE` | Styles |
 |---|---|
-| `Hold` | Accord tenu, sans rythme |
-| `Pulse` | Accord répété à chaque temps |
-| `Offbeat` | Accord bref à contretemps |
-| `Bass + Chord` | Basse, puis le reste de l'accord |
-| `Broken` | Notes jouées l'une après l'autre, puis tenues |
-| `Ballad` | Basse longue et accords doux au-dessus |
-| `Syncopated` | Accords aux accents décalés |
-| `Jazz Comp` | Accords brefs et irréguliers, avec swing |
-| `Triplet` | Basse et accords en triolets |
+| | `Hold` : accord tenu, sans rythme |
+| `Steady` : régulier | `Pulse`, `Offbeat`, `Bass + Chord`, `Eighths`, `Two Beats`, `Staccato` |
+| `Slow` : lent et doux | `Ballad`, `Lullaby`, `Breath`, `Slow Rise` |
+| `Flowing` : notes égrenées | `Broken`, `Alberti`, `Waves`, `Picking`, `Harp` |
+| `Rhythmic` : syncopé | `Syncopated`, `Tresillo`, `Gallop`, `House`, `Skank`, `Funk` |
+| `Expressive` : nuancé | `Crescendo`, `Decrescendo`, `Heartbeat`, `Question` |
+| `Jazz` : accords brefs et espacés | `Jazz Comp`, `Charleston`, `Bossa`, `Late Night` |
+| `Swing` : croches inégales | `Swing Push`, `Shuffle`, `Stride` |
+| `Triplets` : en triolets | `Triplet`, `Twelve Eight`, `Three on Two`, `Rolling` |
+| `Free` : irrégulier | `Scattered`, `Mirror`, `Islands`, `Stutter` |
+
+Chaque style a ses propres accents, sous le niveau de `VELOCITY`.
 
 La timeline montre ce que joue le style : le temps va de gauche à droite et les notes
 sont en hauteur. Un trait est une note, d'autant plus vif qu'elle est forte. Pendant la

@@ -4,11 +4,12 @@ use gpui::{AnyElement, Context, IntoElement, Styled};
 use ndlr_engine::DIVISION_NAMES;
 use ndlr_engine::chords::{PadSettings, PadVoicing, pad_voicing, voice_led_pad_voicing};
 use ndlr_engine::harmony::{PAD_INVERSION_NAMES, PAD_VOICING_NAMES};
-use ndlr_engine::pad_style::{HOLD, SPEED_NAMES, style_names};
+use ndlr_engine::pad_style::{HOLD, SPEED_NAMES, style_families, style_name};
 use ndlr_engine::processor::{destination as dest, read_pad};
 use ndlr_engine::sequencer::{is_step_chord, note_set};
 
 use super::Editor;
+use super::menu::MenuItem;
 use super::motif::REGISTER_NAMES;
 use super::painter::{Align, Painter, Rect, alpha, brighter, colour, rect};
 use super::widgets::{ButtonStyle, Elements, StartFace, drawing};
@@ -63,29 +64,33 @@ impl Editor {
         self.pad_timeline(out);
     }
 
-    /// Style de jeu et ses réglages, qui n'agissent pas sur Hold.
+    /// Style de jeu et SPEED, qui n'agit pas sur Hold.
     fn pad_style(&self, out: &mut Elements, cx: &mut Context<Self>) {
         let (green, params) = (colour::GREEN, &self.view.params);
-        let (style, speed, dynamics) = (params.int("pad.style"), params.int("pad.speed"), params.int("pad.dynamics"));
-        let rhythmic = style != HOLD;
-        for (place, text) in [
-            ("Pad / Style Label", "STYLE".to_string()),
-            ("Pad / Speed Label", "SPEED".into()),
-            ("Pad / Dynamics Label", format!("DYNAMICS  {dynamics}")),
-        ] {
+        let (style, speed) = (params.int("pad.style"), params.int("pad.speed"));
+        for (place, text) in [("Pad / Style Label", "STYLE"), ("Pad / Speed Label", "SPEED")] {
             out.push(self.label(place, text, 9.0, Align::Left, colour::MUTED));
         }
-        out.push(self.param_combo("Pad / Style", "pad.style", style, 0, &style_names(), green, true, cx));
+        out.push(self.combo("Pad / Style", style_name(style), green, true, cx, move |_| {
+            let entry = |choice: i32| {
+                MenuItem::action(style_name(choice), move |this, _, _| this.set("pad.style", choice))
+                    .ticked(choice == style)
+            };
+            let families = style_families().map(|(family, styles)| {
+                let current = styles.contains(&style);
+                MenuItem::submenu(family, styles.into_iter().map(entry).collect()).ticked(current)
+            });
+            std::iter::once(entry(HOLD)).chain(families).collect()
+        }));
         for (index, text) in SPEED_NAMES.iter().enumerate() {
             let choice = index as i32;
             let (first, last) = (index == 0, index + 1 == SPEED_NAMES.len());
             let button = ButtonStyle::Choice { selected: choice == speed, first, last };
             let place = format!("Pad / Speed / {}", index + 1);
-            out.push(self.button(&place, text, 13.0, button, rhythmic, green, cx, move |this, _, _, _| {
+            out.push(self.button(&place, text, 13.0, button, style != HOLD, green, cx, move |this, _, _, _| {
                 this.set("pad.speed", choice);
             }));
         }
-        out.push(self.slider("Pad / Dynamics", "pad.dynamics", dynamics as f32, rhythmic, green, cx));
     }
 
     /// Réglages du Pad avec leur modulation.
